@@ -5,7 +5,7 @@ A terminal tool that simulates EV chargers so developers can test a CSMS without
 ## Language
 
 **Charger**:
-One simulated instance, with its own charge point ID and its own connection to the CSMS. It exists whether powered on or stopped. It is what OCPP 1.6 calls a Charge Point.
+One simulated instance, with its own charge point ID and its own connection to the CSMS. It exists whether powered on or stopped. It is what OCPP 1.6 calls a Charge Point and OCPP 2.0.1 a Charging Station.
 _Avoid_: Charge point, charging station, container, instance
 
 **Model**:
@@ -20,9 +20,13 @@ _Avoid_: Model file, definition file
 A named group of chargers that are started and stopped together.
 _Avoid_: Project, stack, fleet, group
 
+**EVSE**:
+A numbered part of a charger that delivers energy to one EV at a time through one of its connectors, as in OCPP 2.0.1. A charger that speaks OCPP 1.6 has one connector per EVSE.
+_Avoid_: Outlet, port, charging point, side
+
 **Connector**:
-A numbered outlet on a charger that one vehicle can plug into, as in OCPP 1.6.
-_Avoid_: Plug, socket, port, EVSE
+An outlet of an EVSE that one EV can plug into. Only one connector of an EVSE is in use at a time.
+_Avoid_: Plug, socket, port, EVSE (an EVSE can have several connectors)
 
 **EV**:
 The simulated vehicle drawing energy from a connector. It exists only while plugged in and has no identity of its own.
@@ -56,6 +60,10 @@ _Avoid_: Alias, label, nickname
 What a charger remembers while it is powered off, so that it comes back as the same charger.
 _Avoid_: Snapshot, persistence, volume
 
+**State**:
+Plugyard's one-word summary of a charger or an EVSE, such as `charging` or `finished`. It reads the same whichever OCPP version the charger speaks. The OCPP version's own word for the same moment is its status.
+_Avoid_: Status (the word OCPP uses for its own), phase, condition
+
 **Declared state**:
 The state a site file says a charger is in each time it powers on, such as offline, faulted or with an EV plugged in. Where it speaks, it takes the place of the saved state.
 _Avoid_: Starting state, initial state (it holds at every power-on, not only the first), desired state (nothing enforces it between power-ons)
@@ -69,11 +77,11 @@ The backend system under test that chargers connect to and exchange OCPP message
 _Avoid_: Central system, backend, server
 
 **Transaction**:
-One period of charging on a connector, from the moment the CSMS is told it started to the moment it is told it stopped, as in OCPP 1.6.
+One period of charging on an EVSE, from the moment the CSMS is told it started to the moment it is told it stopped. When those moments fall depends on the OCPP version the charger speaks and, in 2.0.1, on its settings: a transaction can begin before a tag is presented, or end after the EV has stopped charging.
 _Avoid_: Session, charging session, charge
 
 **Tag**:
-The identifier a driver presents to a charger to start or stop a transaction. OCPP 1.6 carries it in the `idTag` field.
+The identifier a driver presents to a charger to start or stop a transaction, with a type such as ISO14443 or eMAID. OCPP 1.6 carries it in the `idTag` field and has no type; OCPP 2.0.1 carries it in `idToken`.
 _Avoid_: Card, RFID, token, badge
 
 **Action**:
@@ -81,8 +89,12 @@ Something done to a running charger from outside, such as plugging in an EV, pre
 _Avoid_: Command, operation, event
 
 **Fault**:
-Something wrong with a connector or with the charger as a whole, reported to the CSMS with an OCPP error code until it is cleared.
+Something wrong with a connector, an EVSE or the charger as a whole, such as a ground failure or a high temperature, reported to the CSMS until it is cleared. Some faults stop charging and some do not. Each OCPP version reports a fault in its own way: 1.6 with an error code, 2.0.1 with an event.
 _Avoid_: Error (an error is an answer to a message), failure, alarm
+
+**Setting**:
+A value of a charger that changes how plugyard simulates it, such as the heartbeat interval or which meter values are sent, known by one name whichever OCPP version the charger speaks. A value the CSMS can read and write but plugyard does not act on is not a setting: it is kept under its OCPP name.
+_Avoid_: Config key, configuration key, variable (the names OCPP 1.6 and 2.0.1 use), parameter
 
 **Charging profile**:
 A limit over time that the CSMS puts on charging, for one transaction, for every transaction, or for the charger as a whole.
