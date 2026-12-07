@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Amraa1/plugyard/internal/control"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // statsRow is one charger in "plugyard stats".
@@ -22,7 +21,7 @@ type statsRow struct {
 	Site          string `json:"site"`
 	Name          string `json:"name"`
 	ChargePointID string `json:"chargePointId"`
-	Connection    string `json:"connection"`
+	Connection    string `json:"state"`
 	// PowerW is the power the charger delivers now, over all connectors.
 	PowerW float64 `json:"powerW"`
 	// EnergyWh is the sum of the charger's meter registers.
@@ -47,8 +46,7 @@ func newStatsRow(c control.ChargerState) statsRow {
 	for _, k := range c.Connectors {
 		row.PowerW += k.PowerW
 		row.EnergyWh += k.MeterWh
-		switch k.Status {
-		case v16.StatusCharging, v16.StatusSuspendedEV, v16.StatusSuspendedEVSE:
+		if k.TransactionRunning {
 			row.Transactions++
 		}
 	}

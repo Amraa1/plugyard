@@ -42,7 +42,7 @@ func mustInstall(t *testing.T, csms *csmstest.CSMS, connector int, p v16.Chargin
 
 func power(r *running, connector int) float64 {
 	for _, k := range r.Snapshot().Connectors {
-		if k.ID == connector {
+		if k.OCPP.ConnectorID == connector {
 			return k.PowerW
 		}
 	}

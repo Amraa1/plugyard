@@ -94,7 +94,7 @@ func TestRunBringsBackTheSameCharger(t *testing.T) {
 
 	// The charger was given a made-up name.
 	row := psRow(t, "CP-1")
-	match := regexp.MustCompile(`^CP-1 ([a-z]+_[a-z]+) CP-1 online 1:Available$`).FindStringSubmatch(row)
+	match := regexp.MustCompile(`^CP-1 ([a-z]+_[a-z]+) CP-1 online 1:idle$`).FindStringSubmatch(row)
 	if match == nil {
 		t.Fatalf("ps row = %q, want a made-up name such as brisk_volt", row)
 	}
@@ -118,7 +118,7 @@ func TestRunBringsBackTheSameCharger(t *testing.T) {
 	if _, stdout, _ := run("ps"); strings.Contains(stdout, "CP-1 ") {
 		t.Errorf("ps still lists the stopped charger:\n%s", stdout)
 	}
-	if row := psRow(t, "CP-1"); row != "CP-1 "+name+" CP-1 stopped 1:Finishing" {
+	if row := psRow(t, "CP-1"); row != "CP-1 "+name+" CP-1 stopped 1:finished" {
 		t.Errorf("ps -a row = %q", row)
 	}
 	if _, ls, _ := run("site", "ls", "-a"); !regexp.MustCompile(`CP-1 +stopped +1 +- `).MatchString(ls) {
@@ -132,7 +132,7 @@ func TestRunBringsBackTheSameCharger(t *testing.T) {
 	_, stop = background(t, runArgs...)
 	csms.WaitForCalls(t, "CP-1", v16.ActionBootNotification, 2)
 	eventually(t, "the charger is online again", func() bool {
-		return psRow(t, "CP-1") == "CP-1 "+name+" CP-1 online 1:Finishing"
+		return psRow(t, "CP-1") == "CP-1 "+name+" CP-1 online 1:finished"
 	})
 	run("exec", "CP-1", "unplug")
 	run("exec", "CP-1", "plug")
@@ -227,7 +227,7 @@ func TestStopStartAndKillSingleChargers(t *testing.T) {
 	if ends := csms.WaitDisconnects(t, "FAST-01", 1); ends[0].Clean {
 		t.Error("kill closed the connection normally, want a drop")
 	}
-	if row := psRow(t, "FAST-01"); !strings.HasSuffix(row, " depot stopped 1:Finishing") {
+	if row := psRow(t, "FAST-01"); !strings.HasSuffix(row, " depot stopped 1:finished") {
 		t.Errorf("ps -a row after kill = %q", row)
 	}
 	if _, ps, _ := run("ps"); strings.Contains(ps, "FAST-01") || strings.Count(ps, "\n") != 5 {
@@ -291,7 +291,7 @@ func TestStopStartAndKillSingleChargers(t *testing.T) {
 		t.Fatalf("start on a stopped site: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	csms.WaitForCalls(t, "FAST-03", v16.ActionBootNotification, 2)
-	eventually(t, "FAST-03 is online", func() bool { return strings.HasSuffix(psRow(t, "FAST-03"), " depot online 1:Available") })
+	eventually(t, "FAST-03 is online", func() bool { return strings.HasSuffix(psRow(t, "FAST-03"), " depot online 1:idle") })
 	if _, ps, _ := run("ps"); strings.Count(ps, "\n") != 2 {
 		t.Errorf("ps lists more than the one started charger:\n%s", ps)
 	}
@@ -411,7 +411,7 @@ func TestKillingTheProcessMidTransactionReportsPowerLoss(t *testing.T) {
 			t.Errorf("%s is now named %q, was %q", id, got, names[id])
 		}
 	}
-	if row := psRow(t, "FAST-01"); !strings.HasSuffix(row, " online 1:Finishing") {
+	if row := psRow(t, "FAST-01"); !strings.HasSuffix(row, " online 1:finished") {
 		t.Errorf("FAST-01 after the crash = %q, want its EV still plugged in", row)
 	}
 	for _, id := range fiveIDs[1:] {
@@ -494,7 +494,7 @@ func TestSiteUpAsksBeforeSavedStateIsLost(t *testing.T) {
 	answer(t, "y\n")
 	startSiteUp(t, csms, path, []string{"FAST-1", "FAST-2"})
 	eventually(t, "both connectors are reported", func() bool {
-		return strings.HasSuffix(psRow(t, "FAST-1"), " depot online 1:Available 2:Available")
+		return strings.HasSuffix(psRow(t, "FAST-1"), " depot online 1:idle 2:idle")
 	})
 	if row := psRow(t, "LOBBY-1"); row != "" {
 		t.Errorf("ps -a still lists the lobby charger: %q", row)
@@ -534,7 +534,7 @@ func TestChargerNames(t *testing.T) {
 	startSiteUp(t, csms, path, []string{"FAST-1", "FAST-2", "LOBBY-1"})
 
 	// The name the file gives is used, and the others are made up.
-	if row := psRow(t, "LOBBY-1"); row != "LOBBY-1 front-desk depot online 1:Available" {
+	if row := psRow(t, "LOBBY-1"); row != "LOBBY-1 front-desk depot online 1:idle" {
 		t.Errorf("ps row = %q", row)
 	}
 	fast1, fast2 := strings.Fields(psRow(t, "FAST-1"))[1], strings.Fields(psRow(t, "FAST-2"))[1]
@@ -559,7 +559,7 @@ func TestChargerNames(t *testing.T) {
 	var first struct {
 		ChargePointID string `json:"chargePointId"`
 		Name          string `json:"name"`
-		Connection    string `json:"connection"`
+		Connection    string `json:"state"`
 	}
 	if err := json.Unmarshal([]byte(strings.SplitN(stdout, "\n", 2)[0]), &first); err != nil || first.ChargePointID != "FAST-1" || first.Name != fast1 {
 		t.Errorf("ps --format json first line = %+v (%v), from %q", first, err, stdout)

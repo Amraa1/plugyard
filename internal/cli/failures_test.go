@@ -29,29 +29,29 @@ func TestFailureActionsFromTheCommandLine(t *testing.T) {
 
 	// A fault ends the transaction and shows in ps with its code.
 	expect("CP-1  connector 1  ok  fault GroundFailure reported, transaction 1 stopped\n",
-		"exec", "CP-1", "fault", "GroundFailure", "--info", "leak on L2", "--vendor-code", "E-42")
+		"exec", "CP-1", "fault", "GroundFailure", "--connector", "1", "--info", "leak on L2", "--vendor-code", "E-42")
 	var stop v16.StopTransactionRequest
 	csms.WaitForCalls(t, "CP-1", v16.ActionStopTransaction, 1)[0].Decode(t, &stop)
 	if stop.Reason != v16.ReasonOther {
 		t.Errorf("StopTransaction reason = %s, want Other", stop.Reason)
 	}
-	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:Faulted(GroundFailure)" {
+	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:faulted(GroundFailure)" {
 		t.Errorf("ps row = %q", row)
 	}
 	code, stdout, _ := run("exec", "CP-1", "tap", "TAG-1")
 	if code != ExitFailure || !strings.Contains(stdout, "failed  the connector has a fault (GroundFailure); clear it first") {
 		t.Errorf("tap on a faulted connector: exit %d, stdout %q", code, stdout)
 	}
-	expect("CP-1  connector 1  ok  fault GroundFailure cleared, connector 1 is Finishing\n", "exec", "CP-1", "clear")
+	expect("CP-1  connector 1  ok  fault GroundFailure cleared, connector 1 is Finishing\n", "exec", "CP-1", "clear", "--connector", "1")
 
-	// -n 0 is the charger as a whole, listed in ps as connector 0.
+	// -n 0 is the charger as a whole, with a separate fault field in ps.
 	expect("CP-1  ok  fault InternalError reported\n", "exec", "CP-1", "fault", "InternalError", "-n", "0")
-	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 0:Faulted(InternalError) 1:Finishing" {
+	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:finished internal-error" {
 		t.Errorf("ps row = %q", row)
 	}
 	expect("CP-1  ok  fault InternalError cleared, the charger is Available\n", "exec", "CP-1", "clear", "-n", "0")
 	code, stdout, _ = run("exec", "CP-1", "clear")
-	if code != ExitFailure || !strings.Contains(stdout, "failed  connector 1 has no fault") {
+	if code != ExitFailure || !strings.Contains(stdout, "failed  the charger has no fault") {
 		t.Errorf("clear with no fault: exit %d, stdout %q", code, stdout)
 	}
 
@@ -99,15 +99,15 @@ func TestFailureActionUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"exec", "CP-1", "fault", "Exploded"}, `unknown error code "Exploded": OCPP 1.6 has ConnectorLockFailure, EVCommunicationError, GroundFailure`},
-		{[]string{"exec", "CP-1", "fault"}, "fault takes exactly one argument, the error code: ConnectorLockFailure"},
-		{[]string{"exec", "CP-1", "offline", "-n", "2"}, "offline acts on the whole charger, so it takes no --connector"},
+		{[]string{"exec", "CP-1", "fault", "Exploded"}, `unknown fault "Exploded": use ground-failure`},
+		{[]string{"exec", "CP-1", "fault"}, "fault takes exactly one argument, the fault kind"},
+		{[]string{"exec", "CP-1", "offline", "-n", "2"}, "offline acts on the whole charger and takes no address"},
 		{[]string{"exec", "CP-1", "reboot", "-n", "1"}, "reboot acts on the whole charger"},
 		{[]string{"exec", "CP-1", "plug", "-n", "0"}, "the connector number must be 1 or more"},
 		{[]string{"exec", "CP-1", "online", "--for", "5s"}, "--for only applies to offline"},
 		{[]string{"exec", "CP-1", "offline", "--for", "0s"}, "--for must be a time above zero"},
 		{[]string{"exec", "CP-1", "clear", "--info", "x"}, "--info and --vendor-code only apply to fault"},
-		{[]string{"exec", "CP-1", "explode"}, `unknown action "explode": want plug, unplug, tap, fault, clear, offline, online, reboot or fail`},
+		{[]string{"exec", "CP-1", "explode"}, `unknown action "explode": want plug, unplug, tap, stop, unlock, fault, clear, offline, online, reboot or fail`},
 		{[]string{"exec", "CP-1", "fail"}, "fail takes exactly one argument, the step that fails: download, install, upload"},
 		{[]string{"exec", "CP-1", "fail", "coffee"}, `unknown step "coffee": want download, install, upload`},
 		{[]string{"exec", "CP-1", "fail", "upload", "-n", "1"}, "fail acts on the whole charger"},
@@ -120,7 +120,7 @@ func TestFailureActionUsageErrors(t *testing.T) {
 
 	// The help tells people the failure actions exist.
 	_, help, _ := run("exec", "--help")
-	for _, want := range []string{"Actions for testing what goes wrong", "fault <errorCode>", "GroundFailure", "WeakSignal", "offline --for 30s"} {
+	for _, want := range []string{"Actions for testing what goes wrong", "fault <kind>", "ground-failure", "weak-signal", "offline --for 30s"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("exec --help is missing %q", want)
 		}

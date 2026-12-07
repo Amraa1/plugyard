@@ -195,7 +195,11 @@ func TestStaysQuietUntilAccepted(t *testing.T) {
 		return v16.BootNotificationResponse{Status: status, CurrentTime: v16.Time{Time: time.Now()}, Interval: 1}, nil
 	})
 
-	powerOn(t, charger.Config{ID: "CP-1", CSMS: charger.CSMS{URL: csms.URL()}})
+	r := powerOn(t, charger.Config{ID: "CP-1", CSMS: charger.CSMS{URL: csms.URL()}})
+	r.log.waitFor(t, charger.Event, "answered BootNotification with \"Pending\"")
+	if snapshot := r.Snapshot(); snapshot.Connection != charger.Connecting || snapshot.OCPP.BootStatus != v16.RegistrationPending {
+		t.Errorf("charger after a pending boot = %+v", snapshot)
+	}
 
 	csms.WaitForCalls(t, "CP-1", v16.ActionStatusNotification, 2)
 

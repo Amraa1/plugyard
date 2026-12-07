@@ -16,9 +16,9 @@ firmware: 1.4.2
 connectors:
   - { id: 1, type: CCS2, maxPower: 50kW }
   - { id: 2, type: CHAdeMO, maxPower: 50kW }
-config:
-  HeartbeatInterval: 300
-  MeterValueSampleInterval: 60
+settings:
+  heartbeatInterval: 5m
+  meterValueSampleInterval: 1m
 onEvFull: stop
 startOn: tap
 startTag: FREEVEND
@@ -45,9 +45,9 @@ func TestParseSpecExample(t *testing.T) {
 			{ID: 1, Type: "CCS2", MaxPower: 50000},
 			{ID: 2, Type: "CHAdeMO", MaxPower: 50000},
 		},
-		Config: map[string]string{
-			"HeartbeatInterval":        "300",
-			"MeterValueSampleInterval": "60",
+		Settings: map[string]string{
+			"heartbeatInterval":        "300",
+			"meterValueSampleInterval": "60",
 		},
 		OnEvFull: OnEvFullStop,
 		StartOn:  StartOnTap,
@@ -56,6 +56,8 @@ func TestParseSpecExample(t *testing.T) {
 		Voltage:  230,
 		Phases:   3,
 	}
+	want.Upgrade()
+	want.OCPPConfig = map[string]string{}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Parse =\n%+v\nwant\n%+v", got, want)
 	}
@@ -77,6 +79,28 @@ func TestParseAppliesDefaults(t *testing.T) {
 	}
 }
 
+func TestSettingsAndNativeConfiguration(t *testing.T) {
+	m, err := Parse([]byte(minimal + "settings: { connectionTimeout: 2m, meterValues: [SoC] }\nocppConfig: { HeartbeatInterval: 45, VendorKey: green }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := MergeConfiguration(nil, m.Settings, m.OCPPConfig)
+	if native["ConnectionTimeOut"] != "120" || native["HeartbeatInterval"] != "45" ||
+		native["MeterValuesSampledData"] != "SoC" || native["VendorKey"] != "green" {
+		t.Errorf("native configuration = %v", native)
+	}
+	for _, tc := range []struct{ text, want string }{
+		{"settings: { heartbeatInterval: 2m }\nocppConfig: { HeartbeatInterval: 60 }\n", "set the same value"},
+		{"ocppConfig: { NumberOfConnectors: 4 }\n", "read-only"},
+		{"config: {}\n", "use settings for plugyard settings and ocppConfig"},
+		{"settings: { heartbeatInterval: 5 }\n", "use a non-negative duration"},
+	} {
+		if _, err := Parse([]byte(minimal + tc.text)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.text, err, tc.want)
+		}
+	}
+}
+
 func TestParseRejectsInvalidFiles(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -86,7 +110,7 @@ func TestParseRejectsInvalidFiles(t *testing.T) {
 		{"empty file", "", "empty"},
 		{"missing vendor", strings.Replace(minimal, "vendor: Acme", "", 1), "vendor is required"},
 		{"vendor too long", strings.Replace(minimal, "Acme", "A Vendor Name Beyond Twenty", 1), "vendor is longer"},
-		{"no connectors", "vendor: A\nmodel: B\nfirmware: C\n", "at least one connector"},
+		{"no connectors", "vendor: A\nmodel: B\nfirmware: C\n", "at least one EVSE"},
 		{"connector ids not from 1", strings.Replace(minimal, "id: 1", "id: 2", 1), "id is 2, want 1"},
 		{"power without unit", strings.Replace(minimal, "7.4kW", "50", 1), "invalid power"},
 		{"negative power", strings.Replace(minimal, "7.4kW", "-5kW", 1), "invalid power"},
@@ -95,7 +119,7 @@ func TestParseRejectsInvalidFiles(t *testing.T) {
 		{"bad onEvFull", minimal + "onEvFull: explode\n", `onEvFull is "explode"`},
 		{"bad startOn", minimal + "startOn: magic\n", `startOn is "magic"`},
 		{"plug without tag", minimal + "startOn: plug\n", "startTag is required"},
-		{"nested config value", minimal + "config:\n  Key: [1, 2]\n", "config.Key"},
+		{"nested config value", minimal + "ocppConfig:\n  Key: [1, 2]\n", "ocppConfig.Key"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

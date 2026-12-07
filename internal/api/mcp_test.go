@@ -78,7 +78,7 @@ func toolNames(t *testing.T, session *mcp.ClientSession) ([]string, map[string]*
 
 const (
 	readingTools = "inspect_charger,list_chargers,read_logs,wait_for_state"
-	actingTools  = "clear_fault,fail_next,fault,go_offline,go_online,plug,reboot,tap,unplug"
+	actingTools  = "clear_fault,fail_next,fault,go_offline,go_online,plug,reboot,stop_transaction,tap,unlock,unplug"
 )
 
 func TestTheToolsOfAnAgent(t *testing.T) {
@@ -95,7 +95,7 @@ func TestTheToolsOfAnAgent(t *testing.T) {
 
 	// One tool per action, and each says whether it reads or acts.
 	names, tools := toolNames(t, session)
-	if got := strings.Join(names, ","); got != "clear_fault,fail_next,fault,go_offline,go_online,inspect_charger,list_chargers,plug,read_logs,reboot,tap,unplug,wait_for_state" {
+	if got := strings.Join(names, ","); got != "clear_fault,fail_next,fault,go_offline,go_online,inspect_charger,list_chargers,plug,read_logs,reboot,stop_transaction,tap,unlock,unplug,wait_for_state" {
 		t.Errorf("the tools are %s", got)
 	}
 	for name, tool := range tools {
@@ -172,7 +172,7 @@ func TestTheToolsOfAnAgent(t *testing.T) {
 		{"fail_next", map[string]any{"charger": "CP-1", "step": "upload"}, Action{Name: "fail", Step: "upload"}},
 	} {
 		text, failed := use(t, session, tc.tool, tc.args)
-		if failed || text != `{"results":[{"chargePointId":"CP-1","connector":1,"ok":true,"message":"done"}]}` {
+		if failed || text != `{"results":[{"chargePointId":"CP-1","evse":1,"connector":1,"ok":true,"message":"done"}]}` {
 			t.Errorf("%s = %s (failed: %v)", tc.tool, text, failed)
 		}
 		got, _ := json.Marshal(backend.execs[len(backend.execs)-1])
@@ -271,7 +271,7 @@ func TestTheToolsFollowTheTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connecting with a token: %v", err)
 	}
-	if names, _ := toolNames(t, session); len(names) != 13 {
+	if names, _ := toolNames(t, session); len(names) != 15 {
 		t.Errorf("a token that may act is offered %v", names)
 	}
 	if text, failed := use(t, session, "plug", map[string]any{"charger": "CP-1", "site": "yard"}); failed {

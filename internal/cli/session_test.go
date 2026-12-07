@@ -77,8 +77,8 @@ func TestATransactionDrivenFromASecondTerminal(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("ps: exit %d, stderr %q", code, stderr)
 	}
-	wantPs := "CHARGE POINT ID  NAME  SITE  CONNECTION  CONNECTORS\n" +
-		"CP-1             cp-1  CP-1  online      1:Available\n"
+	wantPs := "CHARGE POINT ID  NAME  SITE  STATE   CONNECTORS\n" +
+		"CP-1             cp-1  CP-1  online  1:idle\n"
 	if stdout != wantPs {
 		t.Errorf("ps printed:\n%s\nwant:\n%s", stdout, wantPs)
 	}
@@ -94,7 +94,7 @@ func TestATransactionDrivenFromASecondTerminal(t *testing.T) {
 	}
 
 	_, stdout, _ = run("ps")
-	if !strings.Contains(stdout, "1:Charging") {
+	if !strings.Contains(stdout, "1:charging") {
 		t.Errorf("ps does not show the connector charging:\n%s", stdout)
 	}
 
@@ -180,7 +180,7 @@ func TestExecAndPsAsJSON(t *testing.T) {
 		t.Fatalf("ps output %q is not one JSON object: %v", stdout, err)
 	}
 	if state.ChargePointID != "CP-1" || state.Site != "CP-1" || state.Connection != "online" ||
-		len(state.Connectors) != 1 || state.Connectors[0].Status != v16.StatusPreparing {
+		len(state.Connectors) != 1 || state.Connectors[0].OCPP.Status != v16.StatusPreparing {
 		t.Errorf("ps state = %+v", state)
 	}
 }
@@ -189,7 +189,7 @@ func TestPsWithNothingRunningPrintsOnlyTheHeader(t *testing.T) {
 	useTempDataDir(t)
 
 	code, stdout, stderr := run("ps")
-	if code != ExitOK || stdout != "CHARGE POINT ID  NAME  SITE  CONNECTION  CONNECTORS\n" {
+	if code != ExitOK || stdout != "CHARGE POINT ID  NAME  SITE  STATE  CONNECTORS\n" {
 		t.Errorf("ps: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -261,7 +261,7 @@ func TestExecFailures(t *testing.T) {
 	}
 
 	// None of the rejected commands touched the charger.
-	if _, stdout, _ := run("ps"); !strings.Contains(stdout, "1:Available") {
+	if _, stdout, _ := run("ps"); !strings.Contains(stdout, "1:idle") {
 		t.Errorf("the charger changed state:\n%s", stdout)
 	}
 }

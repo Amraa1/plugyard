@@ -46,7 +46,7 @@ func TestScale(t *testing.T) {
 	useTempDataDir(t)
 	csms := csmstest.Start(t)
 	dir := t.TempDir()
-	chargerfile := testChargerfile + "config: { MeterValueSampleInterval: 1 }\n"
+	chargerfile := testChargerfile + "settings: { meterValueSampleInterval: 1s }\n"
 	if err := os.WriteFile(filepath.Join(dir, "Chargerfile"), []byte(chargerfile), 0o600); err != nil {
 		t.Fatal(err)
 	}

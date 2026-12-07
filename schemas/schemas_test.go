@@ -112,7 +112,7 @@ ocpp: 1.6J
 connectors:
   - { id: 1, type: CCS2, maxPower: 50kW }
   - { id: 2, type: Type2, maxPower: 7.4 kW }
-config: { HeartbeatInterval: 300, MeterValuesSampledData: "SoC", StopTransactionOnInvalidId: true }
+settings: { heartbeatInterval: 5m, meterValues: [SoC], stopOnInvalidTag: true }
 dataTransfer: [com.acme]
 voltage: 400
 phases: 1
@@ -130,7 +130,7 @@ evs:
   compact: { battery: 40kWh, maxPower: 50kW, soc: 10%, targetSoc: 80, curve: dc-fast }
   custom: { curve: [[0%, 100%], [80%, 100%], [100, 10]] }
 chargers:
-  fast: { model: ./Chargerfile, count: 20, id: "FAST-{n:03}", start: 5, ev: compact, config: { MeterValueSampleInterval: 10 } }
+  fast: { model: ./Chargerfile, count: 20, id: "FAST-{n:03}", start: 5, ev: compact, settings: { meterValueSampleInterval: 10s } }
   odd: { model: ./Chargerfile, ids: [12994897, p025b2036387], csms: { url: "ws://other/ocpp" } }
   lobby: { model: ./wallbox.Chargerfile, id: LOBBY-1, name: front-desk }
   bay:

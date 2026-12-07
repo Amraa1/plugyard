@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
@@ -252,7 +253,7 @@ func (c *Charger) remoteStart(req v16.RemoteStartTransactionRequest) string {
 			c.event("connector %d: the remote start came too late, the connector is no longer free", k.id)
 			return
 		}
-		c.admit(k, req.IDTag, parent, req.ChargingProfile)
+		c.admit(k, req.IDTag, parent, model.DefaultTagType, req.ChargingProfile)
 		c.reportStatus(k)
 	})
 	return v16.StatusAccepted
@@ -338,10 +339,7 @@ func (c *Charger) unlockConnector(req v16.UnlockConnectorRequest) string {
 		return v16.StatusNotSupported
 	}
 	c.event("connector %d: the CSMS asked to unlock the connector", k.id)
-	if k.tx != nil {
-		c.stopTx(k, v16.ReasonUnlockCommand, k.tx.idTag)
-		c.reportStatus(k)
-	}
+	c.unlockCable(k)
 	return v16.StatusUnlocked
 }
 

@@ -198,7 +198,7 @@ func TestStopAndStartOneCharger(t *testing.T) {
 		if state.ChargePointID != "A" {
 			continue
 		}
-		if state.Powered || state.Connection != charger.Stopped || state.Connectors[0].Status != v16.StatusFinishing {
+		if state.Powered || state.Connection != charger.Stopped || state.Connectors[0].OCPP.Status != v16.StatusFinishing {
 			t.Errorf("stopped A = %+v", state)
 		}
 	}
@@ -213,7 +213,7 @@ func TestStopAndStartOneCharger(t *testing.T) {
 	}
 	csms.WaitForCalls(t, "A", v16.ActionBootNotification, 2)
 	csms.WaitForCalls(t, "A", v16.ActionStatusNotification, 4)
-	if got := s.Charger("A").Snapshot().Connectors[0].Status; got != v16.StatusFinishing {
+	if got := s.Charger("A").Snapshot().Connectors[0].OCPP.Status; got != v16.StatusFinishing {
 		t.Errorf("after Start the connector is %s, want Finishing", got)
 	}
 	if n := count(csms, "A", v16.ActionStartTransaction); n != 1 {

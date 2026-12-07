@@ -55,7 +55,7 @@ func TestFaultEndsTheTransactionAndClearRecovers(t *testing.T) {
 	if st := lastStatus(t, csms, 1); st.ErrorCode != "GroundFailure" || st.Info != "leak on L2" || st.VendorErrorCode != "E-42" {
 		t.Errorf("StatusNotification = %+v, want the fault's code, info and vendor code", st)
 	}
-	if snap := r.Snapshot().Connectors[0]; snap.Status != v16.StatusFaulted || snap.ErrorCode != "GroundFailure" {
+	if snap := r.Snapshot().Connectors[0]; snap.OCPP.Status != v16.StatusFaulted || snap.OCPP.ErrorCode != "GroundFailure" {
 		t.Errorf("snapshot = %+v", snap)
 	}
 
@@ -69,7 +69,7 @@ func TestFaultEndsTheTransactionAndClearRecovers(t *testing.T) {
 
 	// The fault outlives a restart.
 	saved := d.waitSaved(t, "the fault", func(st *charger.State) bool { return st.Connectors[0].Fault != nil })
-	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil).Connectors[0]; snap.Status != v16.StatusFaulted || snap.ErrorCode != "GroundFailure" {
+	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil).Connectors[0]; snap.OCPP.Status != v16.StatusFaulted || snap.OCPP.ErrorCode != "GroundFailure" {
 		t.Errorf("the stopped charger shows connector 1 as %+v", snap)
 	}
 
@@ -88,8 +88,8 @@ func TestFaultEndsTheTransactionAndClearRecovers(t *testing.T) {
 
 	// A mistyped code is answered with the codes there are.
 	_, err := r.Fault(1, charger.Fault{Code: "Exploded"})
-	if err == nil || !strings.Contains(err.Error(), "GroundFailure") || !strings.Contains(err.Error(), "WeakSignal") {
-		t.Errorf("an unknown error code returned %v, want the list of codes", err)
+	if err == nil || !strings.Contains(err.Error(), "ground-failure") || !strings.Contains(err.Error(), "weak-signal") {
+		t.Errorf("an unknown fault returned %v, want the list of codes", err)
 	}
 	if _, err := r.Fault(9, charger.Fault{Code: "OtherError"}); err == nil {
 		t.Error("a fault on an unknown connector succeeded")
@@ -109,7 +109,7 @@ func TestFaultOfTheWholeCharger(t *testing.T) {
 	if st := lastStatus(t, csms, 0); st.ErrorCode != "InternalError" {
 		t.Errorf("StatusNotification for connector 0 = %+v", st)
 	}
-	if snap := r.Snapshot(); snap.Connectors[0].ID != 0 || snap.Connectors[0].ErrorCode != "InternalError" {
+	if snap := r.Snapshot(); len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.OCPPCode() != "InternalError" {
 		t.Errorf("snapshot = %+v, want connector 0 listed first with the fault", snap.Connectors)
 	}
 	if _, err := r.Tap(ctx, 2, "TAG-2"); err == nil || !strings.Contains(err.Error(), "the charger has a fault") {
@@ -153,7 +153,7 @@ func TestATransactionSpanningANetworkLossReplaysInOrder(t *testing.T) {
 	// Charging goes on while the charger is away, and the transaction ends
 	// there too.
 	time.Sleep(1200 * time.Millisecond)
-	if snap := r.Snapshot(); snap.Connection != charger.Offline || snap.Connectors[0].Status != v16.StatusCharging {
+	if snap := r.Snapshot(); snap.Connection != charger.Offline || snap.Connectors[0].OCPP.Status != v16.StatusCharging {
 		t.Errorf("snapshot while offline = %+v", snap)
 	}
 	must(t)(r.Unplug(1))

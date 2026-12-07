@@ -54,7 +54,7 @@ func TestScenarioRunsAgainstASite(t *testing.T) {
 		"FAST-01  connector 1  ok  EV plugged in (40 kWh, 50%)\n",
 		"4 of 4 succeeded\n",
 		"[5s] step 2: tap TAG-1 on FAST-*\n",
-		"[10m0s] step 3: fault GroundFailure on FAST-02\nFAST-02  connector 1  ok  fault GroundFailure reported, transaction",
+		"[10m0s] step 3: fault ground-failure on FAST-02\nFAST-02  ok  fault GroundFailure reported, transaction",
 		"[12m0s] step 4: clear on FAST-02\n",
 		"[20m0s] step 5: unplug on FAST-*\n",
 		"Scenario morning finished: 5 steps, all 14 actions succeeded\n",
@@ -337,7 +337,7 @@ func TestScenarioIsInterruptedByCtrlC(t *testing.T) {
 		t.Errorf("interrupted scenario: exit %d:\n%s", code, stdout.String())
 	}
 	// The site is still there.
-	if row := psRow(t, "CP-1"); !strings.Contains(row, "online 1:Preparing") {
+	if row := psRow(t, "CP-1"); !strings.Contains(row, "online 1:plugged") {
 		t.Errorf("ps row after the interrupt = %q", row)
 	}
 }
@@ -378,7 +378,7 @@ func TestScenarioValidate(t *testing.T) {
 		"  STEP  AT     CHARGER  ACTION\n" +
 		"  1     0s     FAST-*   plug --ev small\n" +
 		"  2     5s     FAST-*   tap TAG-1\n" +
-		"  3     10m0s  FAST-02  fault GroundFailure\n" +
+		"  3     10m0s  FAST-02  fault ground-failure\n" +
 		"  4     12m0s  FAST-02  clear\n" +
 		"  5     20m0s  FAST-*   unplug\n" +
 		"No site is running, so the charger patterns were not checked; name a site with -s, or start one.\n"
@@ -393,9 +393,9 @@ func TestScenarioValidate(t *testing.T) {
 	for _, piece := range []string{
 		"Scenario morning is valid: 6 steps over 25m0s (25s against site depot, which runs at speed 60)\n",
 		"CHARGERS OF depot\n",
-		"plug --ev small      4\n",
-		"fault GroundFailure  1\n",
-		"FAST-99  unplug               none\n",
+		"plug --ev small       4\n",
+		"fault ground-failure  1\n",
+		"FAST-99  unplug                none\n",
 		"1 step matches no charger of site depot and would fail\n",
 	} {
 		if !strings.Contains(out, piece) {

@@ -45,9 +45,9 @@ func TestSiteValidateShowsDeclaredState(t *testing.T) {
 	code, stdout, stderr := run("site", "validate", "-f", path)
 	want := "Site staging is valid: 4 chargers, CSMS ws://localhost:9000/ocpp\n" +
 		"  lobby  1 charger  LOBBY-1  Acme Wallbox  declared: connector 1 with EV small\n" +
-		"  bay    1 charger  BAY-1    Acme Wallbox  declared: connector 1 with fault GroundFailure\n" +
+		"  bay    1 charger  BAY-1    Acme Wallbox  declared: connector 1 with fault ground-failure\n" +
 		"  gone   1 charger  GONE-1   Acme Wallbox  declared: offline\n" +
-		"  spare  1 charger  SPARE-1  Acme Wallbox  declared: stopped, the charger with fault InternalError\n" +
+		"  spare  1 charger  SPARE-1  Acme Wallbox  declared: stopped, the charger with fault internal-error\n" +
 		"EV presets: small\n"
 	if code != ExitOK || stdout != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, stderr, stdout, want)
@@ -66,10 +66,10 @@ func TestDeclaredStateHoldsAtEveryPowerOn(t *testing.T) {
 	t.Cleanup(func() { run("site", "down", "-s", "staging") })
 
 	// Each charger comes up in the state the file declares.
-	psShows(t, "LOBBY-1", " online 1:Preparing")
-	psShows(t, "BAY-1", " online 1:Faulted(GroundFailure)")
-	psShows(t, "GONE-1", " offline 1:Available")
-	psShows(t, "SPARE-1", " stopped 0:Faulted(InternalError) 1:Available")
+	psShows(t, "LOBBY-1", " online 1:plugged")
+	psShows(t, "BAY-1", " online 1:faulted(GroundFailure)")
+	psShows(t, "GONE-1", " offline 1:idle")
+	psShows(t, "SPARE-1", " stopped 1:idle internal-error")
 	if n := csms.Connects("GONE-1") + csms.Connects("SPARE-1"); n != 0 {
 		t.Errorf("the chargers declared offline and stopped connected %d times, want none", n)
 	}
@@ -77,7 +77,7 @@ func TestDeclaredStateHoldsAtEveryPowerOn(t *testing.T) {
 	// A change made by hand holds while the charger has power.
 	for _, args := range [][]string{
 		{"exec", "LOBBY-1", "unplug"},
-		{"exec", "BAY-1", "clear"},
+		{"exec", "BAY-1", "clear", "--connector", "1"},
 		{"exec", "GONE-1", "online"},
 		{"start", "SPARE-1"},
 	} {
@@ -85,34 +85,34 @@ func TestDeclaredStateHoldsAtEveryPowerOn(t *testing.T) {
 			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
-	psShows(t, "LOBBY-1", " online 1:Available")
-	psShows(t, "BAY-1", " online 1:Available")
-	psShows(t, "GONE-1", " online 1:Available")
+	psShows(t, "LOBBY-1", " online 1:idle")
+	psShows(t, "BAY-1", " online 1:idle")
+	psShows(t, "GONE-1", " online 1:idle")
 	// The rest of a stopped charger's declared state applies when it is
 	// started by hand.
-	psShows(t, "SPARE-1", " online 0:Faulted(InternalError) 1:Available")
+	psShows(t, "SPARE-1", " online 1:idle internal-error")
 
 	// One charger is put back by restarting it.
 	if code, stdout, stderr := run("restart", "BAY-1"); code != ExitOK {
 		t.Fatalf("restart BAY-1: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	psShows(t, "BAY-1", " online 1:Faulted(GroundFailure)")
+	psShows(t, "BAY-1", " online 1:faulted(GroundFailure)")
 
 	// A stopped site lists what each charger will report when it starts.
 	if code, stdout, stderr := run("site", "stop", "-s", "staging"); code != ExitOK {
 		t.Fatalf("site stop: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	psShows(t, "LOBBY-1", " stopped 1:Preparing")
-	psShows(t, "BAY-1", " stopped 1:Faulted(GroundFailure)")
+	psShows(t, "LOBBY-1", " stopped 1:plugged")
+	psShows(t, "BAY-1", " stopped 1:faulted(GroundFailure)")
 
 	// site start reads no file, and the declared state holds all the same.
 	if code, stdout, stderr := run("site", "start", "-s", "staging"); code != ExitOK {
 		t.Fatalf("site start: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	psShows(t, "LOBBY-1", " online 1:Preparing")
-	psShows(t, "BAY-1", " online 1:Faulted(GroundFailure)")
-	psShows(t, "GONE-1", " offline 1:Available")
-	psShows(t, "SPARE-1", " stopped 0:Faulted(InternalError) 1:Available")
+	psShows(t, "LOBBY-1", " online 1:plugged")
+	psShows(t, "BAY-1", " online 1:faulted(GroundFailure)")
+	psShows(t, "GONE-1", " offline 1:idle")
+	psShows(t, "SPARE-1", " stopped 1:idle internal-error")
 	if n := csms.Connects("GONE-1"); n != 1 {
 		t.Errorf("GONE-1 connected %d times, want only the once it was told to by hand", n)
 	}
@@ -129,16 +129,16 @@ func TestInspectShowsDeclaredState(t *testing.T) {
 	startSiteUp(t, csms, path, []string{"LOBBY-1", "BAY-1"})
 
 	_, stdout, _ := run("inspect", "LOBBY-1")
-	if !strings.Contains(stdout, "  Declared    connector 1 with EV small\n") {
+	if !strings.Contains(stdout, "  Declared  connector 1 with EV small\n") {
 		t.Errorf("inspect LOBBY-1 does not show its declared state:\n%s", stdout)
 	}
 
 	// A stopped charger shows the state it will start in.
 	_, stdout, _ = run("inspect", "SPARE-1")
 	for _, want := range []string{
-		"  Connection  stopped\n",
-		"  Declared    stopped, the charger with fault InternalError\n",
-		"  Fault       InternalError\n",
+		"  State     stopped\n",
+		"  Declared  stopped, the charger with fault internal-error\n",
+		"  Fault     internal-error\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("inspect SPARE-1 does not show %q:\n%s", want, stdout)
@@ -147,12 +147,11 @@ func TestInspectShowsDeclaredState(t *testing.T) {
 
 	type declared struct {
 		Connection string `json:"connection"`
+		Fault      *struct {
+			Kind string `json:"kind"`
+		} `json:"fault"`
 		Connectors []struct {
-			ID    int    `json:"id"`
-			EV    string `json:"ev"`
-			Fault *struct {
-				Code string `json:"code"`
-			} `json:"fault"`
+			EV string `json:"ev"`
 		} `json:"connectors"`
 	}
 	var view struct {
@@ -163,7 +162,7 @@ func TestInspectShowsDeclaredState(t *testing.T) {
 		t.Fatalf("inspect --format json: %v\n%s", err, stdout)
 	}
 	d := view.Declared
-	if d == nil || d.Connection != "stopped" || len(d.Connectors) != 1 || d.Connectors[0].ID != 0 || d.Connectors[0].Fault == nil || d.Connectors[0].Fault.Code != "InternalError" {
+	if d == nil || d.Connection != "stopped" || len(d.Connectors) != 0 || d.Fault == nil || d.Fault.Kind != "internal-error" {
 		t.Errorf("declared = %+v, want stopped with a fault on the charger as a whole", d)
 	}
 	_, stdout, _ = run("inspect", "LOBBY-1", "--format", "json")
@@ -193,7 +192,7 @@ chargers:
 	if code != ExitOK || stdout != want {
 		t.Fatalf("site up -d: exit %d, stderr %q, stdout %q, want %q", code, stderr, stdout, want)
 	}
-	psShows(t, "SPARE-1", " stopped 1:Available")
+	psShows(t, "SPARE-1", " stopped 1:idle")
 	if code, stdout, _ := run("site", "up", "-f", path); code != ExitOK || stdout != want {
 		t.Errorf("site up in the foreground: exit %d, stdout %q, want %q", code, stdout, want)
 	}
@@ -206,7 +205,7 @@ chargers:
 		t.Fatalf("start SPARE-2: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	csms.WaitForCalls(t, "SPARE-2", v16.ActionBootNotification, 1)
-	psShows(t, "SPARE-1", " stopped 1:Available")
+	psShows(t, "SPARE-1", " stopped 1:idle")
 }
 
 func TestARenewedEVIsShownAndComesBack(t *testing.T) {
@@ -226,7 +225,7 @@ chargers:
 	}
 
 	startSiteUp(t, csms, path, []string{"LOBBY-1"}, "--speed", "3600")
-	if _, stdout, _ := run("inspect", "LOBBY-1"); !strings.Contains(stdout, "  Declared    connector 1 with EV small (renewed after 1s)\n") {
+	if _, stdout, _ := run("inspect", "LOBBY-1"); !strings.Contains(stdout, "  Declared  connector 1 with EV small (renewed after 1s)\n") {
 		t.Errorf("inspect LOBBY-1 does not show the renewal:\n%s", stdout)
 	}
 
@@ -236,9 +235,9 @@ chargers:
 		t.Fatalf("tap: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	csms.WaitForCalls(t, "LOBBY-1", v16.ActionStopTransaction, 1)
-	psShows(t, "LOBBY-1", " online 1:Finishing")
-	psShows(t, "LOBBY-1", " online 1:Available")
-	psShows(t, "LOBBY-1", " online 1:Preparing")
+	psShows(t, "LOBBY-1", " online 1:finished")
+	psShows(t, "LOBBY-1", " online 1:idle")
+	psShows(t, "LOBBY-1", " online 1:plugged")
 	if _, stdout, _ := run("inspect", "LOBBY-1"); !strings.Contains(stdout, "EV: 79% of 40 kWh") {
 		t.Errorf("inspect LOBBY-1 does not show a fresh EV:\n%s", stdout)
 	}

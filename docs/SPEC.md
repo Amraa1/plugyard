@@ -114,8 +114,8 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 | Command | Effect |
 |---|---|
-| `plugyard ps [-a]` | List running chargers with name, site, connection state (`connecting`, `online` or `offline`) and the status of each connector; `-a` includes stopped ones, shown as `stopped` with the status each connector will report on start, by its saved and its declared state. |
-| `plugyard wait <charger>... <state> [-n, --connector <number>] [--timeout <time>]` | Wait until every named charger is in a state (see below). |
+| `plugyard ps [-a]` | List running chargers with name, site, charger state (`connecting`, `online` or `offline`) and each EVSE state; `-a` includes stopped ones, shown as `stopped` with the status each connector will report on start, by its saved and its declared state. |
+| `plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]` | Wait until every named charger is in a state (see below). |
 | `plugyard logs <charger> [-f] [--events] [--since <when>] [--tail N]` | Show events and OCPP messages (section 11). |
 | `plugyard stats [--no-stream]` | Live table of power, energy on the meters, transactions and message counts per running charger, with a total first. |
 | `plugyard inspect <charger>` | Full state of one charger: model, connectors, EVs, transactions, charging profiles, configuration keys and the messages still owed to the CSMS. Works on a stopped charger. Never shows a password. |
@@ -149,25 +149,27 @@ The command line thus has three suites: `site`, `charger` and `api` (section 14)
 ### Actions
 
 ```
-plugyard exec <charger> <action> [arguments] [-n, --connector <number>]
+plugyard exec <charger> <action> [arguments] [--evse N] [--connector N]
 ```
 
 | Action | Arguments | Effect |
 |---|---|---|
 | `plug` | `--ev <preset>`, `--battery`, `--soc`, `--max-power`, `--target-soc`, `--curve <name>` | Plug an EV into the connector |
 | `unplug` | | Remove the EV |
-| `tap` | `<idTag>` | Present an RFID tag: `Authorize`, then start or stop the transaction |
-| `fault` | `<errorCode>`, `--info <text>`, `--vendor-code <code>` | Report a fault with `StatusNotification` |
+| `tap` | `<tag>`, `--type <type>` | Present a tag, which can authorize, start or stop a transaction |
+| `stop` | | Stop the transaction and leave the EV plugged in |
+| `unlock` | | Release the cable and end any running transaction |
+| `fault` | `<kind>`, `--info <text>`, `--vendor-code <code>`, `--stops-charging` or `--keeps-charging` | Report a fault |
 | `clear` | | Recover from the fault |
 | `offline` | `--for <duration>` | Drop the network connection; the charger keeps running |
 | `online` | | Restore the network connection |
 | `reboot` | | Reboot the charger |
 | `fail` | `<step>`: `download`, `install` or `upload` | Make the next firmware download, firmware installation or diagnostics upload fail |
 
-- `--connector` defaults to 1 for `plug`, `unplug`, `tap`, `fault` and `clear`.
-- `fault` and `clear` also accept `--connector 0`, which means the charger as a whole, as in OCPP.
-- Giving `--connector` to a whole-charger action (`offline`, `online`, `reboot`, `fail`) is an error.
-- `plugyard exec --help` lists the actions and the error codes.
+- With no address, `fault`, `clear`, `offline`, `online`, `reboot` and `fail` act on the whole charger. Driver actions use the sole EVSE or ask for an address.
+- `--evse N` uses the core EVSE number. With both fields, `--connector N` is the connector within the EVSE. With only `--connector N`, OCPP 1.6 uses its native connector number. Its connector 0 addresses the whole charger for `fault` and `clear`.
+- The same address rules apply to the JSON and scenario fields `evse` and `connector`.
+- Tag types are Central, DirectPayment, eMAID, EVCCID, ISO14443, ISO15693, KeyCode, Local, MacAddress, NoAuthorization and VIN. The default is ISO14443. OCPP 1.6 transmits the identifier alone and limits it to 20 characters.
 - `exec` waits for the immediate outcome of the action and prints it, for example that a tag was accepted and a transaction started, or that the CSMS rejected the tag.
 - The exit code is `0` when the action was delivered, whatever the CSMS answered. A rejected tag is the CSMS's answer and not a failure. Exit code `1` means the action could not be carried out, for example because no charger matched or the connector already has an EV.
 - `exec` prints one line per matched charger, sorted by charge point ID: the ID, the connector, `ok` or `failed`, and the outcome or the reason. When the charger argument matched several chargers the action runs on every one of them, a summary line follows (`18 of 20 succeeded, 2 failed`), and the exit code is `1` if any failed. Chargers on which the action worked are not rolled back.
@@ -176,7 +178,7 @@ plugyard exec <charger> <action> [arguments] [-n, --connector <number>]
 ### Waiting for a state
 
 ```
-plugyard wait <charger>... <state> [-n, --connector <number>] [--timeout <time>] [-s, --site <name>]
+plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>] [-s, --site <name>]
 ```
 
 `wait` returns when every named charger is in the state. A script uses it in place of a guessed sleep between an action and a check.
@@ -185,10 +187,11 @@ plugyard wait <charger>... <state> [-n, --connector <number>] [--timeout <time>]
 
   | Kind | States | About |
   |---|---|---|
-  | Connector status | `Available`, `Preparing`, `Charging`, `SuspendedEV`, `SuspendedEVSE`, `Finishing`, `Faulted`, `Unavailable` | Connector 1, or the one `--connector` names |
-  | Connection state | `online`, `offline`, `connecting`, `stopped` | The whole charger, as `ps -a` shows it; `--connector` is an error |
+  | EVSE state | `idle`, `authorized`, `plugged`, `started`, `charging`, `suspended-ev`, `suspended-evse`, `finished`, `faulted`, `unavailable` | The addressed EVSE or the sole EVSE. OCPP 1.6 starts charging as soon as it opens the transaction, so it skips `started` |
+  | Native OCPP 1.6 status | `Available`, `Preparing`, `Charging`, `SuspendedEV`, `SuspendedEVSE`, `Finishing`, `Faulted`, `Unavailable`, `Reserved` | Matched against the connector's OCPP status |
+  | Charger state | `online`, `offline`, `connecting`, `stopped` | The whole charger. A boot that is Pending or Rejected leaves it connecting |
 
-  Upper and lower case are not told apart.
+  JSON readings use core `evse` and `connector` numbers and give native addresses and statuses under `ocpp`. A charger-wide fault or unavailability is a separate field. `inspect` includes the boot status and the physical facts behind EVSE states.
 - Several chargers may be given, each by its charge point ID, its name or a pattern. `wait` returns when all of them are in the state at the same moment.
 - `--timeout` is how long to wait, `30s` unless given; `0` waits without limit. It is real time, whatever the `--speed` of the site.
 - Exit code `0`: the state was reached, or the chargers were in it already. One line per charger is printed, such as `CP-1: connector 1 is Charging`.
@@ -229,27 +232,49 @@ ocpp: 1.6                    # the OCPP version the charger speaks
 connectors:
   - { id: 1, type: CCS2, maxPower: 50kW }
   - { id: 2, type: CHAdeMO, maxPower: 50kW }
-config:                      # OCPP configuration keys and their defaults
-  HeartbeatInterval: 300
-  MeterValueSampleInterval: 60
+settings:
+  heartbeatInterval: 5m
+  meterValueSampleInterval: 1m
 dataTransfer: [com.acme]     # vendor IDs whose DataTransfer requests are accepted
 voltage: 230                 # volts; with phases, turns a limit in amps into power
 phases: 3                    # 1, 2 or 3
 onEvFull: stop               # stop | suspend
 startOn: tap                 # tap | plug
-startTag: FREEVEND           # idTag used when startOn is plug
+startTag: FREEVEND           # tag used when startOn is plug
 ```
 
 | Field | Meaning |
 |---|---|
 | `vendor`, `model`, `firmware` | Sent in `BootNotification` |
 | `ocpp` | The OCPP version the charger speaks. `1.6`, also written `1.6J`, is the default and the only value for now. The version belongs to the model, so that one site can later mix chargers of different versions |
-| `connectors` | Numbered outlets with type and maximum power |
-| `config` | Default values of OCPP configuration keys. A key that is not one of the charger's own is kept as text, reported by `GetConfiguration` and changeable by the CSMS |
+| `evses` | Numbered EVSEs, each with a maximum power and one or more connectors with a type. OCPP 1.6 flattens them into connectors numbered across the charger. One connector per EVSE can charge at a time |
+| `connectors` | Shorthand for one connector per EVSE |
+| `settings` | Plugyard settings with durations such as `30s` and `5m` |
+| `ocppConfig` | Writable native keys. A mapped key sets the corresponding plugyard setting. Other keys are kept as text and can be read and changed by the CSMS |
 | `dataTransfer` | Vendor IDs for which a `DataTransfer` request from the CSMS is answered `Accepted`. Any other vendor ID is answered `UnknownVendorId` |
 | `voltage`, `phases` | The electrical supply, used only to turn amps into power and back: power = amps x `voltage` x `phases`. Defaults: 230 and 3. A single-phase wallbox sets `phases: 1`; a DC charger can set its DC voltage and `phases: 1` |
 | `onEvFull` | `stop` (default): end the transaction and go to `Finishing`. `suspend`: report `SuspendedEV` and keep the transaction open. |
 | `startOn` | `tap` (default): a transaction starts when a tag is presented. `plug`: it starts on plug-in using `startTag`. |
+
+A file may set each setting once. Use the plugyard name under `settings` or the version's key under `ocppConfig`. The OCPP 1.6 adapter generates read-only keys such as `NumberOfConnectors`, `SupportedFeatureProfiles`, `GetConfigurationMaxKeys` and the smart charging limits.
+
+| Setting | OCPP 1.6 key |
+|---|---|
+| `heartbeatInterval` | `HeartbeatInterval` |
+| `connectionTimeout` | `ConnectionTimeOut` |
+| `meterValueSampleInterval` | `MeterValueSampleInterval` |
+| `meterValues` | `MeterValuesSampledData` |
+| `stopMeterValues` | `StopTxnSampledData` |
+| `stopOnInvalidTag` | `StopTransactionOnInvalidId` |
+| `transactionMessageAttempts` | `TransactionMessageAttempts` |
+| `transactionMessageRetryInterval` | `TransactionMessageRetryInterval` |
+| `allowOfflineUnknownTag` | `AllowOfflineTxForUnknownId` |
+| `authorizationCache` | `AuthorizationCacheEnabled` |
+| `authorizeOffline` | `LocalAuthorizeOffline` |
+| `authorizeRemoteStart` | `AuthorizeRemoteTxRequests` |
+| `meterSaveInterval` | `MeterSaveInterval` |
+
+`inspect` shows the effective values under `settings` and the native view under `ocpp.configuration`. A CSMS configuration change is saved with the plugyard setting name where one exists.
 
 ## 6. Site file
 
@@ -278,12 +303,12 @@ chargers:
     model: ./ac.Chargerfile
     id: "LOBBY-1"
     name: front-desk                   # optional; a name is made up otherwise
-    config: { MeterValueSampleInterval: 10 }
+    settings: { meterValueSampleInterval: 10s }
 ```
 
 - `name` identifies the site and must be unique per user.
 - `csms` applies to the whole site; a charger entry may override any part of it.
-- Each entry under `chargers` instantiates a model `count` times (default 1), with optional `config` overrides and a default `ev`.
+- Each entry under `chargers` instantiates a model `count` times (default 1), with optional `settings` and `ocppConfig` overrides and a default `ev`.
 - Entry names (`fast`, `lobby`) are used only inside the file. Everywhere else a charger is known by its charge point ID or its name.
 - `name` gives a charger its name, and is allowed only on an entry that creates one charger. Every other charger gets a made-up name of the form `adjective_noun`, such as `brisk_volt`, when it is first created. A name is letters, digits, `_`, `.` and `-`. It stays with the charger until `rm` or `--reset`, and a name already in use on the machine is refused.
 - A Chargerfile path is relative to the site file.
@@ -315,27 +340,27 @@ chargers:
     model: ./wallbox.Chargerfile
     id: "LOBBY-1"
     state:
-      connectors:
-        1: { ev: longrange }           # an EV is plugged in: Preparing
+      evses:
+        1: { ev: longrange }           # an EV is plugged in
   wall:
     model: ./wallbox.Chargerfile
     id: "WALL-1"
     state:
-      connectors:
+      evses:
         1: { ev: longrange, renew: 5m }   # and a fresh one comes when it is full
   bay:
     model: ./Chargerfile
     id: "BAY-1"
     state:
-      connectors:
-        0: { fault: InternalError }    # the charger as a whole
-        2: { fault: { code: GroundFailure, info: RCD tripped, vendorCode: E42 } }
+      fault: internal-error           # the charger as a whole
+      evses:
+        2: { fault: { kind: ground-failure, info: RCD tripped, vendorCode: E42 } }
   free:
     model: ./Chargerfile
     id: "FREE-1"
     state:
-      connectors:
-        1: {}                          # nothing plugged in and no fault: Available
+      evses:
+        1: {}                          # nothing plugged in and no fault
   gone:
     model: ./Chargerfile
     id: "GONE-1"
@@ -350,10 +375,12 @@ chargers:
 |---|---|
 | `connection: offline` | The charger powers on with its network connection taken down, as after `exec <charger> offline`, and stays away until `exec <charger> online` |
 | `connection: stopped` | `site up` and `site start` create the charger and leave it powered off. `plugyard start <charger>` powers it on until it is stopped |
-| `connectors` | Connectors by number. `0` is the charger as a whole, as with `exec --connector 0` |
+| `evses` | EVSEs by number. Each can specify an `ev`, `renew`, `fault`, and an optional `connector` within the EVSE |
+| `connectors` | Native OCPP 1.6 form. `0` is the charger as a whole |
+| `fault` | The fault on the whole charger |
 | `ev: <preset>` | An EV of that EV preset is plugged in. Not for connector `0` |
 | `renew: <time>` | The declared EV is renewed when it is done (below). A time such as `30s`, `5m` or `1h30m`. Only beside `ev` |
-| `fault: <errorCode>` | The connector reports the fault. The long form gives `code`, `info` and `vendorCode`, as the `fault` step of a scenario does |
+| `fault: <kind>` | The fault kind or native OCPP 1.6 code. A mapping may also supply `stopsCharging`, `info` and `vendorCode` |
 
 - **Declared state is applied every time the charger powers on**, by any command: `site up`, `site start`, `start`, `restart`, and a start after `kill`. Where it speaks, it takes the place of the saved state (ADR 0009). A reboot and a `Reset` from the CSMS are not a power-on and apply nothing.
 - **A change made by hand lasts until the charger next powers on.** `plugyard restart <charger>` puts one charger back in its declared state.
@@ -463,9 +490,9 @@ A curve must start at 0% and end at 100% state of charge, and its power share mu
 
 - Each connector has a meter register in Wh that only counts up. It is not reset between transactions; `meterStart` and `meterStop` are readings of it.
 - During a transaction the charger sends `MeterValues` every `MeterValueSampleInterval` seconds (default 60) with the measurands listed in the `MeterValuesSampledData` configuration key.
-- Supported measurands: `Energy.Active.Import.Register` (Wh), `Power.Active.Import` (W), `SoC` (Percent), and `Power.Offered` (W) and `Current.Offered` (A), which report what the connector offers the EV under the charging profiles in force. The default is the first two. A model of a DC charger adds `SoC` in its Chargerfile `config`; an AC charger cannot know the state of charge.
+- Supported measurands: `Energy.Active.Import.Register` (Wh), `Power.Active.Import` (W), `SoC` (Percent), and `Power.Offered` (W) and `Current.Offered` (A), which report what the connector offers the EV under the charging profiles in force. The default is the first two. A model of a DC charger adds `SoC` to `settings.meterValues` in its Chargerfile; an AC charger cannot know the state of charge.
 - `StopTransaction` carries `transactionData` with the measurands in the `StopTxnSampledData` key, sampled at the start and the end of the transaction. The default is `Energy.Active.Import.Register`. Setting the key to empty sends no `transactionData`.
-- Meter readings are saved to disk every `MeterSaveInterval` seconds (default 5) during a transaction. This is plugyard's own configuration key, set like any other in a Chargerfile's `config`. It bounds the energy a power cut loses from the `meterStop` reported afterwards, as on a real meter.
+- Meter readings are saved to disk at the `meterSaveInterval` setting (default `5s`) during a transaction. It bounds the energy a power cut loses from the `meterStop` reported afterwards, as on a real meter.
 
 ### CSMS-initiated operations
 
@@ -600,12 +627,11 @@ The charger follows OCPP 1.6 Firmware Management. A firmware update is acted out
 
 Failures are caused on purpose, with actions, so that a CSMS can be tested against them.
 
-**Faults.** `exec <charger> fault <errorCode>` makes a connector report `Faulted` with one of the OCPP 1.6 error codes: `ConnectorLockFailure`, `EVCommunicationError`, `GroundFailure`, `HighTemperature`, `InternalError`, `LocalListConflict`, `OtherError`, `OverCurrentFailure`, `OverVoltage`, `PowerMeterFailure`, `PowerSwitchFailure`, `ReaderFailure`, `ResetFailure`, `UnderVoltage`, `WeakSignal`.
+**Faults.** `exec <charger> fault <kind>` accepts `ground-failure`, `over-current`, `over-voltage`, `under-voltage`, `high-temperature`, `connector-lock-failure`, `ev-communication-error`, `power-switch-failure`, `power-meter-failure`, `internal-error`, `reader-failure`, `weak-signal`, `local-list-conflict`, `reset-failure`, `other`. OCPP 1.6 native codes such as `GroundFailure` also work.
 
-- A transaction on the connector ends with reason `Other`.
-- While faulted, an EV can still be plugged in or unplugged, but a tap and a remote start are refused.
-- `clear` returns the connector to `Available`, or to `Finishing` if an EV is still plugged in.
-- With `--connector 0` the fault is the charger's: it is reported for connector 0, every transaction ends, and nothing starts on any connector until it is cleared.
+- `reader-failure`, `weak-signal`, `local-list-conflict` and `reset-failure` keep charging by default. Override the default with `--keeps-charging`, `--stops-charging` or `stopsCharging` in a file or API body.
+- A stopping fault ends transactions at the addressed place with OCPP reason `Other`. The CSMS sees `Faulted`. A non-stopping fault carries the native error code with the current OCPP status.
+- `fault` and `clear` with no address affect the whole charger. OCPP 1.6 reports this on its native connector 0.
 - A fault is saved, and is reported again when the charger next boots.
 
 **Network loss.** The charger cannot tell why the CSMS is out of reach, so it behaves the same whatever the cause: charging continues, transaction messages queue in order, and after reconnecting it boots and sends them before anything new.
@@ -680,18 +706,22 @@ steps:
   - at: 0s
     charger: "FAST-*"
     do: plug
+    evse: 1
     ev: longrange
   - at: 5s
     charger: "FAST-*"
     do: tap
+    evse: 1
     tag: 04A1B2C3
+    type: ISO14443
   - at: 10m
     charger: FAST-003
     do: fault
-    code: GroundFailure
+    kind: ground-failure
   - at: 30m
     charger: "FAST-*"
     do: unplug
+    evse: 1
 ```
 
 A scenario is a name and a list of steps. A step has three required fields:
@@ -706,11 +736,13 @@ What a step can do, with the options that go with it:
 
 | `do` | Options | Same as |
 |---|---|---|
-| `plug` | `connector`, `ev`, `battery`, `soc`, `maxPower`, `targetSoc`, `curve` | `exec <charger> plug` |
-| `unplug` | `connector` | `exec <charger> unplug` |
-| `tap` | `tag` (required), `connector` | `exec <charger> tap <tag>` |
-| `fault` | `code` (required), `info`, `vendorCode`, `connector` (0 is the whole charger) | `exec <charger> fault <code>` |
-| `clear` | `connector` | `exec <charger> clear` |
+| `plug` | `evse`, `connector`, `ev`, `battery`, `soc`, `maxPower`, `targetSoc`, `curve` | `exec <charger> plug` |
+| `unplug` | `evse`, `connector` | `exec <charger> unplug` |
+| `tap` | `tag` (required), `type`, `evse`, `connector` | `exec <charger> tap <tag>` |
+| `fault` | `kind`, `info`, `vendorCode`, `stopsCharging`, `evse`, `connector`. Native `code` is accepted in place of `kind` | `exec <charger> fault <kind>` |
+| `clear` | `evse`, `connector` | `exec <charger> clear` |
+| `stop-transaction` | `evse`, `connector` | `exec <charger> stop` |
+| `unlock` | `evse`, `connector` | `exec <charger> unlock` |
 | `offline` | `for`, in scenario time | `exec <charger> offline`, where `--for` is real time |
 | `online`, `reboot` | | `exec <charger> online`, `reboot` |
 | `fail` | `step` (required): `download`, `install` or `upload` | `exec <charger> fail <step>` |
@@ -947,9 +979,9 @@ Those stay on the command line, because each is a way from "can call the API" to
 - `{charger}` is a charge point ID or a name. For an action, a wait and the log it may be a pattern, such as `FAST-*`.
 - `{action}` is one of `plug`, `unplug`, `tap`, `fault`, `clear`, `offline`, `online`, `reboot` and `fail`.
 - `?site=<name>` narrows a call to one site, as `-s` does. It is needed when two sites have a charger of the same charge point ID.
-- The options of an action go in the body, as JSON: `{"tag": "04A1B2C3"}` for `tap`, `{"code": "GroundFailure", "info": "leak"}` for `fault`, `{"for": "30s"}` for `offline`, `{"step": "upload"}` for `fail`, `{"connector": 2}` where a connector is meant, and `soc`, `battery`, `maxPower`, `targetSoc`, `curve` and `ev` for `plug`, written as on the command line. An action without options takes `{}`. An option the action does not take is an error.
+- The options of an action go in the body, as JSON: `{"tag": "04A1B2C3", "type": "ISO14443"}` for `tap`, `{"kind": "ground-failure", "info": "leak"}` for `fault`, `{"for": "30s"}` for `offline`, `{"step": "upload"}` for `fail`, `{"evse": 2}` for EVSE 2 or `{"connector": 2}` for native OCPP 1.6 connector 2, and `soc`, `battery`, `maxPower`, `targetSoc`, `curve` and `ev` for `plug`, written as on the command line. An action without options takes `{}`. An option the action does not take is an error.
 - A list is answered as `{"chargers": [...]}`, an action as `{"results": [...]}` with one result per charger, each as `exec --format json` prints it, and a failure as `{"error": "..."}`.
-- **A wait** takes the state as `?state=`, a connector status or a connection state as `plugyard wait` takes it (section 4), and may take `connector=<n>` and `timeout=<time>`.
+- **A wait** takes the state as `?state=`, a plugyard EVSE or charger state or a native status as `plugyard wait` takes it (section 4), and may take `evse=<n>`, `connector=<n>` and `timeout=<time>`.
   - It is answered as `{"reached": true, "chargers": [...]}`. Each charger says its site, its charge point ID, the state it was in when the wait ended, whether that is the state waited for, and the connector for a connector status.
   - A state that did not come in time is an answer and not a failure: the status is `200` and `reached` is `false`. This is how a call that waits is answered elsewhere too, and it lets a caller tell "not yet" from a mistake in the call.
   - The timeout is `30s` unless given, and `5m` at most. To wait longer, the caller calls again. A reverse proxy in front may end a call sooner than that.

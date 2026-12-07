@@ -27,7 +27,7 @@
         "tags": ["read"],
         "operationId": "listChargers",
         "summary": "List chargers",
-        "description": "Every charger, running or stopped, as \"plugyard ps -a --format json\" lists them. A stopped charger has the connection \"stopped\".",
+        "description": "Every charger, running or stopped, as \"plugyard ps -a --format json\" lists them. A stopped charger has the state \"stopped\".",
         "parameters": [{ "$ref": "#/components/parameters/site" }],
         "responses": {
           "200": { "description": "The chargers", "content": { "application/json": { "schema": { "type": "object", "required": ["chargers"], "properties": { "chargers": { "type": "array", "items": { "$ref": "#/components/schemas/Charger" } } } } } } },
@@ -42,10 +42,10 @@
         "tags": ["read"],
         "operationId": "inspectCharger",
         "summary": "Everything about one charger",
-        "description": "The model, connectors, EVs, transactions, charging profiles, configuration keys and queued messages of one charger, as \"plugyard inspect --format json\" prints them. A password is never shown.",
+        "description": "The model, connectors, EVs, transactions, charging profiles, settings, native ocpp.configuration and queued messages of one charger, as \"plugyard inspect --format json\" prints them. A password is never shown.",
         "parameters": [{ "$ref": "#/components/parameters/oneCharger" }, { "$ref": "#/components/parameters/site" }],
         "responses": {
-          "200": { "description": "The charger", "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } } },
+          "200": { "description": "The charger", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Inspection" } } } },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" },
           "403": { "$ref": "#/components/responses/Error" },
@@ -62,8 +62,9 @@
         "description": "Answers once every charger named is in the state, at once if it already is, or when the timeout is over, as \"plugyard wait\" does. Use it after an action in place of a guessed pause. A state that did not come in time is an answer and not an error: the status is 200, \"reached\" is false, and each charger says where it was.",
         "parameters": [
           { "$ref": "#/components/parameters/chargers" },
-          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "enum": ["Available", "Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing", "Faulted", "Unavailable", "online", "offline", "connecting", "stopped"] }, "description": "The status of a connector, as OCPP names it, or the connection state of the charger. Any case is taken." },
-          { "name": "connector", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "default": 1 }, "description": "The connector a status is that of. Not taken with a connection state." },
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "enum": ["idle", "authorized", "plugged", "started", "charging", "suspended-ev", "suspended-evse", "finished", "faulted", "unavailable", "Available", "Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing", "Faulted", "Unavailable", "Reserved", "online", "offline", "connecting", "stopped"] }, "description": "A plugyard EVSE or charger state, or a native OCPP 1.6 connector status." },
+          { "name": "evse", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 }, "description": "EVSE number. Omit for a charger state." },
+          { "name": "connector", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 }, "description": "Connector within the EVSE, or the native OCPP 1.6 connector number when evse is omitted." },
           { "name": "timeout", "in": "query", "required": false, "schema": { "type": "string", "default": "30s" }, "description": "How long to wait at most, such as 30s or 2m, in real time whatever the speed of the site. At most 5m; to wait longer, call again. A reverse proxy in front may end a call earlier than that." },
           { "$ref": "#/components/parameters/site" }
         ],
@@ -109,7 +110,7 @@
         "description": "Runs one action on a charger, or on every charger a pattern matches. The body carries the options of the action; an action without options takes {}. The answer has one result per charger.",
         "parameters": [
           { "$ref": "#/components/parameters/chargers" },
-          { "name": "action", "in": "path", "required": true, "schema": { "type": "string", "enum": ["plug", "unplug", "tap", "fault", "clear", "offline", "online", "reboot", "fail"] }, "description": "plug: plug an EV in. unplug: remove it. tap: present a tag, which authorizes it and starts or stops a transaction. fault: report a fault. clear: recover from it. offline, online: take the connection to the CSMS down, or bring it back. reboot: reboot the charger. fail: make the next firmware download or installation, or diagnostics upload, fail." },
+          { "name": "action", "in": "path", "required": true, "schema": { "type": "string", "enum": ["plug", "unplug", "tap", "stop", "unlock", "fault", "clear", "offline", "online", "reboot", "fail"] }, "description": "plug: plug an EV in. unplug: remove it. tap: present a tag, which authorizes it and starts or stops a transaction. stop: end the transaction. unlock: release the cable. fault: report a fault. clear: recover from it. offline, online: take the connection to the CSMS down, or bring it back. reboot: reboot the charger. fail: make the next firmware download or installation, or diagnostics upload, fail." },
           { "$ref": "#/components/parameters/site" }
         ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Options" } } } },
@@ -145,16 +146,24 @@
           "site": { "type": "string" },
           "name": { "type": "string", "description": "The charger's name, unique on the machine" },
           "chargePointId": { "type": "string" },
-          "connection": { "type": "string", "enum": ["connecting", "online", "offline", "stopped"] },
+          "state": { "type": "string", "enum": ["connecting", "online", "offline", "stopped"] },
+          "fault": { "$ref": "#/components/schemas/Fault" },
+          "unavailable": { "type": "boolean" },
+          "ocpp": { "type": "object", "properties": { "version": { "type": "string" }, "bootStatus": { "type": "string" } } },
           "connectors": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "id": { "type": "integer" },
-                "status": { "type": "string", "description": "The OCPP status: Available, Preparing, Charging, SuspendedEV, SuspendedEVSE, Finishing, Faulted or Unavailable" },
+                "evse": { "type": "integer", "minimum": 1 },
+                "connector": { "type": "integer", "minimum": 1 },
+                "state": { "type": "string", "enum": ["idle","authorized","plugged","started","charging","suspended-ev","suspended-evse","finished","faulted","unavailable"] },
+                "ocpp": { "$ref": "#/components/schemas/ConnectorOCPP" },
+                "fault": { "$ref": "#/components/schemas/Fault" },
+                "cablePlugged": { "type": "boolean" },
+                "tagAccepted": { "type": "boolean" },
+                "transactionRunning": { "type": "boolean" },
                 "transactionId": { "type": "integer" },
-                "errorCode": { "type": "string" },
                 "powerW": { "type": "number" },
                 "meterWh": { "type": "number" },
                 "soc": { "type": "number", "description": "The EV's state of charge from 0 to 1; absent with no EV" }
@@ -165,14 +174,63 @@
           "messagesReceived": { "type": "integer" }
         }
       },
+      "Inspection": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Charger" },
+          {
+            "type": "object",
+            "properties": {
+              "model": { "type": "object" },
+              "settings": { "type": "object", "description": "Effective plugyard settings. Durations are strings in units such as seconds or minutes." },
+              "ocpp": {
+                "type": "object",
+                "properties": {
+                  "configuration": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": { "type": "string" },
+                        "value": { "type": "string" },
+                        "readonly": { "type": "boolean" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ConnectorOCPP": {
+        "type": "object",
+        "properties": {
+          "connectorId": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string" },
+          "errorCode": { "type": "string" }
+        }
+      },
+      "Fault": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["ground-failure","over-current","over-voltage","under-voltage","high-temperature","connector-lock-failure","ev-communication-error","power-switch-failure","power-meter-failure","internal-error","reader-failure","weak-signal","local-list-conflict","reset-failure","other"] },
+          "stopsCharging": { "type": "boolean" },
+          "info": { "type": "string" },
+          "vendorCode": { "type": "string" }
+        }
+      },
       "Options": {
         "type": "object",
         "additionalProperties": false,
         "description": "The options of an action. Each applies to the actions named with it; an option an action does not take is an error.",
         "properties": {
-          "connector": { "type": "integer", "minimum": 0, "description": "plug, unplug, tap, fault, clear: the connector, 1 unless given. For fault and clear, 0 means the charger as a whole." },
-          "tag": { "type": "string", "description": "tap (required): the idTag presented" },
-          "code": { "type": "string", "description": "fault (required): the OCPP error code, such as GroundFailure" },
+          "evse": { "type": "integer", "minimum": 1, "description": "EVSE number. Omit both address fields for a charger-wide fault or clear." },
+          "connector": { "type": "integer", "minimum": 0, "description": "Connector within evse or native OCPP 1.6 connector number. For fault and clear, 0 addresses the whole charger." },
+          "tag": { "type": "string", "maxLength": 20, "description": "tap (required): the tag identifier" },
+          "type": { "type": "string", "enum": ["Central","DirectPayment","eMAID","EVCCID","ISO14443","ISO15693","KeyCode","Local","MacAddress","NoAuthorization","VIN"], "default": "ISO14443", "description": "tap: tag type" },
+          "kind": { "type": "string", "description": "fault: a plugyard kind such as ground-failure, or the native OCPP 1.6 spelling" },
+          "code": { "type": "string", "description": "fault: native OCPP 1.6 error code, accepted instead of kind" },
+          "stopsCharging": { "type": "boolean", "description": "fault: override whether charging stops" },
           "info": { "type": "string", "description": "fault: free text about the fault, sent to the CSMS" },
           "vendorCode": { "type": "string", "description": "fault: the vendor's own code for the fault" },
           "for": { "type": "string", "description": "offline: come back online after this long, such as 30s" },
@@ -198,7 +256,9 @@
               "properties": {
                 "site": { "type": "string" },
                 "chargePointId": { "type": "string" },
-                "connector": { "type": "integer", "description": "The connector the state is that of. Absent for a connection state, and for a stopped charger." },
+                "evse": { "type": "integer", "minimum": 1 },
+                "connector": { "type": "integer", "minimum": 1 },
+                "ocpp": { "$ref": "#/components/schemas/ConnectorOCPP" },
                 "state": { "type": "string", "description": "The state the charger or its connector was in when the wait ended" },
                 "reached": { "type": "boolean", "description": "Whether that is the state waited for" }
               }
@@ -228,7 +288,9 @@
               "required": ["chargePointId", "ok", "message"],
               "properties": {
                 "chargePointId": { "type": "string" },
-                "connector": { "type": "integer", "description": "Absent for an action on the whole charger" },
+                "evse": { "type": "integer", "minimum": 1 },
+                "connector": { "type": "integer", "minimum": 1, "description": "Absent for an action on the whole charger" },
+                "ocpp": { "$ref": "#/components/schemas/ConnectorOCPP" },
                 "ok": { "type": "boolean" },
                 "message": { "type": "string", "description": "The outcome when ok, and the reason when not. A tag the CSMS rejects is an outcome, not a failure." }
               }

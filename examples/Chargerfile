@@ -8,9 +8,9 @@ ocpp: 1.6          # the OCPP version this charger speaks; 1.6 is the default
 connectors:
   - { id: 1, type: CCS2, maxPower: 50kW }
   - { id: 2, type: CHAdeMO, maxPower: 50kW }
-config:
-  HeartbeatInterval: 300
-  MeterValueSampleInterval: 60
+settings:
+  heartbeatInterval: 5m
+  meterValueSampleInterval: 1m
 # dataTransfer: [com.acme]    # vendor IDs whose DataTransfer requests are accepted
 # voltage: 400                # the supply, for charging profile limits given in amps:
 # phases: 1                   # power = amps x voltage x phases (default 230 V, 3 phases)

@@ -5,7 +5,8 @@
   "description": "One kind of charger: its identity, connectors and default configuration. Many chargers can be made from one Chargerfile.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["vendor", "model", "firmware", "connectors"],
+  "required": ["vendor", "model", "firmware"],
+  "oneOf": [{ "required": ["evses"] }, { "required": ["connectors"] }],
   "properties": {
     "vendor": {
       "description": "Sent as chargePointVendor in BootNotification. At most 20 characters.",
@@ -26,8 +27,35 @@
       "description": "The OCPP version the charger speaks. 1.6, also written 1.6J, is the default and the only one for now.",
       "enum": [1.6, "1.6", "1.6J", "1.6j"]
     },
+    "evses": {
+      "description": "EVSEs numbered from 1 in order. Each EVSE can charge one EV at a time through one of its connectors.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "maxPower", "connectors"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "maxPower": { "type": "string", "description": "EVSE maximum power, such as 150kW." },
+          "connectors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "type": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
     "connectors": {
-      "description": "The charger's connectors, numbered from 1 in order.",
+      "description": "Shorthand for one connector per EVSE, numbered from 1 in order.",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -45,10 +73,31 @@
         }
       }
     },
-    "config": {
-      "description": "Default values of OCPP configuration keys, such as HeartbeatInterval. The CSMS can read them and change the ones that are not read-only.",
+    "settings": {
+      "description": "Plugyard settings that apply to this charger.",
       "type": "object",
-      "additionalProperties": { "type": ["string", "number", "boolean"] }
+      "additionalProperties": false,
+      "properties": {
+        "heartbeatInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+        "connectionTimeout": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+        "meterValueSampleInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+        "meterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+        "stopMeterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+        "stopOnInvalidTag": { "type": "boolean" },
+        "transactionMessageAttempts": { "type": "integer", "minimum": 0 },
+        "transactionMessageRetryInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+        "allowOfflineUnknownTag": { "type": "boolean" },
+        "authorizationCache": { "type": "boolean" },
+        "authorizeOffline": { "type": "boolean" },
+        "authorizeRemoteStart": { "type": "boolean" },
+        "meterSaveInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." }
+      }
+    },
+    "ocppConfig": {
+      "description": "Writable native OCPP 1.6 keys. Keys that correspond to settings use the native value format.",
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number", "boolean"] },
+      "propertyNames": { "not": { "enum": ["SupportedFeatureProfiles", "NumberOfConnectors", "GetConfigurationMaxKeys", "ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit", "ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled"] } }
     },
     "dataTransfer": {
       "description": "Vendor IDs whose DataTransfer requests from the CSMS are answered Accepted.",

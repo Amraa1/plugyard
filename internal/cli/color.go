@@ -74,12 +74,12 @@ func (p palette) connection(state string) string {
 // status colors a connector status.
 func (p palette) status(status string) string {
 	switch status {
-	case v16.StatusCharging:
+	case v16.StatusCharging, "charging":
 		return p.green(status)
-	case v16.StatusPreparing, v16.StatusFinishing, v16.StatusSuspendedEV, v16.StatusSuspendedEVSE:
+	case v16.StatusPreparing, v16.StatusFinishing, v16.StatusSuspendedEV, v16.StatusSuspendedEVSE, "authorized", "plugged", "started", "finished", "suspended-ev", "suspended-evse":
 		return p.yellow(status)
 	}
-	if strings.HasPrefix(status, v16.StatusFaulted) || status == v16.StatusUnavailable {
+	if strings.HasPrefix(status, v16.StatusFaulted) || strings.HasPrefix(status, "faulted") || status == v16.StatusUnavailable || status == "unavailable" {
 		return p.red(status)
 	}
 	return status

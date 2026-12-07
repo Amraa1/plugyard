@@ -123,7 +123,7 @@ func TestDiscoverFindsRunningSites(t *testing.T) {
 		t.Fatalf("Chargers = %+v, want N-1 then N-2", chargers)
 	}
 	got := chargers[0]
-	if got.Site != "depot-north" || got.Connection != charger.Online || got.Connectors[0].Status != v16.StatusAvailable {
+	if got.Site != "depot-north" || got.Connection != charger.Online || got.Connectors[0].OCPP.Status != v16.StatusAvailable {
 		t.Errorf("charger state = %+v", got)
 	}
 }
@@ -154,9 +154,9 @@ func TestExecRunsAnActionAndReportsEachCharger(t *testing.T) {
 	}
 
 	want := []control.ExecResult{
-		{ChargePointID: "A", Connector: 1, OK: true, Message: "EV plugged in (60 kWh, 50%)"},
-		{ChargePointID: "B", Connector: 1, OK: true, Message: "EV plugged in (60 kWh, 50%)"},
-		{ChargePointID: "GHOST", Connector: 1, OK: false, Message: "no such charger in this site"},
+		{ChargePointID: "A", Place: model.Place{EVSE: 1, Connector: 1}, OCPP: charger.ConnectorOCPP{ConnectorID: 1}, OK: true, Message: "EV plugged in (60 kWh, 50%)"},
+		{ChargePointID: "B", Place: model.Place{EVSE: 1, Connector: 1}, OCPP: charger.ConnectorOCPP{ConnectorID: 1}, OK: true, Message: "EV plugged in (60 kWh, 50%)"},
+		{ChargePointID: "GHOST", OK: false, Message: "no such charger in this site"},
 	}
 	if len(results) != len(want) {
 		t.Fatalf("got %d results, want %d", len(results), len(want))

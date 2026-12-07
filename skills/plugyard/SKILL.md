@@ -25,7 +25,8 @@ Where Docker is installed, nothing needs installing: the image `amraa1/plugyard`
 ## Rules that always hold
 
 - **Start chargers in the background**: `plugyard site up -d`, or `plugyard run ... -d`. Without `-d` these commands never return. Neither do `plugyard logs -f` and `plugyard site logs -f`.
-- **Wait with `plugyard wait`, never with `sleep`**: `plugyard wait CP-1 Charging` returns when the state is reached, and exits with 1 on a timeout.
+- Use `--evse N` when a charger has several EVSEs. OCPP 1.6 also accepts `--connector N`. An unaddressed `fault` or `clear` affects the whole charger.
+- **Wait with `plugyard wait`, never with `sleep`**: `plugyard wait CP-1 charging` returns when the state is reached, and exits with 1 on a timeout.
 - **Read output as JSON**: add `--format json`.
 - **Trust the exit code**: `0` it worked, `1` it could not be done and standard error says why, `2` a mistake in the command or a file.
 - **The CSMS must be running first.** A charger whose CSMS cannot be reached stays `connecting`.

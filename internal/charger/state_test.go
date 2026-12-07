@@ -140,7 +140,7 @@ func TestPowerCutIsReportedOnTheNextStart(t *testing.T) {
 	// new transaction starts by itself.
 	waitStatus(t, csms, 1, v16.StatusFinishing)
 	snap := r2.Snapshot().Connectors[0]
-	if snap.Status != v16.StatusFinishing || snap.SoC == nil || snap.TransactionID != 0 {
+	if snap.OCPP.Status != v16.StatusFinishing || snap.SoC == nil || snap.TransactionID != 0 {
 		t.Errorf("connector after the restart = %+v", snap)
 	}
 	if after := d.waitSaved(t, "the end of the transaction", func(st *charger.State) bool { return st.Connectors[0].Tx == nil }); !after.Connectors[0].Finishing {
@@ -226,7 +226,7 @@ func TestStateOfAChargerThatIsOff(t *testing.T) {
 	// A charger that has never run shows every connector as Available.
 	var none *charger.State
 	snap := none.Snapshot("CP-1", m, nil)
-	if snap.Connection != charger.Stopped || len(snap.Connectors) != 2 || snap.Connectors[0].Status != v16.StatusAvailable {
+	if snap.Connection != charger.Stopped || len(snap.Connectors) != 2 || snap.Connectors[0].OCPP.Status != v16.StatusAvailable {
 		t.Errorf("snapshot of a charger that never ran = %+v", snap)
 	}
 
@@ -236,10 +236,10 @@ func TestStateOfAChargerThatIsOff(t *testing.T) {
 		{ID: 2, EV: &ev.State{Params: ev.Defaults(), SoC: 0.2}},
 	}}
 	snap = st.Snapshot("CP-1", m, nil)
-	if k := snap.Connectors[0]; k.Status != v16.StatusFinishing || k.MeterWh != 1234 || k.SoC == nil || *k.SoC != 0.5 {
+	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusFinishing || k.MeterWh != 1234 || k.SoC == nil || *k.SoC != 0.5 {
 		t.Errorf("connector 1 = %+v", k)
 	}
-	if k := snap.Connectors[1]; k.Status != v16.StatusPreparing {
+	if k := snap.Connectors[1]; k.OCPP.Status != v16.StatusPreparing {
 		t.Errorf("connector 2 = %+v, want Preparing: an EV is plugged in and no transaction has run", k)
 	}
 }

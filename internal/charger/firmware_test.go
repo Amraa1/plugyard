@@ -98,7 +98,7 @@ func TestFirmwareUpdate(t *testing.T) {
 		t.Errorf("connector 1 reported %v, want Unavailable during the installation", got)
 	}
 	waitStatus(t, csms, 1, v16.StatusAvailable)
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusAvailable {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusAvailable {
 		t.Errorf("connector 1 after the update is %s, want Available", got)
 	}
 
@@ -151,7 +151,7 @@ func TestFirmwareIsInstalledOnceTransactionsHaveEnded(t *testing.T) {
 		t.Errorf("Tap on a connector kept free for the installation returned %v", err)
 	}
 	time.Sleep(150 * time.Millisecond)
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusCharging {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusCharging {
 		t.Errorf("connector 1 is %s, want Charging", got)
 	}
 	waitTransfer(t, csms, v16.ActionFirmwareStatusNotification, v16.FirmwareDownloading, v16.FirmwareDownloaded)
@@ -200,7 +200,7 @@ func TestFirmwareFailures(t *testing.T) {
 		// No reboot, the old firmware, and the connectors are back.
 		waitStatus(t, csms, 1, v16.StatusUnavailable)
 		deadline := time.Now().Add(5 * time.Second)
-		for r.Snapshot().Connectors[0].Status != v16.StatusAvailable {
+		for r.Snapshot().Connectors[0].OCPP.Status != v16.StatusAvailable {
 			if time.Now().After(deadline) {
 				t.Fatal("connector 1 did not become Available again")
 			}

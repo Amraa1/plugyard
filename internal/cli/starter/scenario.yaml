@@ -10,8 +10,8 @@
 name: first-charge
 steps:
   - { at: 0s,  charger: "CP-*", do: plug, soc: 30% }
-  - { at: 5s,  charger: "CP-*", do: tap, tag: 04A1B2C3 }
+  - { at: 5s,  charger: "CP-*", do: tap, tag: 04A1B2C3, type: ISO14443 }
   # A fault in the middle of charging: does your CSMS notice?
-  - { at: 10m, charger: CP-2, do: fault, code: GroundFailure }
+  - { at: 10m, charger: CP-2, do: fault, kind: ground-failure }
   - { at: 12m, charger: CP-2, do: clear }
   - { at: 20m, charger: "CP-*", do: unplug }

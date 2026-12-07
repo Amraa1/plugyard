@@ -247,7 +247,7 @@ func TestRunDetached(t *testing.T) {
 		t.Fatalf("run -d: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	mustRun(t, "wait", "CP-1", "online", "--timeout", "10s")
-	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:Available" {
+	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:idle" {
 		t.Errorf("ps row = %q", row)
 	}
 	if logs := mustRun(t, "logs", "CP-1"); !strings.Contains(logs, "BootNotification") {

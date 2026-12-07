@@ -218,7 +218,7 @@ func TestReset(t *testing.T) {
 			csms.WaitForCalls(t, "CP-1", v16.ActionBootNotification, 2)
 			r.log.waitFor(t, charger.Event, "rebooting")
 			csms.WaitForCalls(t, "CP-1", v16.ActionStatusNotification, 6)
-			if got := r.Snapshot().Connectors[0].Status; got != v16.StatusFinishing {
+			if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusFinishing {
 				t.Errorf("connector 1 after the reset is %s, want Finishing", got)
 			}
 		})
@@ -301,8 +301,8 @@ func TestGetAndChangeConfiguration(t *testing.T) {
 
 	// What the CSMS changed is saved, and wins over the Chargerfile when the
 	// charger comes back. What it did not change follows the file.
-	saved := d.waitSaved(t, "the changed keys", func(st *charger.State) bool { return st.Config["HeartbeatInterval"] == "1" })
-	if len(saved.Config) != 4 || saved.Config["VendorSpecial"] != "green" {
+	saved := d.waitSaved(t, "the changed keys", func(st *charger.State) bool { return st.Settings["heartbeatInterval"] == "1" })
+	if len(saved.Settings) != 3 || saved.OCPPConfig["VendorSpecial"] != "green" {
 		t.Errorf("saved configuration = %v, want only the four keys the CSMS changed", saved.Config)
 	}
 }
@@ -349,7 +349,7 @@ func TestChangeAvailability(t *testing.T) {
 	if got := availability(1, v16.AvailabilityInoperative); got != v16.StatusScheduled {
 		t.Fatalf("ChangeAvailability during a transaction answered %s, want Scheduled", got)
 	}
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusCharging {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusCharging {
 		t.Errorf("connector 1 is %s, want it still Charging", got)
 	}
 	must(t)(r.Tap(ctx, 1, "TAG-1"))
@@ -359,8 +359,8 @@ func TestChangeAvailability(t *testing.T) {
 	saved := d.waitSaved(t, "both connectors as unavailable", func(st *charger.State) bool {
 		return st.Connectors[0].Inoperative && st.Connectors[1].Inoperative
 	})
-	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil); snap.Connectors[0].Status != v16.StatusUnavailable {
-		t.Errorf("the stopped charger shows connector 1 as %s", snap.Connectors[0].Status)
+	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil); snap.Connectors[0].OCPP.Status != v16.StatusUnavailable {
+		t.Errorf("the stopped charger shows connector 1 as %s", snap.Connectors[0].OCPP.Status)
 	}
 
 	if got := availability(1, v16.AvailabilityOperative); got != v16.StatusAccepted {
@@ -375,7 +375,7 @@ func TestChangeAvailability(t *testing.T) {
 	}
 	waitStatus(t, csms, 0, v16.StatusUnavailable)
 	waitStatus(t, csms, 1, v16.StatusUnavailable)
-	if snap := r.Snapshot(); len(snap.Connectors) != 3 || snap.Connectors[0].ID != 0 || snap.Connectors[0].Status != v16.StatusUnavailable {
+	if snap := r.Snapshot(); len(snap.Connectors) != 2 || !snap.Unavailable {
 		t.Errorf("snapshot = %+v, want connector 0 listed as Unavailable", snap.Connectors)
 	}
 	availability(0, v16.AvailabilityOperative)

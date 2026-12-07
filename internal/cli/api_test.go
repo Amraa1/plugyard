@@ -111,7 +111,7 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 
 	// An action does what the command does, and answers what it prints.
 	status, body = apiCall(t, base, "POST", "/v1/chargers/CP-1/plug", "", `{"soc":"30%","battery":"82kWh"}`)
-	if status != 200 || body != `{"results":[{"chargePointId":"CP-1","connector":1,"ok":true,"message":"EV plugged in (82 kWh, 30%)"}]}` {
+	if status != 200 || body != `{"results":[{"chargePointId":"CP-1","evse":1,"connector":1,"ocpp":{"connectorId":1},"ok":true,"message":"EV plugged in (82 kWh, 30%)"}]}` {
 		t.Errorf("plug = %d %s", status, body)
 	}
 	if status, body = apiCall(t, base, "POST", "/v1/chargers/CP-1/tap", "", `{"tag":"04A1B2C3"}`); status != 200 || !strings.Contains(body, `"ok":true`) {
@@ -125,23 +125,23 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 	var view struct {
 		ChargePointID string `json:"chargePointId"`
 		Connectors    []struct {
-			Status string `json:"status"`
+			State string `json:"state"`
 		} `json:"connectors"`
 	}
-	if status != 200 || json.Unmarshal([]byte(body), &view) != nil || view.ChargePointID != "CP-1" || view.Connectors[0].Status != "Charging" {
+	if status != 200 || json.Unmarshal([]byte(body), &view) != nil || view.ChargePointID != "CP-1" || view.Connectors[0].State != "charging" {
 		t.Errorf("inspect by name = %d %s", status, body)
 	}
 
 	// A pattern acts on every charger it matches, and a failure on one of
 	// them is a conflict that still carries every result.
 	status, body = apiCall(t, base, "POST", "/v1/chargers/CP-*/plug", "", "{}")
-	if status != 409 || !strings.Contains(body, `{"chargePointId":"CP-1","connector":1,"ok":false,`) || !strings.Contains(body, `{"chargePointId":"CP-2","connector":1,"ok":true,`) {
+	if status != 409 || !strings.Contains(body, `{"chargePointId":"CP-1","evse":1,"connector":1,"ocpp":{"connectorId":1},"ok":false,`) || !strings.Contains(body, `{"chargePointId":"CP-2","evse":1,"connector":1,"ocpp":{"connectorId":1},"ok":true,`) {
 		t.Errorf("plug on every charger = %d %s", status, body)
 	}
 	if status, body = apiCall(t, base, "POST", "/v1/chargers/CP-2/fault", "", `{"code":"GroundFailure","info":"leak"}`); status != 200 || !strings.Contains(body, "fault GroundFailure reported") {
 		t.Errorf("fault = %d %s", status, body)
 	}
-	if row := psRow(t, "CP-2"); row != "CP-2 cp-2 CP-2 online 1:Faulted(GroundFailure)" {
+	if row := psRow(t, "CP-2"); row != "CP-2 cp-2 CP-2 online 1:plugged ground-failure, leak" {
 		t.Errorf("ps row = %q", row)
 	}
 	if status, _ = apiCall(t, base, "POST", "/v1/chargers/CP-2/offline", "", `{"for":"200ms"}`); status != 200 {
@@ -161,10 +161,10 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 		{"GET", "/v1/chargers?site=nowhere", "", 404, `no site is named \"nowhere\"`},
 		{"POST", "/v1/chargers/CP-2/plug", "{}", 409, `charger \"CP-2\" is stopped`},
 		{"POST", "/v1/chargers/CP-1/tap", "{}", 400, `tap needs \"tag\"`},
-		{"POST", "/v1/chargers/CP-1/fault", `{"code":"Broken"}`, 400, "one of the OCPP 1.6 error codes: ConnectorLockFailure"},
+		{"POST", "/v1/chargers/CP-1/fault", `{"code":"Broken"}`, 400, "unknown fault"},
 		{"POST", "/v1/chargers/CP-1/fail", `{"step":"lunch"}`, 400, `fail needs \"step\", one of download, install, upload`},
 		{"POST", "/v1/chargers/CP-1/reboot", `{"connector":1}`, 400, `reboot takes no options, and \"connector\" was given`},
-		{"POST", "/v1/chargers/CP-1/unplug", `{"tag":"x"}`, 400, `unplug does not take \"tag\": it takes connector`},
+		{"POST", "/v1/chargers/CP-1/unplug", `{"tag":"x"}`, 400, `unplug does not take \"tag\": it takes evse, connector`},
 		{"POST", "/v1/chargers/CP-1/plug", `{"connector":0}`, 400, "the connector number must be 1 or more"},
 		{"POST", "/v1/chargers/CP-1/plug", `{"battery":"big"}`, 400, "battery: "},
 		{"POST", "/v1/chargers/CP-1/offline", `{"for":"soon"}`, 400, "for must be a time above zero"},
@@ -175,7 +175,7 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 		}
 	}
 	// A stopped charger is listed, as stopped.
-	if _, body = apiCall(t, base, "GET", "/v1/chargers", "", ""); !strings.Contains(body, `"connection":"stopped"`) {
+	if _, body = apiCall(t, base, "GET", "/v1/chargers", "", ""); !strings.Contains(body, `"state":"stopped"`) {
 		t.Errorf("the list has no stopped charger:\n%s", body)
 	}
 
@@ -264,7 +264,7 @@ func TestAPITokens(t *testing.T) {
 			t.Errorf("plug on %s, outside the token's site = %d %s", id, status, body)
 		}
 	}
-	if row := psRow(t, "CP-2"); row != "CP-2 cp-2 CP-2 online 1:Available" {
+	if row := psRow(t, "CP-2"); row != "CP-2 cp-2 CP-2 online 1:idle" {
 		t.Errorf("a token of another site acted on CP-2: %q", row)
 	}
 	// A read-only token looks everywhere and acts nowhere.
@@ -341,7 +341,7 @@ func TestAPIWaitsAndReadsTheLogLikeTheCommands(t *testing.T) {
 	// A state the charger is in already is reached at once, whatever the
 	// case it is written in.
 	got := wait("/v1/chargers/cp-1/wait?state=available")
-	if !got.Reached || len(got.Chargers) != 1 || got.Chargers[0].ChargePointID != "CP-1" || got.Chargers[0].Connector != 1 || got.Chargers[0].State != v16.StatusAvailable {
+	if !got.Reached || len(got.Chargers) != 1 || got.Chargers[0].ChargePointID != "CP-1" || got.Chargers[0].Connector != 1 || got.Chargers[0].State != "idle" {
 		t.Errorf("a wait for Available = %+v", got)
 	}
 	if got := wait("/v1/chargers/CP-*/wait?state=online"); !got.Reached || len(got.Chargers) != 2 || got.Chargers[1].Connector != 0 || got.Chargers[1].State != "online" {
@@ -361,7 +361,7 @@ func TestAPIWaitsAndReadsTheLogLikeTheCommands(t *testing.T) {
 	apiCall(t, base, "POST", "/v1/chargers/CP-2/tap", "", `{"tag":"TAG-2"}`)
 	select {
 	case got := <-done:
-		if !got.Reached || len(got.Chargers) != 2 || got.Chargers[1].State != v16.StatusCharging {
+		if !got.Reached || len(got.Chargers) != 2 || got.Chargers[1].State != "charging" {
 			t.Errorf("a wait for Charging = %+v", got)
 		}
 	case <-time.After(8 * time.Second):
@@ -374,7 +374,7 @@ func TestAPIWaitsAndReadsTheLogLikeTheCommands(t *testing.T) {
 	wait("/v1/chargers/CP-2/wait?state=Finishing")
 	start := time.Now()
 	got = wait("/v1/chargers/CP-*/wait?state=Charging&timeout=300ms")
-	if got.Reached || len(got.Chargers) != 2 || !got.Chargers[0].Reached || got.Chargers[1].Reached || got.Chargers[1].State != v16.StatusFinishing {
+	if got.Reached || len(got.Chargers) != 2 || !got.Chargers[0].Reached || got.Chargers[1].Reached || got.Chargers[1].State != "finished" {
 		t.Errorf("a wait that runs out = %+v", got)
 	}
 	if took := time.Since(start); took < 300*time.Millisecond || took > 5*time.Second {
@@ -424,12 +424,12 @@ func TestAPIWaitsAndReadsTheLogLikeTheCommands(t *testing.T) {
 	}
 
 	for path, want := range map[string]string{
-		"/v1/chargers/CP-1/wait?state=Sleeping":              `400 {"error":"unknown state \"Sleeping\": want a connector status (Available, `,
-		"/v1/chargers/CP-1/wait?state=Reserved":              `400 {"error":"unknown state`,
+		"/v1/chargers/CP-1/wait?state=Sleeping":              `400 {"error":"unknown state \"Sleeping\": use a plugyard EVSE state (idle, `,
+		"/v1/chargers/CP-1/wait?state=Occupied":              `400 {"error":"unknown state`,
 		"/v1/chargers/CP-9/wait?state=Available":             `404 {"error":"no charger matches \"CP-9\""}`,
 		"/v1/chargers/CP-%5B/wait?state=Available":           `400 {"error":"invalid charger pattern`,
-		"/v1/chargers/CP-1/wait?state=Available&connector=2": `400 {"error":"charger CP-1 has no connector 2"}`,
-		"/v1/chargers/CP-1/wait?state=online&connector=1":    `400 {"error":"online is a state of the whole charger, so it takes no connector"}`,
+		"/v1/chargers/CP-1/wait?state=Available&connector=2": `400 {"error":"charger CP-1: no connector 2"}`,
+		"/v1/chargers/CP-1/wait?state=online&connector=1":    `400 {"error":"online is a state of the whole charger, so it takes no address"}`,
 		"/v1/chargers/CP-1/wait?state=online&site=nowhere":   `404 {"error":"no site is named \"nowhere\""}`,
 		"/v1/chargers/CP-9/logs":                             `404 {"error":"no charger matches \"CP-9\""}`,
 		"/v1/chargers/CP-1/logs?since=yesterday":             `400 {"error":"invalid since \"yesterday\": want how long ago`,
@@ -484,7 +484,7 @@ func TestAnAgentDrivesChargersThroughTheTools(t *testing.T) {
 		return text
 	}
 
-	if got := use("list_chargers", nil); !strings.Contains(got, `"chargePointId":"CP-1"`) || !strings.Contains(got, `"connection":"online"`) {
+	if got := use("list_chargers", nil); !strings.Contains(got, `"chargePointId":"CP-1"`) || !strings.Contains(got, `"state":"online"`) {
 		t.Errorf("list_chargers = %s", got)
 	}
 	// A charging session, the way the instructions of the server describe it.
@@ -494,7 +494,7 @@ func TestAnAgentDrivesChargersThroughTheTools(t *testing.T) {
 	if got := use("tap", map[string]any{"charger": "CP-1", "tag": "TAG-1"}); !strings.Contains(got, `"ok":true`) {
 		t.Errorf("tap = %s", got)
 	}
-	if got := use("wait_for_state", map[string]any{"charger": "CP-1", "state": "Charging", "timeout": "10s"}); !strings.Contains(got, `"state":"Charging","reached":true}],"reached":true`) {
+	if got := use("wait_for_state", map[string]any{"charger": "CP-1", "state": "Charging", "timeout": "10s"}); !strings.Contains(got, `"state":"charging","reached":true}],"reached":true`) {
 		t.Errorf("wait_for_state = %s", got)
 	}
 	if got := use("inspect_charger", map[string]any{"charger": "CP-1"}); !strings.Contains(got, `"idTag":"TAG-1"`) {
@@ -509,7 +509,7 @@ func TestAnAgentDrivesChargersThroughTheTools(t *testing.T) {
 	// What the command line would refuse, the tool refuses with the same
 	// words.
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "fault", Arguments: map[string]any{"charger": "CP-1", "code": "Broken"}})
-	if err != nil || !result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "one of the OCPP 1.6 error codes") {
+	if err != nil || !result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "unknown fault") {
 		t.Errorf("fault with a code OCPP does not have: %+v, %v", result, err)
 	}
 	use("tap", map[string]any{"charger": "CP-1", "tag": "TAG-1"})
@@ -520,7 +520,7 @@ func TestAnAgentDrivesChargersThroughTheTools(t *testing.T) {
 
 	// The log of calls says what the agent did.
 	log := mustRun(t, "api", "logs", "--charger", "CP-1")
-	for _, want := range []string{" local 127.0.0.1 200 plug CP-1: EV plugged in", " 200 wait CP-1: Charging\n", " 200 logs CP-1\n", " 400 fault CP-1: fault needs \"code\"", " 200 unplug CP-1: "} {
+	for _, want := range []string{" local 127.0.0.1 200 plug CP-1: EV plugged in", " 200 wait CP-1: Charging\n", " 200 logs CP-1\n", " 400 fault CP-1: unknown fault \"Broken\"", " 200 unplug CP-1: "} {
 		if !strings.Contains(log, want) {
 			t.Errorf("api logs lacks %q:\n%s", want, log)
 		}

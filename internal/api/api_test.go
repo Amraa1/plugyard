@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/model"
 )
 
 // fakeBackend stands in for the chargers, and notes what it was asked.
@@ -69,7 +70,7 @@ func (b *fakeBackend) Exec(_ context.Context, site, charger string, action Actio
 	if b.err != nil {
 		return nil, b.err
 	}
-	return []control.ExecResult{{ChargePointID: charger, Connector: 1, OK: !b.fail, Message: "done"}}, nil
+	return []control.ExecResult{{ChargePointID: charger, Place: model.Place{EVSE: 1, Connector: 1}, OK: !b.fail, Message: "done"}}, nil
 }
 
 func (b *fakeBackend) Wait(ctx context.Context, site, charger string, wait Wait) ([]Waited, error) {
@@ -178,7 +179,7 @@ func TestCallsFromThisMachineWithoutTokens(t *testing.T) {
 		t.Errorf("inspect of a charger that is not there = %d %s", status, body)
 	}
 	status, body := call(t, s, "POST", "/v1/chargers/CP-1/tap", "", `{"tag":"04A1B2C3","connector":2}`)
-	if status != 200 || body != `{"results":[{"chargePointId":"CP-1","connector":1,"ok":true,"message":"done"}]}` {
+	if status != 200 || body != `{"results":[{"chargePointId":"CP-1","evse":1,"connector":1,"ok":true,"message":"done"}]}` {
 		t.Errorf("tap = %d %s", status, body)
 	}
 	if got := backend.execs[0]; got.Name != "tap" || got.Tag != "04A1B2C3" || got.Connector == nil || *got.Connector != 2 {
@@ -197,7 +198,7 @@ func TestCallsFromThisMachineWithoutTokens(t *testing.T) {
 		status             int
 		want               string
 	}{
-		{"POST", "/v1/chargers/CP-1/explode", "{}", 404, `unknown action \"explode\": want one of plug, unplug, tap, fault, clear, offline, online, reboot, fail`},
+		{"POST", "/v1/chargers/CP-1/explode", "{}", 404, `unknown action \"explode\": want one of plug, unplug, tap, stop, unlock, fault, clear, offline, online, reboot, fail`},
 		{"POST", "/v1/chargers/CP-1/tap", "{tag}", 400, "the body is not what tap takes"},
 		{"POST", "/v1/chargers/CP-1/tap", `{"tagg":"x"}`, 400, "unknown field"},
 		{"GET", "/v1/sites", "", 404, ""},
@@ -542,7 +543,7 @@ func TestWaitingAndReadingTheLog(t *testing.T) {
 		"/v1/chargers/CP-1/wait?state=Charging&connector=0": "the connector number must be 1 or more",
 		"/v1/chargers/CP-1/wait?state=Charging&timeout=0":   "timeout must be a time above zero and at most 5m0s",
 		"/v1/chargers/CP-1/wait?state=Charging&timeout=6m":  "to wait longer, call again",
-		"/v1/chargers/CP-1/wait?state=Charging&timout=6m":   `wait does not take \"timout\": it takes state, connector, timeout, site`,
+		"/v1/chargers/CP-1/wait?state=Charging&timout=6m":   `wait does not take \"timout\": it takes state, evse, connector, timeout, site`,
 		"/v1/chargers/CP-1/wait?state=Charging&tail=1":      `wait does not take \"tail\"`,
 		"/v1/chargers/CP-1/logs?tail=-1":                    "tail must be a number from 0 to 5000",
 		"/v1/chargers/CP-1/logs?tail=5001":                  "tail must be a number from 0 to 5000",

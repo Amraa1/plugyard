@@ -6,11 +6,12 @@ vendor: Acme
 model: FastOne 50
 firmware: 1.4.2
 ocpp: 1.6                      # the OCPP version this charger speaks
-connectors:
-  - { id: 1, type: CCS2, maxPower: 50kW }
-  - { id: 2, type: CHAdeMO, maxPower: 50kW }
-config:                        # OCPP configuration keys; the CSMS can change them
-  HeartbeatInterval: 300
-  MeterValueSampleInterval: 60
+evses:
+  - id: 1
+    maxPower: 50kW
+    connectors: [{ type: CCS2 }, { type: CHAdeMO }]
+settings:
+  heartbeatInterval: 5m
+  meterValueSampleInterval: 1m
 onEvFull: stop                 # stop | suspend
 startOn: tap                   # tap | plug

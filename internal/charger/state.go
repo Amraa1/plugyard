@@ -19,17 +19,19 @@ type State struct {
 	// SavedAt is the moment the state was taken. After a power cut it is the
 	// last moment the charger is known to have been delivering energy.
 	SavedAt time.Time `json:"savedAt"`
-	// Config holds the configuration keys the CSMS changed. Keys it did not
-	// change follow the model.
-	Config     map[string]string `json:"config,omitempty"`
+	// Settings and OCPPConfig hold the changes the CSMS made.
+	Settings   map[string]string `json:"settings,omitempty"`
+	OCPPConfig map[string]string `json:"ocppConfig,omitempty"`
+	Config     map[string]string `json:"config,omitempty"` // legacy native keys
 	Connectors []ConnectorState  `json:"connectors"`
 	// Outbox holds the messages still owed to the CSMS, in order.
 	Outbox    []QueuedMessage `json:"outbox,omitempty"`
 	NextTxRef int             `json:"nextTxRef,omitempty"`
 	// Fault and Inoperative describe the charger as a whole, which OCPP
 	// addresses as connector 0.
-	Fault       *Fault `json:"fault,omitempty"`
-	Inoperative bool   `json:"inoperative,omitempty"`
+	Fault       *Fault         `json:"fault,omitempty"`
+	EVSEFaults  map[int]*Fault `json:"evseFaults,omitempty"`
+	Inoperative bool           `json:"inoperative,omitempty"`
 	// AuthCache holds what the CSMS said about tags, when the authorization
 	// cache is on.
 	AuthCache map[string]v16.IDTagInfo `json:"authCache,omitempty"`
@@ -42,7 +44,8 @@ type State struct {
 
 // ConnectorState is the saved state of one connector.
 type ConnectorState struct {
-	ID      int     `json:"id"`
+	ID int `json:"id,omitempty"` // legacy native address
+	model.Place
 	MeterWh float64 `json:"meterWh"`
 	// EV is the EV plugged in, or nil.
 	EV        *ev.State `json:"ev,omitempty"`
@@ -56,6 +59,16 @@ type ConnectorState struct {
 	Tx *TxState `json:"tx,omitempty"`
 }
 
+func (s ConnectorState) NativeID(m *model.Model) int {
+	if s.EVSE == 0 {
+		return s.ID
+	}
+	if mc := m.NativeConnector(s.Place); mc != nil {
+		return mc.ID
+	}
+	return -1
+}
+
 // TxState is the saved state of an open transaction.
 type TxState struct {
 	// Ref identifies the transaction inside the charger until the CSMS has
@@ -63,6 +76,7 @@ type TxState struct {
 	Ref         int             `json:"ref"`
 	ID          int             `json:"id,omitempty"`
 	IDTag       string          `json:"idTag"`
+	TagType     string          `json:"type,omitempty"`
 	ParentIDTag string          `json:"parentIdTag,omitempty"`
 	Begin       *v16.MeterValue `json:"begin,omitempty"`
 	EVFull      bool            `json:"evFull,omitempty"`
@@ -84,49 +98,46 @@ type QueuedMessage struct {
 // charger starts. A nil state describes a charger that has never run, and a
 // nil declared state one whose site file declares nothing.
 func (s *State) Snapshot(chargePointID string, m *model.Model, declared *Declared) Snapshot {
-	snap := Snapshot{ChargePointID: chargePointID, Connection: Stopped}
+	snap := Snapshot{
+		ChargePointID: chargePointID, Connection: Stopped,
+		OCPP:       ChargerOCPP{Version: m.OCPPVersion()},
+		Connectors: make([]ConnectorSnapshot, 0, len(m.Connectors)),
+	}
 	// What the charger starts in: its saved state, with its declared state
 	// in place of that where it speaks.
-	start := declared.Over(s)
+	start := declared.Over(s, m)
 	if start == nil {
 		start = &State{}
 	}
-	switch {
-	case start.Fault != nil:
-		snap.Connectors = append(snap.Connectors, ConnectorSnapshot{Status: v16.StatusFaulted, ErrorCode: start.Fault.Code})
-	case start.Inoperative:
-		snap.Connectors = append(snap.Connectors, ConnectorSnapshot{Status: v16.StatusUnavailable})
-	}
+	snap.Fault, snap.Unavailable = start.Fault, start.Inoperative
 
 	for _, mc := range m.Connectors {
 		k := ConnectorState{ID: mc.ID}
 		for _, candidate := range start.Connectors {
-			if candidate.ID == mc.ID {
+			if candidate.NativeID(m) == mc.ID {
 				k = candidate
 			}
 		}
 		// A declared EV is a new arrival, and on a model that starts on
 		// plug-in it brings a transaction, unless the charger has a fault.
-		dk := declared.connector(mc.ID)
-		arriving := dk != nil && dk.EV != nil && m.StartOn == model.StartOnPlug && start.Fault == nil
+		dk := declared.connector(m, mc.ID)
+		arriving := dk != nil && dk.EV != nil && m.StartOn == model.StartOnPlug && !start.Fault.Stops()
 
-		ks := ConnectorSnapshot{ID: mc.ID, Status: v16.StatusAvailable, MeterWh: float64(int(k.MeterWh))}
+		facts := connector{fault: k.Fault, evseFault: start.EVSEFaults[mc.Place().EVSE], inoperative: k.Inoperative, finishing: k.Finishing || k.Tx != nil}
+		ks := ConnectorSnapshot{Place: mc.Place(), Fault: facts.reportedFault(), MeterWh: float64(int(k.MeterWh))}
 		if k.EV != nil {
+			facts.ev = ev.Restore(*k.EV)
 			soc := k.EV.SoC
 			ks.SoC = &soc
 		}
-		switch {
-		case k.Fault != nil:
-			ks.Status, ks.ErrorCode = v16.StatusFaulted, k.Fault.Code
-		case k.Inoperative:
-			ks.Status = v16.StatusUnavailable
-		case arriving:
-			ks.Status = v16.StatusCharging
-		// An open transaction ends when the charger starts.
-		case k.EV != nil && (k.Finishing || k.Tx != nil):
-			ks.Status = v16.StatusFinishing
-		case k.EV != nil:
-			ks.Status = v16.StatusPreparing
+		if arriving && !facts.reportedFault().Stops() && !k.Inoperative {
+			facts.tx = &transaction{}
+		}
+		ks.State = facts.currentState()
+		ks.CablePlugged = facts.ev != nil
+		ks.OCPP = ConnectorOCPP{ConnectorID: mc.ID, Status: facts.currentStatus()}
+		if ks.Fault != nil {
+			ks.OCPP.ErrorCode = ks.Fault.OCPPCode()
 		}
 		snap.Connectors = append(snap.Connectors, ks)
 	}
@@ -150,17 +161,18 @@ func (c *Charger) state(now time.Time) State {
 		}
 	}
 	st.Profiles = append(st.Profiles, c.profiles...)
-	if len(c.overrides) > 0 {
-		st.Config = make(map[string]string, len(c.overrides))
-		for key, value := range c.overrides {
-			st.Config[key] = value
-		}
-	}
+	st.Settings, st.OCPPConfig = model.SplitConfiguration(c.overrides)
 	for _, k := range c.connectors {
 		c.advance(k, now)
+		if k.evseFault != nil {
+			if st.EVSEFaults == nil {
+				st.EVSEFaults = map[int]*Fault{}
+			}
+			st.EVSEFaults[k.EVSE] = k.evseFault
+		}
 		// A connector due to become unavailable when its transaction ends
 		// is saved as unavailable: the transaction does not outlive a stop.
-		ks := ConnectorState{ID: k.id, MeterWh: k.meterWh, Finishing: k.finishing, Fault: k.fault, Inoperative: k.inoperative || k.scheduled}
+		ks := ConnectorState{Place: k.Place, MeterWh: k.meterWh, Finishing: k.finishing, Fault: k.fault, Inoperative: k.inoperative || k.scheduled}
 		if k.ev != nil {
 			evState := k.ev.State()
 			ks.EV = &evState
@@ -170,6 +182,7 @@ func (c *Charger) state(now time.Time) State {
 				Ref:         tx.ref,
 				ID:          tx.id,
 				IDTag:       tx.idTag,
+				TagType:     tx.tagType,
 				ParentIDTag: tx.parentIDTag,
 				Begin:       tx.begin,
 				EVFull:      tx.evFull,
@@ -201,7 +214,7 @@ func (c *Charger) restore(st *State) {
 	for tag, info := range st.AuthCache {
 		c.authCache[tag] = info
 	}
-	for key, value := range st.Config {
+	for key, value := range model.MergeConfiguration(st.Config, st.Settings, st.OCPPConfig) {
 		c.overrides[key] = value
 		c.config[key] = value
 	}
@@ -231,8 +244,12 @@ func (c *Charger) restore(st *State) {
 		c.outbox = append(c.outbox, &outMsg{action: q.Action, req: req, txRef: q.TxRef})
 	}
 
+	for _, k := range c.connectors {
+		k.evseFault = st.EVSEFaults[k.EVSE]
+		k.status, k.code = k.currentStatus(), k.errorCode()
+	}
 	for _, ks := range st.Connectors {
-		k, err := c.connector(ks.ID)
+		k, err := c.connector(ks.NativeID(c.cfg.Model))
 		if err != nil {
 			continue
 		}
