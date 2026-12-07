@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -173,7 +173,7 @@ func TestStopAndStartOneCharger(t *testing.T) {
 	csms.WaitForCalls(t, "A", v16.ActionStatusNotification, 1)
 	csms.WaitForCalls(t, "B", v16.ActionStatusNotification, 1)
 
-	if _, err := s.Charger("A").Plug(context.Background(), 1, ev.Defaults()); err != nil {
+	if _, err := s.Charger("A").Plug(context.Background(), model.Place{EVSE: 1, Connector: 1}, ev.Defaults()); err != nil {
 		t.Fatal(err)
 	}
 	csms.WaitForCalls(t, "A", v16.ActionStartTransaction, 1)
@@ -227,7 +227,7 @@ func TestKillThenStartReportsPowerLoss(t *testing.T) {
 	s, _ := startSite(t, csms, st, nil)
 	csms.WaitForCalls(t, "A", v16.ActionStatusNotification, 1)
 
-	if _, err := s.Charger("A").Plug(context.Background(), 1, ev.Defaults()); err != nil {
+	if _, err := s.Charger("A").Plug(context.Background(), model.Place{EVSE: 1, Connector: 1}, ev.Defaults()); err != nil {
 		t.Fatal(err)
 	}
 	csms.WaitForCalls(t, "A", v16.ActionStartTransaction, 1)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/site"
 )
 
@@ -173,11 +174,8 @@ func (srv *Server) exec(ctx context.Context, id string, req ExecRequest, result 
 				return c.ClearEVSEFault(req.EVSE)
 			}
 		}
-		if native != 0 {
-			result.OCPP = charger.ConnectorOCPP{ConnectorID: native}
-		}
-		req.Connector = native
-		return srv.runAction(ctx, c, req)
+		result.OCPP = native
+		return srv.runAction(ctx, c, place, req)
 	case srv.site.Has(id):
 		return "", errors.New("the charger is stopped")
 	default:
@@ -230,26 +228,26 @@ func (srv *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, results)
 }
 
-func (srv *Server) runAction(ctx context.Context, c *charger.Charger, req ExecRequest) (string, error) {
+func (srv *Server) runAction(ctx context.Context, c *charger.Charger, place model.Place, req ExecRequest) (string, error) {
 	switch req.Action {
 	case ActionPlug:
 		params, err := srv.site.EVParams(c.ID(), req.EVPreset, req.EV)
 		if err != nil {
 			return "", err
 		}
-		return c.Plug(ctx, req.Connector, params)
+		return c.Plug(ctx, place, params)
 	case ActionUnplug:
-		return c.Unplug(req.Connector)
+		return c.Unplug(place)
 	case ActionTap:
-		return c.TapTag(ctx, req.Connector, req.Tag, req.TagType)
+		return c.TapTag(ctx, place, req.Tag, req.TagType)
 	case ActionStop:
-		return c.StopTransaction(req.Connector)
+		return c.StopTransaction(place)
 	case ActionUnlock:
-		return c.Unlock(req.Connector)
+		return c.Unlock(place)
 	case ActionFault:
-		return c.Fault(req.Connector, req.Fault)
+		return c.Fault(place, req.Fault)
 	case ActionClear:
-		return c.ClearFault(req.Connector)
+		return c.ClearFault(place)
 	case ActionOffline:
 		return c.Offline(req.For)
 	case ActionOnline:

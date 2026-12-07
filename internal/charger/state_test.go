@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -95,7 +95,7 @@ func TestPowerCutIsReportedOnTheNextStart(t *testing.T) {
 	// Meter readings are saved every MeterSaveInterval seconds, with the
 	// transaction still open.
 	saved := d.waitSaved(t, "a meter reading during the transaction", func(st *charger.State) bool {
-		return st.Connectors[0].Tx != nil && st.Connectors[0].Tx.ID == 1 && st.Connectors[0].MeterWh > 100
+		return st.Connectors[0].Tx != nil && string(charger.ReadProtocol(m, st).Transactions[st.Connectors[0].Tx.Ref].ID) == "1" && st.Connectors[0].MeterWh > 100
 	})
 
 	r.Kill()
@@ -140,7 +140,7 @@ func TestPowerCutIsReportedOnTheNextStart(t *testing.T) {
 	// new transaction starts by itself.
 	waitStatus(t, csms, 1, v16.StatusFinishing)
 	snap := r2.Snapshot().Connectors[0]
-	if snap.OCPP.Status != v16.StatusFinishing || snap.SoC == nil || snap.TransactionID != 0 {
+	if snap.OCPP.Status != v16.StatusFinishing || snap.SoC == nil || len(snap.TransactionID) != 0 {
 		t.Errorf("connector after the restart = %+v", snap)
 	}
 	if after := d.waitSaved(t, "the end of the transaction", func(st *charger.State) bool { return st.Connectors[0].Tx == nil }); !after.Connectors[0].Finishing {
@@ -168,7 +168,7 @@ func TestQueuedMessagesSurviveAPowerCut(t *testing.T) {
 	defer cancel()
 	must(t)(r.Plug(short, 1, ev.Defaults()))
 	saved := d.waitSaved(t, "the queued StartTransaction", func(st *charger.State) bool {
-		return len(st.Outbox) == 1 && st.Outbox[0].Action == v16.ActionStartTransaction && st.Outbox[0].TxRef != 0
+		return len(charger.ReadProtocol(twoConnectorModel(), st).Queued) == 1 && charger.ReadProtocol(twoConnectorModel(), st).Queued[0].Action == v16.ActionStartTransaction && charger.ReadProtocol(twoConnectorModel(), st).Queued[0].TxRef != 0
 	})
 	r.Kill()
 	r.stop()
@@ -191,7 +191,7 @@ func TestQueuedMessagesSurviveAPowerCut(t *testing.T) {
 	if len(order) != 2 || order[0] != v16.ActionStartTransaction {
 		t.Errorf("transaction messages arrived as %v, want StartTransaction then StopTransaction", order)
 	}
-	d.waitSaved(t, "an empty queue", func(st *charger.State) bool { return len(st.Outbox) == 0 })
+	d.waitSaved(t, "an empty queue", func(st *charger.State) bool { return len(charger.ReadProtocol(twoConnectorModel(), st).Queued) == 0 })
 }
 
 func TestOrderlyShutdownWhileOfflineEndsTheTransaction(t *testing.T) {
@@ -205,7 +205,7 @@ func TestOrderlyShutdownWhileOfflineEndsTheTransaction(t *testing.T) {
 	r.stop()
 
 	saved := d.last(t)
-	if saved.Connectors[0].Tx != nil || !saved.Connectors[0].Finishing || len(saved.Outbox) != 2 {
+	if saved.Connectors[0].Tx != nil || !saved.Connectors[0].Finishing || len(charger.ReadProtocol(twoConnectorModel(), saved).Queued) != 2 {
 		t.Fatalf("saved state after an orderly shutdown = %+v, want no open transaction and two queued messages", saved)
 	}
 	if _, err := r.Unplug(1); err == nil {
@@ -225,7 +225,7 @@ func TestStateOfAChargerThatIsOff(t *testing.T) {
 
 	// A charger that has never run shows every connector as Available.
 	var none *charger.State
-	snap := none.Snapshot("CP-1", m, nil)
+	snap := charger.SavedSnapshot(none, "CP-1", m, nil)
 	if snap.Connection != charger.Stopped || len(snap.Connectors) != 2 || snap.Connectors[0].OCPP.Status != v16.StatusAvailable {
 		t.Errorf("snapshot of a charger that never ran = %+v", snap)
 	}
@@ -235,7 +235,7 @@ func TestStateOfAChargerThatIsOff(t *testing.T) {
 		{ID: 1, MeterWh: 1234.9, EV: &ev.State{Params: ev.Defaults(), SoC: 0.5}, Finishing: true},
 		{ID: 2, EV: &ev.State{Params: ev.Defaults(), SoC: 0.2}},
 	}}
-	snap = st.Snapshot("CP-1", m, nil)
+	snap = charger.SavedSnapshot(st, "CP-1", m, nil)
 	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusFinishing || k.MeterWh != 1234 || k.SoC == nil || *k.SoC != 0.5 {
 		t.Errorf("connector 1 = %+v", k)
 	}

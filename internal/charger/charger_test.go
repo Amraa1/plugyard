@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
+	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -68,6 +69,47 @@ type running struct {
 	*charger.Charger
 	log  *logBook
 	stop func() // orderly shutdown; waits for Run to return
+}
+
+// Existing wire tests name outlets by their 1.6 connector number.
+func (r *running) at(connector int, whole bool, action func(model.Place) (string, error)) (string, error) {
+	place, _, err := r.ResolvePlace(0, connector, whole)
+	if err != nil {
+		return "", err
+	}
+	return action(place)
+}
+
+func (r *running) Plug(ctx context.Context, connector int, params ev.Params) (string, error) {
+	return r.at(connector, false, func(place model.Place) (string, error) { return r.Charger.Plug(ctx, place, params) })
+}
+
+func (r *running) Unplug(connector int) (string, error) {
+	return r.at(connector, false, r.Charger.Unplug)
+}
+
+func (r *running) Tap(ctx context.Context, connector int, tag string) (string, error) {
+	return r.at(connector, false, func(place model.Place) (string, error) { return r.Charger.TapTag(ctx, place, tag, "") })
+}
+
+func (r *running) TapTag(ctx context.Context, connector int, tag, tagType string) (string, error) {
+	return r.at(connector, false, func(place model.Place) (string, error) { return r.Charger.TapTag(ctx, place, tag, tagType) })
+}
+
+func (r *running) StopTransaction(connector int) (string, error) {
+	return r.at(connector, false, r.Charger.StopTransaction)
+}
+
+func (r *running) Unlock(connector int) (string, error) {
+	return r.at(connector, false, r.Charger.Unlock)
+}
+
+func (r *running) Fault(connector int, fault charger.Fault) (string, error) {
+	return r.at(connector, true, func(place model.Place) (string, error) { return r.Charger.Fault(place, fault) })
+}
+
+func (r *running) ClearFault(connector int) (string, error) {
+	return r.at(connector, true, r.Charger.ClearFault)
 }
 
 func powerOn(t *testing.T, cfg charger.Config) *running {

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 )
 
 func TestWaitForAState(t *testing.T) {

@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/core"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -72,10 +73,12 @@ func TestDeclaredStateTakesThePlaceOfSavedState(t *testing.T) {
 func TestATransactionCutShortEndsBeforeTheDeclaredEVArrives(t *testing.T) {
 	csms := csmstest.Start(t)
 	// The charger lost power in the middle of transaction 7.
-	saved := &charger.State{Connectors: []charger.ConnectorState{{
+	saved := &charger.State{Adapter: &core.AdapterState{
+		Version: "1.6", Data: []byte(`{"nextTxRef":1,"transactions":{"1":{"id":7}}}`),
+	}, Connectors: []charger.ConnectorState{{
 		ID: 1, MeterWh: 2500,
 		EV: &ev.State{Params: ev.Defaults(), SoC: 0.63},
-		Tx: &charger.TxState{Ref: 1, ID: 7, IDTag: "TAG-A"},
+		Tx: &charger.TxState{Ref: 1, IDTag: "TAG-A"},
 	}}}
 	r := online(t, csms, charger.Config{Restore: saved, Declared: &charger.Declared{Connectors: []charger.DeclaredConnector{
 		{ID: 1, EV: declaredEV()},
@@ -201,8 +204,8 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 
 	// A charger that has never run shows what it will report when started.
 	var none *charger.State
-	snap := none.Snapshot("CP-1", m, declared)
-	if len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.OCPPCode() != "InternalError" {
+	snap := charger.SavedSnapshot(none, "CP-1", m, declared)
+	if len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.Kind != "internal-error" {
 		t.Fatalf("snapshot = %+v, want the charger as a whole Faulted first", snap)
 	}
 	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.5 {
@@ -216,11 +219,11 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 		{ID: 1, EV: declaredEV()},
 		{ID: 2, EV: declaredEV(), Fault: &charger.Fault{Code: "GroundFailure"}},
 	}}
-	snap = none.Snapshot("CP-1", onPlug, arriving)
+	snap = charger.SavedSnapshot(none, "CP-1", onPlug, arriving)
 	if snap.Connectors[0].OCPP.Status != v16.StatusCharging || snap.Connectors[1].OCPP.Status != v16.StatusFaulted {
 		t.Errorf("snapshot = %+v, want connector 1 Charging and connector 2 Faulted", snap.Connectors)
 	}
-	if snap = none.Snapshot("CP-1", onPlug, declared); snap.Connectors[0].OCPP.Status != v16.StatusPreparing {
+	if snap = charger.SavedSnapshot(none, "CP-1", onPlug, declared); snap.Connectors[0].OCPP.Status != v16.StatusPreparing {
 		t.Errorf("connector 1 = %+v, want Preparing while the charger as a whole has a fault", snap.Connectors[1])
 	}
 
@@ -231,7 +234,7 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 			{ID: 2, EV: &ev.State{Params: ev.Defaults(), SoC: 0.4}, Finishing: true},
 		},
 	}
-	snap = saved.Snapshot("CP-1", m, &charger.Declared{Connectors: []charger.DeclaredConnector{{ID: 1}}})
+	snap = charger.SavedSnapshot(saved, "CP-1", m, &charger.Declared{Connectors: []charger.DeclaredConnector{{ID: 1}}})
 	if len(snap.Connectors) != 2 {
 		t.Fatalf("snapshot = %+v, want two connectors", snap)
 	}

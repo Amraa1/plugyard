@@ -94,7 +94,7 @@ func loadWorld(ctx context.Context, siteName string) (*world, error) {
 			w.targets = append(w.targets, target{state: control.ChargerState{
 				Site:     s.Meta.Name,
 				Name:     c.Name,
-				Snapshot: c.State.Snapshot(c.ID, c.Spec.Model, c.Spec.Declared),
+				Snapshot: charger.SavedSnapshot(c.State, c.ID, c.Spec.Model, c.Spec.Declared),
 			}})
 		}
 	}

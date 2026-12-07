@@ -21,7 +21,7 @@ A named group of chargers that are started and stopped together.
 _Avoid_: Project, stack, fleet, group
 
 **EVSE**:
-A numbered part of a charger that delivers energy to one EV at a time through one of its connectors, as in OCPP 2.0.1. A charger that speaks OCPP 1.6 has one connector per EVSE.
+A numbered part of a charger with one or more connectors. It delivers energy to one EV at a time.
 _Avoid_: Outlet, port, charging point, side
 
 **Connector**:

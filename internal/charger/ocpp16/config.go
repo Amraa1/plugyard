@@ -1,15 +1,22 @@
-package charger
+package ocpp16
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/charger/core"
+	model "github.com/Amraa1/plugyard/internal/model/definition"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
+
+var Protocol = core.Protocol{
+	Version: model.OCPP16, Reported: "1.6J",
+	VendorLength: 20, ModelLength: 20, FirmwareLength: 50, TagLength: 20,
+}
 
 // keyKind is what a configuration key holds.
 type keyKind int
@@ -175,20 +182,13 @@ func baseConfig(m *model.Model) map[string]string {
 	for key, value := range defaultConfig {
 		config[key] = value
 	}
-	for key, value := range model.MergeConfiguration(m.Config, m.Settings, m.OCPPConfig) {
-		if !model.ReadOnlyConfig(key) {
+	for key, value := range mergeConfiguration(m.Config, m.Settings, m.OCPPConfig) {
+		if !ReadOnlyConfig(key) {
 			config[key] = value
 		}
 	}
 	config["NumberOfConnectors"] = strconv.Itoa(len(m.Connectors))
 	return config
-}
-
-// ConfigKey is one configuration key of a charger.
-type ConfigKey struct {
-	Key      string `json:"key"`
-	Value    string `json:"value"`
-	Readonly bool   `json:"readonly"`
 }
 
 // Configuration lists the configuration keys of a charger of the given
@@ -197,7 +197,8 @@ type ConfigKey struct {
 func Configuration(m *model.Model, st *State) []ConfigKey {
 	config := baseConfig(m)
 	if st != nil {
-		for key, value := range model.MergeConfiguration(st.Config, st.Settings, st.OCPPConfig) {
+		recovery, _ := recoverAdapter(st)
+		for key, value := range mergeConfiguration(nil, st.Settings, recovery.Config) {
 			config[key] = value
 		}
 	}
@@ -207,4 +208,65 @@ func Configuration(m *model.Model, st *State) []ConfigKey {
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].Key < keys[j].Key })
 	return keys
+}
+
+var settingKeys = map[string]string{
+	"heartbeatInterval":               "HeartbeatInterval",
+	"connectionTimeout":               "ConnectionTimeOut",
+	"meterValueSampleInterval":        "MeterValueSampleInterval",
+	"meterValues":                     "MeterValuesSampledData",
+	"stopMeterValues":                 "StopTxnSampledData",
+	"stopOnInvalidTag":                "StopTransactionOnInvalidId",
+	"transactionMessageAttempts":      "TransactionMessageAttempts",
+	"transactionMessageRetryInterval": "TransactionMessageRetryInterval",
+	"allowOfflineUnknownTag":          "AllowOfflineTxForUnknownId",
+	"authorizationCache":              "AuthorizationCacheEnabled",
+	"authorizeOffline":                "LocalAuthorizeOffline",
+	"authorizeRemoteStart":            "AuthorizeRemoteTxRequests",
+	"meterSaveInterval":               "MeterSaveInterval",
+}
+
+func NativeKey(setting string) string { return settingKeys[setting] }
+
+func SettingName(key string) string {
+	for name, native := range settingKeys {
+		if key == native {
+			return name
+		}
+	}
+	return ""
+}
+
+func ReadOnlyConfig(key string) bool { return knownKeys[key].readonly }
+
+// SplitConfiguration translates native keys to settings and keeps extra keys
+// under their own names. Values stay in their wire form for lossless storage.
+func SplitConfiguration(native map[string]string) (values, extra map[string]string) {
+	for key, value := range native {
+		if name := SettingName(key); name != "" {
+			if values == nil {
+				values = map[string]string{}
+			}
+			values[name] = value
+		} else {
+			if extra == nil {
+				extra = map[string]string{}
+			}
+			extra[key] = value
+		}
+	}
+	return values, extra
+}
+
+// MergeConfiguration overlays settings and extra keys on native values.
+func mergeConfiguration(native, values, extra map[string]string) map[string]string {
+	out := make(map[string]string, len(native)+len(values)+len(extra))
+	maps.Copy(out, native)
+	maps.Copy(out, extra)
+	for name, value := range values {
+		if key := NativeKey(name); key != "" {
+			out[key] = value
+		}
+	}
+	return out
 }

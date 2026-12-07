@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
@@ -302,14 +302,15 @@ func TestGetAndChangeConfiguration(t *testing.T) {
 	// What the CSMS changed is saved, and wins over the Chargerfile when the
 	// charger comes back. What it did not change follows the file.
 	saved := d.waitSaved(t, "the changed keys", func(st *charger.State) bool { return st.Settings["heartbeatInterval"] == "1" })
-	if len(saved.Settings) != 3 || saved.OCPPConfig["VendorSpecial"] != "green" {
-		t.Errorf("saved configuration = %v, want only the four keys the CSMS changed", saved.Config)
+	keys := charger.Configuration(twoConnectorModel(), saved)
+	if len(saved.Settings) != 3 || !slices.Contains(keys, charger.ConfigKey{Key: "VendorSpecial", Value: "green"}) {
+		t.Errorf("saved configuration = %v, want only the four keys the CSMS changed", keys)
 	}
 }
 
 func TestSavedConfigurationWinsOverTheChargerfile(t *testing.T) {
 	csms := csmstest.Start(t)
-	saved := &charger.State{Config: map[string]string{"HeartbeatInterval": "1"}}
+	saved := &charger.State{Settings: map[string]string{"heartbeatInterval": "1"}}
 	online(t, csms, charger.Config{Restore: saved, Model: modelWith(func(m *model.Model) {
 		m.Config["HeartbeatInterval"] = "900"
 		m.Config["ConnectionTimeOut"] = "45"
@@ -359,7 +360,7 @@ func TestChangeAvailability(t *testing.T) {
 	saved := d.waitSaved(t, "both connectors as unavailable", func(st *charger.State) bool {
 		return st.Connectors[0].Inoperative && st.Connectors[1].Inoperative
 	})
-	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil); snap.Connectors[0].OCPP.Status != v16.StatusUnavailable {
+	if snap := charger.SavedSnapshot(saved, "CP-1", twoConnectorModel(), nil); snap.Connectors[0].OCPP.Status != v16.StatusUnavailable {
 		t.Errorf("the stopped charger shows connector 1 as %s", snap.Connectors[0].OCPP.Status)
 	}
 

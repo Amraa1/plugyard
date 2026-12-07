@@ -1,4 +1,4 @@
-package charger
+package core
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/ev"
-	"github.com/Amraa1/plugyard/internal/model"
+	model "github.com/Amraa1/plugyard/internal/model/definition"
 )
 
 // Declared is the declared state of a charger: the state its site file says
@@ -57,52 +57,6 @@ type DeclaredEV struct {
 	Renew time.Duration `json:"renew,omitempty"`
 }
 
-// renewal keeps the declared EV of a connector renewed.
-type renewal struct {
-	ev DeclaredEV
-	// leaveAt is when the EV, which is done, leaves. It is zero while the
-	// EV is not done.
-	leaveAt time.Time
-	// arriveAt is when a fresh EV arrives on the empty connector.
-	arriveAt time.Time
-}
-
-// renew lets the declared EV of a connector leave when it is done, and a
-// fresh one arrive in its place. An EV is done when it is at its target and
-// its connector has no transaction, so one left suspended with its
-// transaction open is not. The caller holds c.mu.
-func (c *Charger) renew(k *connector, now time.Time) {
-	r := k.renewal
-	if r == nil {
-		return
-	}
-	switch {
-	case k.ev == nil:
-		if now.Before(r.arriveAt) || c.siblingInUse(k) {
-			return
-		}
-		p := r.ev.Params
-		k.ev = ev.New(p)
-		r.arriveAt = time.Time{}
-		c.dirty = true
-		c.event("connector %d: a fresh EV plugged in (%s kWh, %.0f%%)", k.id, strconv.FormatFloat(p.BatteryWh/1000, 'f', -1, 64), p.SoC*100)
-		if c.cfg.Model.StartOn == model.StartOnPlug && c.blocked(k) == "" {
-			c.startTx(k, c.cfg.Model.StartTag, "", model.DefaultTagType)
-		}
-		c.reportStatus(k)
-	case k.tx != nil || !k.ev.Full():
-		r.leaveAt = time.Time{}
-	case r.leaveAt.IsZero():
-		r.leaveAt = now.Add(r.ev.Renew)
-	case !now.Before(r.leaveAt):
-		k.ev, k.finishing = nil, false
-		r.leaveAt, r.arriveAt = time.Time{}, now.Add(r.ev.Renew)
-		c.dirty = true
-		c.event("connector %d: the EV is full and left; a fresh one arrives in %s", k.id, r.ev.Renew)
-		c.reportStatus(k)
-	}
-}
-
 // Empty reports whether nothing is declared.
 func (d *Declared) Empty() bool {
 	return d == nil || (d.Connection == "" && !d.FaultDeclared && len(d.Connectors) == 0)
@@ -115,7 +69,7 @@ func (d *Declared) Stopped() bool {
 
 // connector returns what is declared for a connector, where 0 stands for
 // the charger as a whole, or nil when the connector is not listed.
-func (d *Declared) connector(m *model.Model, id int) *DeclaredConnector {
+func (d *Declared) AtConnector(m *model.Model, id int) *DeclaredConnector {
 	if d == nil {
 		return nil
 	}
@@ -179,79 +133,9 @@ func (d *Declared) Over(s *State, m *model.Model) *State {
 	return &out
 }
 
-// declare puts the charger in its declared state. It runs before the
-// charger is powered on, after its saved state is restored.
-func (c *Charger) declare(d *Declared) {
-	if d.Connection == Offline {
-		c.netDown = true
-		c.connection = Offline
-		c.recovered = append(c.recovered, "offline, as its site file declares")
-	}
-	if d.FaultDeclared {
-		c.zero.fault = d.Fault
-		c.zero.status, c.zero.code = c.zero.currentStatus(), c.zero.errorCode()
-	}
-	for _, dk := range d.Connectors {
-		k, err := c.connectorOrCharger(dk.NativeID(c.cfg.Model))
-		if err != nil {
-			continue
-		}
-		at := describe(k)
-		if dk.WholeEVSE {
-			at = fmt.Sprintf("EVSE %d", dk.EVSE)
-			for _, sibling := range c.evseConnectors(dk.EVSE) {
-				sibling.evseFault = dk.Fault
-				sibling.ev, sibling.finishing, sibling.renewal = nil, false, nil
-				sibling.status, sibling.code = sibling.currentStatus(), sibling.errorCode()
-			}
-		} else {
-			k.fault = dk.Fault
-		}
-		if dk.Fault != nil {
-			c.recovered = append(c.recovered, fmt.Sprintf("%s: fault %s, as its site file declares", at, dk.Fault.OCPPCode()))
-		}
-		if k.id != 0 {
-			k.ev, k.finishing, k.renewal = nil, false, nil
-			if dk.EV != nil {
-				p := dk.EV.Params
-				k.ev = ev.New(p)
-				if dk.EV.Renew > 0 {
-					k.renewal = &renewal{ev: *dk.EV}
-				}
-				c.recovered = append(c.recovered, fmt.Sprintf("connector %d: EV plugged in (%s kWh, %.0f%%), as its site file declares",
-					k.id, strconv.FormatFloat(p.BatteryWh/1000, 'f', -1, 64), p.SoC*100))
-			}
-		}
-		k.status, k.code = k.currentStatus(), k.errorCode()
-	}
-}
-
-// arrive starts the transactions the declared EVs bring on a model that
-// starts on plug-in: a declared EV is a new arrival each time the charger
-// powers on. The CSMS hears of them once the charger has booted.
-func (c *Charger) arrive() {
-	d := c.cfg.Declared
-	if d == nil || c.cfg.Model.StartOn != model.StartOnPlug {
-		return
-	}
-	c.mu.Lock()
-	defer c.unlock()
-	for _, dk := range d.Connectors {
-		if dk.EV == nil {
-			continue
-		}
-		k, err := c.connector(dk.NativeID(c.cfg.Model))
-		if err != nil || k.ev == nil || k.tx != nil || c.blocked(k) != "" {
-			continue
-		}
-		c.startTx(k, c.cfg.Model.StartTag, "", model.DefaultTagType)
-		c.reportStatus(k)
-	}
-}
-
 // Check lists what is wrong with a declared state for a charger of the
 // given model.
-func (d *Declared) Check(m *model.Model) []error {
+func (d *Declared) Check(m *model.Model, normalizeFault func(Fault) (Fault, error)) []error {
 	if d == nil {
 		return nil
 	}
@@ -275,7 +159,7 @@ func (d *Declared) Check(m *model.Model) []error {
 		}
 	}
 	if d.Fault != nil {
-		if _, err := NormalizeFault(*d.Fault); err != nil {
+		if _, err := normalizeFault(*d.Fault); err != nil {
 			problem("fault: %v", err)
 		}
 	}
@@ -286,6 +170,9 @@ func (d *Declared) Check(m *model.Model) []error {
 			at = "evses." + strconv.Itoa(dk.EVSE)
 		}
 		switch {
+		case dk.WholeEVSE && dk.EVSE < 1:
+			problem("%s: a whole EVSE declaration needs an EVSE address", at)
+			continue
 		case seen[id] || (id == 0 && d.FaultDeclared):
 			problem("%s: the connector is listed twice", at)
 			continue
@@ -299,7 +186,7 @@ func (d *Declared) Check(m *model.Model) []error {
 		}
 
 		if dk.Fault != nil {
-			if _, err := NormalizeFault(*dk.Fault); err != nil {
+			if _, err := normalizeFault(*dk.Fault); err != nil {
 				problem("%s: fault: %v", at, err)
 			}
 		}
@@ -340,4 +227,43 @@ func connectorNumbers(m *model.Model) string {
 		return strings.Join(numbers, "")
 	}
 	return strings.Join(numbers[:len(numbers)-1], ", ") + " and " + numbers[len(numbers)-1]
+}
+
+// ApplyDeclared replaces physical facts named by the site at power-on.
+// The adapter handles any transactions caused by the fresh EV arrivals.
+func (s *Simulation) ApplyDeclared(d *Declared, m *model.Model) {
+	if d.Connection == Offline {
+		s.NetworkDown = true
+		s.Connection = Offline
+	}
+	if d.FaultDeclared {
+		s.Device.Fault = d.Fault
+	}
+	for _, dk := range d.Connectors {
+		id := dk.NativeID(m)
+		if id == 0 {
+			s.Device.Fault = dk.Fault
+			continue
+		}
+		mc := m.Connector(id)
+		if mc == nil {
+			continue
+		}
+		k := s.Outlet(mc.Place())
+		if dk.WholeEVSE {
+			k.Parent.Fault = dk.Fault
+			for _, outlet := range k.Parent.Connectors {
+				outlet.Unplug()
+			}
+		} else {
+			k.Fault = dk.Fault
+		}
+		k.Unplug()
+		if dk.EV != nil {
+			k.Plug(dk.EV.Params)
+			if dk.EV.Renew > 0 {
+				k.Renewal = &Renewal{EV: *dk.EV}
+			}
+		}
+	}
 }

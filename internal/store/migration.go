@@ -9,7 +9,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/model"
 )
 
-func migrateV1(tx *sql.Tx) error {
+func migrateChargers(tx *sql.Tx, upgrade func(string, sql.NullString) (string, sql.NullString, error)) error {
 	type row struct {
 		id    string
 		spec  string
@@ -35,7 +35,7 @@ func migrateV1(tx *sql.Tx) error {
 		return err
 	}
 	for _, r := range saved {
-		spec, state, err := upgradeCharger(r.spec, r.state)
+		spec, state, err := upgrade(r.spec, r.state)
 		if err != nil {
 			return fmt.Errorf("charger %s: %w", r.id, err)
 		}
@@ -46,14 +46,14 @@ func migrateV1(tx *sql.Tx) error {
 	return nil
 }
 
-func upgradeCharger(specJSON string, stateJSON sql.NullString) (string, sql.NullString, error) {
+func upgradeTopology(specJSON string, stateJSON sql.NullString) (string, sql.NullString, error) {
 	var spec Spec
 	if err := json.Unmarshal([]byte(specJSON), &spec); err != nil {
 		return "", stateJSON, err
 	}
 	if m := spec.Model; m != nil {
 		m.Upgrade()
-		m.Settings, m.OCPPConfig = model.SplitConfiguration(m.Config)
+		m.Settings, m.OCPPConfig = charger.SplitConfiguration(m, m.Config)
 		m.Config = nil
 	}
 	if declared := spec.Declared; declared != nil {
@@ -73,29 +73,20 @@ func upgradeCharger(specJSON string, stateJSON sql.NullString) (string, sql.Null
 	if err != nil || !stateJSON.Valid {
 		return string(specData), stateJSON, err
 	}
-	var state charger.State
-	if err := json.Unmarshal([]byte(stateJSON.String), &state); err != nil {
-		return "", stateJSON, err
-	}
-	state.Settings, state.OCPPConfig = model.SplitConfiguration(state.Config)
-	state.Config = nil
-	state.Fault = upgradeFault(state.Fault)
-	var connectors []charger.ConnectorState
-	for _, k := range state.Connectors {
-		k.Fault = upgradeFault(k.Fault)
-		if k.ID == 0 {
-			if state.Fault == nil {
-				state.Fault = k.Fault
-			}
-			state.Inoperative = state.Inoperative || k.Inoperative
-			continue
-		}
-		k.Place, k.ID = model.Place{EVSE: k.ID, Connector: 1}, 0
-		connectors = append(connectors, k)
-	}
-	state.Connectors = connectors
-	stateData, err := json.Marshal(state)
+	stateData, err := charger.UpgradeTopology([]byte(stateJSON.String))
 	return string(specData), sql.NullString{String: string(stateData), Valid: true}, err
+}
+
+func upgradeRecovery(specJSON string, stateJSON sql.NullString) (string, sql.NullString, error) {
+	if !stateJSON.Valid {
+		return specJSON, stateJSON, nil
+	}
+	var spec Spec
+	if err := json.Unmarshal([]byte(specJSON), &spec); err != nil {
+		return specJSON, stateJSON, err
+	}
+	data, err := charger.UpgradeRecovery(spec.Model, []byte(stateJSON.String))
+	return specJSON, sql.NullString{String: string(data), Valid: true}, err
 }
 
 func upgradeFault(f *charger.Fault) *charger.Fault {

@@ -1,4 +1,4 @@
-package charger
+package ocpp16
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Amraa1/plugyard/internal/model"
+	model "github.com/Amraa1/plugyard/internal/model/definition"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
@@ -19,7 +19,7 @@ const actDelay = 20 * time.Millisecond
 func (c *Charger) after(fn func()) {
 	time.AfterFunc(actDelay, func() {
 		c.mu.Lock()
-		gone := c.off || c.killed
+		gone := c.simulation.PoweredOff() || c.killed
 		c.mu.Unlock()
 		if !gone {
 			fn()
@@ -182,7 +182,7 @@ func (c *Charger) free(k *connector) bool {
 }
 
 func (c *Charger) remoteStart(req v16.RemoteStartTransactionRequest) string {
-	if req.IDTag == "" || len(req.IDTag) > 20 {
+	if req.IDTag == "" || len(req.IDTag) > Protocol.TagLength {
 		return v16.StatusRejected
 	}
 	// A profile that comes with the request is for the transaction it
@@ -210,9 +210,9 @@ func (c *Charger) remoteStart(req v16.RemoteStartTransactionRequest) string {
 		// free one.
 		rank := func(candidate *connector) int {
 			switch {
-			case candidate.ev != nil && !candidate.finishing:
+			case candidate.EV != nil && !candidate.Finishing:
 				return 0
-			case candidate.ev != nil:
+			case candidate.EV != nil:
 				return 1
 			}
 			return 2
@@ -272,7 +272,7 @@ func (c *Charger) remoteStop(req v16.RemoteStopTransactionRequest) string {
 			c.mu.Lock()
 			defer c.unlock()
 			if k.tx == tx {
-				c.stopTx(k, v16.ReasonRemote, tx.idTag)
+				c.stopTx(k, v16.ReasonRemote, tx.IDTag)
 				c.reportStatus(k)
 			}
 		})
@@ -304,7 +304,7 @@ func (c *Charger) changeAvailability(req v16.ChangeAvailabilityRequest) string {
 		}
 		targets = []*connector{k}
 	} else {
-		c.zero.inoperative = inoperative
+		c.zero.Inoperative = inoperative
 		c.reportStatus(c.zero)
 	}
 
@@ -312,16 +312,16 @@ func (c *Charger) changeAvailability(req v16.ChangeAvailabilityRequest) string {
 	for _, k := range targets {
 		switch {
 		case !inoperative:
-			k.inoperative, k.scheduled = false, false
+			k.Inoperative, k.Scheduled = false, false
 		case k.tx != nil:
 			// The transaction is left to finish first.
-			k.scheduled = true
+			k.Scheduled = true
 			answer = v16.StatusScheduled
 		default:
-			k.inoperative = true
+			k.Inoperative = true
 			if k.pending != nil {
 				k.pending.timer.Stop()
-				k.pending = nil
+				k.setPending(nil)
 			}
 		}
 		c.reportStatus(k)

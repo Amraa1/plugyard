@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
@@ -165,7 +165,7 @@ func TestPlugThenTapStartsATransaction(t *testing.T) {
 	}
 
 	snap := r.Snapshot()
-	if snap.Connection != charger.Online || snap.Connectors[0].OCPP.Status != v16.StatusCharging || snap.Connectors[0].TransactionID != 1 {
+	if snap.Connection != charger.Online || snap.Connectors[0].OCPP.Status != v16.StatusCharging || string(snap.Connectors[0].TransactionID) != "1" {
 		t.Errorf("snapshot = %+v", snap)
 	}
 }

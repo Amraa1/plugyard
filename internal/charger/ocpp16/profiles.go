@@ -1,4 +1,4 @@
-package charger
+package ocpp16
 
 import (
 	"fmt"
@@ -6,7 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/charger/core"
+	model "github.com/Amraa1/plugyard/internal/model/definition"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
@@ -32,163 +33,64 @@ const (
 	maxCompositeDuration = 7 * 24 * 3600
 )
 
-// noLimit is the limit of a connector no charging profile limits.
-const noLimit = -1
-
-// periodAt returns the schedule period of the profile that applies at t.
-// relStart is the moment a Relative schedule starts from; the zero time
-// stands for the moment the profile was installed.
-func (p *InstalledProfile) periodAt(t, relStart time.Time) (v16.ChargingSchedulePeriod, bool) {
-	profile := &p.Profile
-	none := v16.ChargingSchedulePeriod{}
-	if profile.ValidFrom != nil && t.Before(profile.ValidFrom.Time) {
-		return none, false
+func normalizeProfile(m *model.Model, p InstalledProfile) core.ChargingProfile {
+	profile := p.Profile
+	schedule := profile.ChargingSchedule
+	out := core.ChargingProfile{
+		Priority: profile.StackLevel, Start: p.Installed,
+		Relative:        profile.ChargingProfileKind == v16.KindRelative,
+		DurationSeconds: schedule.Duration,
+		CurrentLimit:    schedule.ChargingRateUnit == v16.UnitAmps,
+		Periods:         make([]core.LimitPeriod, 0, len(schedule.ChargingSchedulePeriod)),
 	}
-	if profile.ValidTo != nil && !t.Before(profile.ValidTo.Time) {
-		return none, false
+	switch profile.ChargingProfilePurpose {
+	case v16.PurposeChargePointMax:
+		out.Scope = core.ChargerLimit
+	case v16.PurposeTxDefault:
+		out.Scope = core.TransactionDefault
+	case v16.PurposeTx:
+		out.Scope = core.TransactionLimit
 	}
-
-	schedule := &profile.ChargingSchedule
-	start := p.Installed
-	switch {
-	case profile.ChargingProfileKind == v16.KindRelative:
-		if !relStart.IsZero() {
-			start = relStart
-		}
-	case schedule.StartSchedule != nil:
-		start = schedule.StartSchedule.Time
+	if mc := m.Connector(p.ConnectorID); mc != nil {
+		out.Place = mc.Place()
 	}
-	elapsed := t.Sub(start)
-	if elapsed < 0 {
-		return none, false
+	if profile.ValidFrom != nil {
+		out.ValidFrom = profile.ValidFrom.Time
+	}
+	if profile.ValidTo != nil {
+		out.ValidTo = profile.ValidTo.Time
+	}
+	if !out.Relative && schedule.StartSchedule != nil {
+		out.Start = schedule.StartSchedule.Time
 	}
 	if profile.ChargingProfileKind == v16.KindRecurring {
-		cycle := 24 * time.Hour
+		out.Repeat = 24 * time.Hour
 		if profile.RecurrencyKind == v16.RecurrencyWeekly {
-			cycle *= 7
-		}
-		elapsed %= cycle
-	}
-	if schedule.Duration != nil && elapsed >= time.Duration(*schedule.Duration)*time.Second {
-		return none, false
-	}
-
-	found := -1
-	for i, period := range schedule.ChargingSchedulePeriod {
-		if time.Duration(period.StartPeriod)*time.Second <= elapsed {
-			found = i
+			out.Repeat *= 7
 		}
 	}
-	if found < 0 {
-		return none, false
+	for _, period := range schedule.ChargingSchedulePeriod {
+		out.Periods = append(out.Periods, core.LimitPeriod{StartSeconds: period.StartPeriod, Limit: period.Limit, Phases: period.NumberPhases})
 	}
-	return schedule.ChargingSchedulePeriod[found], true
+	return out
 }
 
-// watts turns the limit of a schedule period into power.
-func (c *Charger) watts(schedule *v16.ChargingSchedule, period v16.ChargingSchedulePeriod) float64 {
-	if schedule.ChargingRateUnit == v16.UnitWatts {
-		return period.Limit
+func (c *Charger) rebuildProfiles() {
+	c.simulation.Profiles = c.simulation.Profiles[:0]
+	for _, p := range c.profiles {
+		c.simulation.Profiles = append(c.simulation.Profiles, normalizeProfile(c.cfg.Model, p))
 	}
-	voltage, phases := c.cfg.Model.Supply()
-	if period.NumberPhases != nil {
-		phases = *period.NumberPhases
-	}
-	return period.Limit * voltage * float64(phases)
 }
 
-// strongest returns the limit in W set at t by the profiles of one purpose
-// on one connector: among those with something to say at t, the one with the
-// highest stack level decides. The caller holds c.mu.
-func (c *Charger) strongest(purpose string, connectorID int, t, relStart time.Time) (float64, bool) {
-	level, limit := -1, 0.0
-	for i := range c.profiles {
-		p := &c.profiles[i]
-		if p.ConnectorID != connectorID || p.Profile.ChargingProfilePurpose != purpose || p.Profile.StackLevel <= level {
-			continue
-		}
-		if period, ok := p.periodAt(t, relStart); ok {
-			level, limit = p.Profile.StackLevel, c.watts(&p.Profile.ChargingSchedule, period)
-		}
-	}
-	return limit, level >= 0
-}
-
-// sharers counts the connectors a limit on the whole charger is divided
-// between: connector k and every other connector that is charging. The
-// caller holds c.mu.
-func (c *Charger) sharers(k *connector) int {
-	n := 1
-	for _, other := range c.connectors {
-		if other != k && other.tx != nil && other.ev != nil && !other.tx.evFull {
-			n++
-		}
-	}
-	return n
-}
-
-// limitAt returns the limit in W that charging profiles put on a connector
-// at t, and whether there is one.
-//
-// A TxProfile overrides a TxDefaultProfile, and a TxDefaultProfile of the
-// connector overrides one of the whole charger. A ChargePointMaxProfile caps
-// the result: its limit is shared equally by the connectors that are
-// charging. The caller holds c.mu.
-func (c *Charger) limitAt(k *connector, t time.Time) (float64, bool) {
-	// A Relative schedule counts from the start of the transaction, or from
-	// t when the question is what a transaction starting then would get.
-	relStart := t
-	if k.tx != nil {
-		relStart = k.tx.started
-	}
-
-	limit, limited := c.strongest(v16.PurposeTx, k.id, t, relStart)
-	if !limited {
-		limit, limited = c.strongest(v16.PurposeTxDefault, k.id, t, relStart)
-	}
-	if !limited {
-		limit, limited = c.strongest(v16.PurposeTxDefault, 0, t, relStart)
-	}
-	if whole, ok := c.strongest(v16.PurposeChargePointMax, 0, t, time.Time{}); ok {
-		if share := whole / float64(c.sharers(k)); !limited || share < limit {
-			limit, limited = share, true
-		}
-	}
-	return limit, limited
-}
-
-// offeredAt returns the power in W a connector offers an EV at t. The caller
-// holds c.mu.
-func (c *Charger) offeredAt(k *connector, t time.Time) float64 {
-	if limit, limited := c.limitAt(k, t); limited {
-		return min(k.maxPower, limit)
-	}
-	return k.maxPower
-}
-
-// applyLimit brings the limit of a connector's transaction up to date. The
-// caller holds c.mu.
 func (c *Charger) applyLimit(k *connector, now time.Time) {
-	if k.tx == nil {
-		k.limitW, k.offeredW, k.suspended = noLimit, k.maxPower, false
-		return
+	if c.simulation.ApplyLimit(k.Connector, now) {
+		c.logLimit(k)
 	}
-	limit, limited := c.limitAt(k, now)
-	if !limited {
-		limit = noLimit
-	}
-	k.offeredW = k.maxPower
-	if limited {
-		k.offeredW = min(k.maxPower, limit)
-	}
-	k.suspended = k.offeredW <= 0
+}
 
-	if limit == k.limitW {
-		return
-	}
-	k.limitW = limit
-	if limited {
-		c.event("connector %d: a charging profile limits charging to %s", k.id, powerText(limit))
+func (c *Charger) logLimit(k *connector) {
+	if k.LimitW != core.NoLimit {
+		c.event("connector %d: a charging profile limits charging to %s", k.id, powerText(k.LimitW))
 	} else {
 		c.event("connector %d: no charging profile limits charging any more", k.id)
 	}
@@ -284,6 +186,7 @@ func (c *Charger) install(connectorID int, p v16.ChargingProfile, now time.Time)
 		return false
 	}
 	c.profiles = append(kept, InstalledProfile{ConnectorID: connectorID, Installed: now, Profile: p})
+	c.rebuildProfiles()
 	c.dirty = true
 	return true
 }
@@ -294,6 +197,7 @@ func (c *Charger) dropTxProfiles(connectorID int) {
 	c.profiles = slices.DeleteFunc(c.profiles, func(p InstalledProfile) bool {
 		return p.ConnectorID == connectorID && p.Profile.ChargingProfilePurpose == v16.PurposeTx
 	})
+	c.rebuildProfiles()
 }
 
 // installTx gives the transaction that just started on a connector the
@@ -383,6 +287,7 @@ func (c *Charger) clearChargingProfile(req v16.ClearChargingProfileRequest) stri
 		return v16.StatusUnknown
 	}
 	c.dirty = true
+	c.rebuildProfiles()
 	c.event("the CSMS cleared %d charging profile(s)", removed)
 	c.after(c.refreshLimits)
 	return v16.StatusAccepted
@@ -421,11 +326,11 @@ func (c *Charger) compositeSchedule(req v16.GetCompositeScheduleRequest) v16.Get
 		t := now.Add(time.Duration(second) * time.Second)
 		watts := 0.0
 		for _, k := range targets {
-			watts += c.offeredAt(k, t)
+			watts += c.simulation.OfferedAt(k.Connector, t)
 		}
 		if req.ConnectorID == 0 {
 			// The connectors together never get more than the whole charger.
-			if whole, ok := c.strongest(v16.PurposeChargePointMax, 0, t, time.Time{}); ok {
+			if whole, ok := c.simulation.ChargerLimitAt(t); ok {
 				watts = min(watts, whole)
 			}
 		}

@@ -17,7 +17,7 @@ import (
 
 // ProtocolVersion changes whenever requests or answers change shape. A
 // command only talks to a site that speaks the same version.
-const ProtocolVersion = 8
+const ProtocolVersion = 9
 
 const (
 	socketPrefix = "s-"

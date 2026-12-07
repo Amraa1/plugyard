@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -416,5 +416,32 @@ func TestChargingProfilesAreSaved(t *testing.T) {
 	waitPower(t, r2, 1, 11000)
 	if got := ask(t, csms, v16.ActionClearChargingProfile, v16.ClearChargingProfileRequest{ID: intPtr(2)}); got != v16.StatusUnknown {
 		t.Errorf("the TxProfile outlived its transaction: clearing it answered %s", got)
+	}
+}
+
+func TestSavedCurrentLimitUsesTheChargersNewSupply(t *testing.T) {
+	csms := csmstest.Start(t)
+	d := &disk{}
+	r := online(t, csms, charger.Config{Save: d.save})
+	mustInstall(t, csms, 1, profile(1, v16.PurposeTxDefault, 0, v16.UnitAmps, 16))
+	saved := d.waitSaved(t, "the charging profile", func(st *charger.State) bool { return len(st.Profiles) == 1 })
+	r.Kill()
+	r.stop()
+
+	csms = csmstest.Start(t)
+	online(t, csms, charger.Config{Restore: saved, Model: modelWith(func(m *model.Model) {
+		m.Voltage, m.Phases = 240, 1
+	})})
+	var result v16.GetCompositeScheduleResponse
+	err := csms.Call(ctx, "CP-1", v16.ActionGetCompositeSchedule,
+		v16.GetCompositeScheduleRequest{ConnectorID: 1, Duration: 30, ChargingRateUnit: v16.UnitWatts}, &result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ChargingSchedule == nil || len(result.ChargingSchedule.ChargingSchedulePeriod) == 0 {
+		t.Fatalf("GetCompositeSchedule = %+v", result)
+	}
+	if got := result.ChargingSchedule.ChargingSchedulePeriod[0].Limit; got != 3840 {
+		t.Errorf("limit = %v W, want 3840 W at 16 A and 240 V over one phase", got)
 	}
 }

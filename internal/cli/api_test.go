@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/api"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // palette colors text for a terminal. When it is off, text passes through
@@ -73,13 +72,17 @@ func (p palette) connection(state string) string {
 
 // status colors a connector status.
 func (p palette) status(status string) string {
-	switch status {
-	case v16.StatusCharging, "charging":
+	state := status
+	if derived := charger.StateForNativeStatus(status); derived != "" {
+		state = derived
+	}
+	switch state {
+	case "charging":
 		return p.green(status)
-	case v16.StatusPreparing, v16.StatusFinishing, v16.StatusSuspendedEV, v16.StatusSuspendedEVSE, "authorized", "plugged", "started", "finished", "suspended-ev", "suspended-evse":
+	case "authorized", "plugged", "started", "finished", "suspended-ev", "suspended-evse":
 		return p.yellow(status)
 	}
-	if strings.HasPrefix(status, v16.StatusFaulted) || strings.HasPrefix(status, "faulted") || status == v16.StatusUnavailable || status == "unavailable" {
+	if strings.HasPrefix(state, "faulted") || state == "unavailable" {
 		return p.red(status)
 	}
 	return status
