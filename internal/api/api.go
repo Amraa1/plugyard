@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
 )
@@ -37,7 +38,7 @@ const DefaultListen = "127.0.0.1:7070"
 // Actions lists what the API can do to a charger. They are the actions of
 // "plugyard exec".
 var Actions = []string{
-	control.ActionPlug, control.ActionUnplug, control.ActionTap, control.ActionFault, control.ActionClear,
+	control.ActionPlug, control.ActionUnplug, control.ActionTap, control.ActionStop, control.ActionUnlock, control.ActionFault, control.ActionClear,
 	control.ActionOffline, control.ActionOnline, control.ActionReboot, control.ActionFail,
 }
 
@@ -51,16 +52,19 @@ var Spec []byte
 type Action struct {
 	// Name is the action, taken from the address of the request.
 	Name string `json:"-"`
-	// Connector is the connector the action is about. Nil means the
-	// default: connector 1.
+	// EVSE addresses an EVSE. Without it, Connector is a native OCPP address.
+	EVSE      *int `json:"evse,omitempty"`
 	Connector *int `json:"connector,omitempty"`
 
-	Tag        string `json:"tag,omitempty"`        // tap
-	Code       string `json:"code,omitempty"`       // fault
-	Info       string `json:"info,omitempty"`       // fault
-	VendorCode string `json:"vendorCode,omitempty"` // fault
-	For        string `json:"for,omitempty"`        // offline
-	Step       string `json:"step,omitempty"`       // fail
+	Type          string `json:"type,omitempty"`
+	Kind          string `json:"kind,omitempty"`
+	StopsCharging *bool  `json:"stopsCharging,omitempty"`
+	Tag           string `json:"tag,omitempty"`        // tap
+	Code          string `json:"code,omitempty"`       // fault
+	Info          string `json:"info,omitempty"`       // fault
+	VendorCode    string `json:"vendorCode,omitempty"` // fault
+	For           string `json:"for,omitempty"`        // offline
+	Step          string `json:"step,omitempty"`       // fail
 
 	EV        string `json:"ev,omitempty"` // plug: an EV preset of the site
 	Battery   string `json:"battery,omitempty"`
@@ -73,10 +77,10 @@ type Action struct {
 // Wait says what to wait for: a state of chargers, as "plugyard wait"
 // takes it.
 type Wait struct {
-	// State is a connector status or a connection state, in any case.
+	EVSE *int
+	// State is an EVSE or charger state, or a native OCPP status.
 	State string
-	// Connector is the connector a status is that of. Nil means the
-	// default: connector 1.
+	// Connector is local to EVSE when supplied, or native otherwise.
 	Connector *int
 	// Timeout is how long to wait at most.
 	Timeout time.Duration
@@ -88,7 +92,9 @@ type Waited struct {
 	ChargePointID string `json:"chargePointId"`
 	// Connector is the connector the state is that of. It is absent for
 	// a state of the whole charger.
-	Connector int `json:"connector,omitempty"`
+	Connector int                    `json:"connector,omitempty"`
+	EVSE      int                    `json:"evse,omitempty"`
+	OCPP      *charger.ConnectorOCPP `json:"ocpp,omitempty"`
 	// State is the state the charger or its connector was in.
 	State string `json:"state"`
 	// Reached says whether that is the state waited for.
@@ -700,7 +706,7 @@ func executed(entry *Entry, results []control.ExecResult) int {
 // What waiting and reading the log take in the address of a call, beside
 // the site.
 var (
-	waitTakes = []string{"state", "connector", "timeout"}
+	waitTakes = []string{"state", "evse", "connector", "timeout"}
 	logsTakes = []string{"since", "tail", "events"}
 )
 
@@ -736,15 +742,18 @@ func (s *Server) handleWait(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var connector *int
-	if text, ok := given["connector"]; ok {
+	number := func(name string) *int {
+		text, ok := given[name]
+		if !ok {
+			return nil
+		}
 		n, err := strconv.Atoi(text)
 		if err != nil {
 			n = -1
 		}
-		connector = &n
+		return &n
 	}
-	wait, err := newWait(given["state"], connector, given["timeout"])
+	wait, err := newWait(given["state"], number("evse"), number("connector"), given["timeout"])
 	if err != nil {
 		answer(rec, r, err)
 		return
@@ -773,13 +782,13 @@ var errWaitEnded = Errorf(http.StatusServiceUnavailable, "the wait ended early: 
 
 // newWait checks what a wait was asked with. An empty timeout stands for
 // the default.
-func newWait(state string, connector *int, timeout string) (Wait, error) {
-	wait := Wait{State: state, Connector: connector, Timeout: DefaultWaitTimeout}
+func newWait(state string, evse, connector *int, timeout string) (Wait, error) {
+	wait := Wait{State: state, EVSE: evse, Connector: connector, Timeout: DefaultWaitTimeout}
 	if state == "" {
-		return wait, Errorf(http.StatusBadRequest, "wait needs \"state\", the state to wait for, such as Charging")
+		return wait, Errorf(http.StatusBadRequest, "wait needs \"state\", the state to wait for, such as charging")
 	}
-	if connector != nil && *connector < 1 {
-		return wait, Errorf(http.StatusBadRequest, "the connector number must be 1 or more")
+	if err := control.CheckAddress("wait", evse, connector); err != nil {
+		return wait, Errorf(http.StatusBadRequest, "%v", err)
 	}
 	if timeout != "" {
 		d, err := time.ParseDuration(timeout)

@@ -78,7 +78,7 @@ func TestChargerSuite(t *testing.T) {
 	if out := mustRun(t, "charger", "wait", "CP-1", "Preparing"); out != "CP-1: connector 1 is Preparing\n" {
 		t.Errorf("charger wait printed %q", out)
 	}
-	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:Preparing" {
+	if row := psRow(t, "CP-1"); row != "CP-1 cp-1 CP-1 online 1:plugged" {
 		t.Errorf("ps row = %q", row)
 	}
 

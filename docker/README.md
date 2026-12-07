@@ -28,7 +28,7 @@ docker run -d --name plugyard -e CSMS_URL=ws://host.docker.internal:9000/ocpp am
 docker exec plugyard plugyard ps                      # every charger and its connectors
 docker exec plugyard plugyard exec CP-1 plug          # plug an EV in
 docker exec plugyard plugyard exec CP-1 tap 04A1B2C3  # present an RFID tag
-docker exec plugyard plugyard wait CP-1 Charging      # returns once it charges
+docker exec plugyard plugyard wait CP-1 charging      # returns once it charges
 docker exec plugyard plugyard logs CP-1 --tail 20     # the OCPP messages, both ways
 ```
 

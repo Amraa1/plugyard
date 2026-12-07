@@ -60,11 +60,11 @@ func TestDeclaredStateTakesThePlaceOfSavedState(t *testing.T) {
 	if len(snap.Connectors) != 2 {
 		t.Fatalf("snapshot = %+v, want no fault on the charger as a whole", snap)
 	}
-	if k := snap.Connectors[0]; k.SoC == nil || *k.SoC != 0.5 || k.ErrorCode != "" || k.MeterWh != 1500 {
+	if k := snap.Connectors[0]; k.SoC == nil || *k.SoC != 0.5 || k.OCPP.ErrorCode != "" || k.MeterWh != 1500 {
 		t.Errorf("connector 1 = %+v, want the declared EV at 50%%, no fault and the meter untouched", k)
 	}
 	// Connector 2 is not listed and follows the saved state.
-	if k := snap.Connectors[1]; k.Status != v16.StatusFinishing || k.SoC == nil || *k.SoC != 0.4 {
+	if k := snap.Connectors[1]; k.OCPP.Status != v16.StatusFinishing || k.SoC == nil || *k.SoC != 0.4 {
 		t.Errorf("connector 2 = %+v, want the saved EV at 40%%, Finishing", k)
 	}
 }
@@ -86,7 +86,7 @@ func TestATransactionCutShortEndsBeforeTheDeclaredEVArrives(t *testing.T) {
 		t.Errorf("StopTransaction = %+v, want transaction 7 ended by PowerLoss at 2500 Wh", stop)
 	}
 	// The declared EV is a new arrival: the connector is not Finishing.
-	if k := r.Snapshot().Connectors[0]; k.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.5 {
+	if k := r.Snapshot().Connectors[0]; k.OCPP.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.5 {
 		t.Errorf("connector 1 = %+v, want Preparing with the declared EV at 50%%", k)
 	}
 }
@@ -103,10 +103,10 @@ func TestAConnectorDeclaredWithNothingIsAvailable(t *testing.T) {
 	}}})
 
 	snap := r.Snapshot()
-	if k := snap.Connectors[0]; k.Status != v16.StatusAvailable || k.SoC != nil || k.ErrorCode != "" {
+	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusAvailable || k.SoC != nil || k.OCPP.ErrorCode != "" {
 		t.Errorf("connector 1 = %+v, want Available with nothing plugged in", k)
 	}
-	if k := snap.Connectors[1]; k.Status != v16.StatusUnavailable || k.SoC != nil {
+	if k := snap.Connectors[1]; k.OCPP.Status != v16.StatusUnavailable || k.SoC != nil {
 		t.Errorf("connector 2 = %+v, want it still Unavailable, with nothing plugged in", k)
 	}
 }
@@ -185,7 +185,7 @@ func TestNewRejectsADeclaredStateThatDoesNotFitTheModel(t *testing.T) {
 	if err == nil {
 		t.Fatal("New succeeded, want an error")
 	}
-	for _, want := range []string{"the model has no connector 9; it has 1 and 2", `unknown error code "Boom"`} {
+	for _, want := range []string{"the model has no connector 9; it has 1 and 2", `unknown fault "Boom"`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%v", want, err)
 		}
@@ -202,10 +202,10 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 	// A charger that has never run shows what it will report when started.
 	var none *charger.State
 	snap := none.Snapshot("CP-1", m, declared)
-	if len(snap.Connectors) != 3 || snap.Connectors[0].Status != v16.StatusFaulted || snap.Connectors[0].ErrorCode != "InternalError" {
+	if len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.OCPPCode() != "InternalError" {
 		t.Fatalf("snapshot = %+v, want the charger as a whole Faulted first", snap)
 	}
-	if k := snap.Connectors[1]; k.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.5 {
+	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.5 {
 		t.Errorf("connector 1 = %+v, want Preparing with the declared EV", k)
 	}
 
@@ -217,10 +217,10 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 		{ID: 2, EV: declaredEV(), Fault: &charger.Fault{Code: "GroundFailure"}},
 	}}
 	snap = none.Snapshot("CP-1", onPlug, arriving)
-	if snap.Connectors[0].Status != v16.StatusCharging || snap.Connectors[1].Status != v16.StatusFaulted {
+	if snap.Connectors[0].OCPP.Status != v16.StatusCharging || snap.Connectors[1].OCPP.Status != v16.StatusFaulted {
 		t.Errorf("snapshot = %+v, want connector 1 Charging and connector 2 Faulted", snap.Connectors)
 	}
-	if snap = none.Snapshot("CP-1", onPlug, declared); snap.Connectors[1].Status != v16.StatusPreparing {
+	if snap = none.Snapshot("CP-1", onPlug, declared); snap.Connectors[0].OCPP.Status != v16.StatusPreparing {
 		t.Errorf("connector 1 = %+v, want Preparing while the charger as a whole has a fault", snap.Connectors[1])
 	}
 
@@ -235,10 +235,10 @@ func TestSnapshotOfAStoppedChargerShowsItsDeclaredState(t *testing.T) {
 	if len(snap.Connectors) != 2 {
 		t.Fatalf("snapshot = %+v, want two connectors", snap)
 	}
-	if k := snap.Connectors[0]; k.Status != v16.StatusAvailable || k.SoC != nil || k.ErrorCode != "" || k.MeterWh != 900 {
+	if k := snap.Connectors[0]; k.OCPP.Status != v16.StatusAvailable || k.SoC != nil || k.OCPP.ErrorCode != "" || k.MeterWh != 900 {
 		t.Errorf("connector 1 = %+v, want Available, as declared, with its meter", k)
 	}
-	if k := snap.Connectors[1]; k.Status != v16.StatusFinishing {
+	if k := snap.Connectors[1]; k.OCPP.Status != v16.StatusFinishing {
 		t.Errorf("connector 2 = %+v, want Finishing, as saved", k)
 	}
 }

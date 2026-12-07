@@ -15,6 +15,27 @@
         "ResetFailure", "UnderVoltage", "WeakSignal"
       ]
     },
+    "faultKind": { "enum": ["ground-failure","over-current","over-voltage","under-voltage","high-temperature","connector-lock-failure","ev-communication-error","power-switch-failure","power-meter-failure","internal-error","reader-failure","weak-signal","local-list-conflict","reset-failure","other"] },
+    "fault": {
+      "description": "A plugyard fault kind, native OCPP 1.6 code, or a fault with details. Null clears the declared fault.",
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/definitions/faultKind" },
+        { "$ref": "#/definitions/errorCode" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [{ "required": ["kind"] }, { "required": ["code"] }],
+          "properties": {
+            "kind": { "anyOf": [{ "$ref": "#/definitions/faultKind" }, { "$ref": "#/definitions/errorCode" }] },
+            "code": { "$ref": "#/definitions/errorCode" },
+            "stopsCharging": { "type": "boolean" },
+            "info": { "type": "string", "maxLength": 50 },
+            "vendorCode": { "type": "string", "maxLength": 50 }
+          }
+        }
+      ]
+    },
     "csms": {
       "type": "object",
       "additionalProperties": false,
@@ -99,10 +120,31 @@
             "items": { "type": ["string", "number"] }
           },
           "ev": { "description": "The EV preset plugged in when a plug names none.", "type": "string" },
-          "config": {
-            "description": "OCPP configuration keys that differ from the Chargerfile's for these chargers.",
+          "settings": {
+            "description": "Plugyard settings that apply to this charger.",
             "type": "object",
-            "additionalProperties": { "type": ["string", "number", "boolean"] }
+            "additionalProperties": false,
+            "properties": {
+              "heartbeatInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+              "connectionTimeout": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+              "meterValueSampleInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+              "meterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+              "stopMeterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+              "stopOnInvalidTag": { "type": "boolean" },
+              "transactionMessageAttempts": { "type": "integer", "minimum": 0 },
+              "transactionMessageRetryInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
+              "allowOfflineUnknownTag": { "type": "boolean" },
+              "authorizationCache": { "type": "boolean" },
+              "authorizeOffline": { "type": "boolean" },
+              "authorizeRemoteStart": { "type": "boolean" },
+              "meterSaveInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." }
+            }
+          },
+          "ocppConfig": {
+            "description": "Writable native OCPP 1.6 keys. Keys that correspond to settings use the native value format.",
+            "type": "object",
+            "additionalProperties": { "type": ["string", "number", "boolean"] },
+            "propertyNames": { "not": { "enum": ["SupportedFeatureProfiles", "NumberOfConnectors", "GetConfigurationMaxKeys", "ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit", "ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled"] } }
           },
           "csms": { "description": "Parts of the CSMS settings that differ for these chargers.", "$ref": "#/definitions/csms" },
           "state": {
@@ -114,8 +156,24 @@
                 "description": "offline: the charger powers on with its network connection taken down, until \"plugyard exec <charger> online\". stopped: \"site up\" and \"site start\" leave it powered off, until \"plugyard start <charger>\".",
                 "enum": ["offline", "stopped"]
               },
+              "fault": { "$ref": "#/definitions/fault" },
+              "evses": {
+                "description": "Declared EVSE state by EVSE number.",
+                "type": "object",
+                "propertyNames": { "pattern": "^[1-9][0-9]*$" },
+                "additionalProperties": {
+                  "type": ["object", "null"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ev": { "type": "string" },
+                    "renew": { "type": "string" },
+                    "connector": { "type": "integer", "minimum": 1, "default": 1 },
+                    "fault": { "$ref": "#/definitions/fault" }
+                  }
+                }
+              },
               "connectors": {
-                "description": "Connectors by number; 0 is the charger as a whole. A connector that is listed is declared whole: with no ev nothing is plugged in, and with no fault it has none. One that is not listed follows the saved state.",
+                "description": "Native OCPP 1.6 connectors by number; 0 is the charger as a whole. A connector that is listed is declared whole: with no ev nothing is plugged in, and with no fault it has none. One that is not listed follows the saved state.",
                 "type": "object",
                 "propertyNames": { "pattern": "^[0-9]+$" },
                 "additionalProperties": {
@@ -124,22 +182,7 @@
                   "properties": {
                     "ev": { "description": "The EV preset of the EV plugged in: a fresh one each time the charger powers on. Not for connector 0.", "type": "string" },
                     "renew": { "description": "Renews the declared EV when it is done: this long after it is full with no transaction it leaves, and this long after that a fresh one arrives. Real time, such as 30s, 5m or 1h30m. Only beside ev.", "type": "string" },
-                    "fault": {
-                      "description": "The fault reported: an OCPP 1.6 error code, or the code with what goes with it.",
-                      "oneOf": [
-                        { "$ref": "#/definitions/errorCode" },
-                        {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": ["code"],
-                          "properties": {
-                            "code": { "description": "The OCPP 1.6 error code.", "$ref": "#/definitions/errorCode" },
-                            "info": { "description": "Free text about the fault. At most 50 characters.", "type": "string", "maxLength": 50 },
-                            "vendorCode": { "description": "The vendor's own code for the fault. At most 50 characters.", "type": "string", "maxLength": 50 }
-                          }
-                        }
-                      ]
-                    }
+                    "fault": { "$ref": "#/definitions/fault" }
                   }
                 }
               }

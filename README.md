@@ -110,14 +110,14 @@ plugyard site up            # starts them and shows their logs; Ctrl+C shuts the
 That is all. In a second terminal:
 
 ```sh
-plugyard ps                              # every charger, its name, connection and connector statuses
+plugyard ps                              # every charger, its name, charger state and EVSE states
 plugyard exec FAST-1 plug                # plug an EV into FAST-1
 plugyard exec FAST-1 tap 04A1B2C3        # present a tag: Authorize, then StartTransaction
 plugyard exec 'FAST-*' plug              # act on every charger whose ID matches
 plugyard exec FAST-1 unplug              # ends the transaction with StopTransaction
 ```
 
-A ready-made version of this site, with more settings shown, is in [examples/site.yaml](examples/site.yaml).
+For a charger with several EVSEs, pass `--evse N` to driver actions or use its native OCPP 1.6 `--connector N`. A ready-made site with more settings is in [examples/site.yaml](examples/site.yaml).
 
 ### Running in the background
 
@@ -142,7 +142,7 @@ plugyard info                            # every site on this machine, where dat
 ```
 
 - **Logs** are kept on disk, so they are there for a site in the background and after a stop. A log holds the newest 30 MB; `log: { maxSize: 100MB, files: 5 }` in the site file changes that.
-- **`inspect`** shows the configuration keys with their current values, the charging profiles your CSMS installed, the EV and transaction on each connector, and the messages still queued for the CSMS.
+- **`inspect`** shows plugyard settings and native OCPP configuration, the charging profiles your CSMS installed, the EV and transaction on each connector, and the messages still queued for the CSMS.
 - **`stats`** refreshes every second in a terminal. `--no-stream` prints once.
 - **Prefer `docker container ls` to `docker ps`?** Every charger command is also in the `charger` suite: `plugyard charger ls` is `plugyard ps`, `plugyard charger logs` is `plugyard logs`, and so on.
 
@@ -153,7 +153,7 @@ Every listing command takes `--format json` and prints one object per line. Exit
 ```sh
 # Wait until FAST-1 is charging, in place of a guessed sleep; exit code 1 if it is not within 30 seconds
 plugyard exec FAST-1 tap 04A1B2C3
-plugyard wait FAST-1 Charging
+plugyard wait FAST-1 charging --connector 1
 
 # The same for several chargers, a connection state, and a longer time
 plugyard wait 'FAST-*' online --timeout 2m
@@ -164,8 +164,8 @@ plugyard logs FAST-1 --format json | jq -e 'select(.kind == "sent" and .message[
 # Total power of the site, in watts
 plugyard stats --format json | jq -s 'map(.powerW) | add'
 
-# The value of one configuration key
-plugyard inspect FAST-1 --format json | jq -r '.configuration[] | select(.key == "HeartbeatInterval").value'
+# The heartbeat interval as a duration
+plugyard inspect FAST-1 --format json | jq -r '.settings.heartbeatInterval'
 ```
 
 ### Run a scenario
@@ -177,7 +177,7 @@ name: commute
 steps:
   - { at: 0s,  charger: "FAST-*", do: plug, ev: longrange }
   - { at: 5s,  charger: "FAST-*", do: tap, tag: 04A1B2C3 }
-  - { at: 10m, charger: FAST-3, do: fault, code: GroundFailure }
+  - { at: 10m, charger: FAST-3, do: fault, kind: ground-failure }
   - { at: 20m, charger: FAST-5, do: kill }      # a power cut mid-charge
   - { at: 21m, charger: FAST-5, do: start }
   - { at: 30m, charger: "FAST-*", do: unplug }
@@ -232,15 +232,15 @@ chargers:
   lobby:
     model: ./wallbox.Chargerfile
     id: LOBBY-1
-    state: { connectors: { 1: { ev: longrange } } }          # an EV is plugged in: Preparing
+    state: { evses: { 1: { ev: longrange } } }                # an EV is plugged in
   bay:
     model: ./Chargerfile
     id: BAY-1
-    state: { connectors: { 1: { fault: GroundFailure } } }   # Faulted
+    state: { fault: ground-failure }                         # whole charger fault
   free:
     model: ./Chargerfile
     id: FREE-1
-    state: { connectors: { 1: {} } }                         # nothing plugged in: Available
+    state: { evses: { 1: {} } }                               # nothing plugged in
   gone:
     model: ./Chargerfile
     id: GONE-1
@@ -253,22 +253,22 @@ chargers:
 
 Declared state wins over what was saved, every time the charger powers on, so a restart of the server cannot drift from the file. What you change by hand, with `exec` or a scenario, lasts until then, and `plugyard restart BAY-1` puts one charger back. A charger declared `stopped` starts with `plugyard start SPARE-1`. `plugyard site validate` and `plugyard inspect` show what is declared.
 
-A plugged-in EV fills up in the end, and a full one ends every new transaction at once. Add `renew` to have it replaced: `1: { ev: longrange, renew: 5m }`. Five minutes after the EV is full and its transaction has ended it leaves, and five minutes later a fresh one arrives, so the connector goes through `Finishing`, `Available` and `Preparing` with nobody running `unplug` and `plug`. On a charger that starts on plug-in, it then charges again by itself.
+A plugged-in EV fills up in the end, and a full one ends every new transaction at once. Add `renew` to have it replaced: `1: { ev: longrange, renew: 5m }`. Five minutes after the EV is full and its transaction has ended it leaves, and five minutes later a fresh one arrives, so the connector goes through `finished`, `idle` and `plugged` with nobody running `unplug` and `plug`. On a charger that starts on plug-in, it then charges again by itself.
 
 ### Test what goes wrong
 
 Real chargers fail, and a CSMS has to cope. plugyard lets you cause the failures you would otherwise wait months to see in the field, one command each.
 
-**A hardware fault.** The connector reports `Faulted` with the error code, and a transaction running there ends:
+**A hardware fault.** With no address, the fault affects the whole charger. Use `--evse N` or the native OCPP 1.6 `--connector N` to target a place.
 
 ```sh
-plugyard exec FAST-1 fault GroundFailure
+plugyard exec FAST-1 fault ground-failure
 plugyard exec FAST-1 fault OverCurrentFailure --info "phase L2" --vendor-code E-42
 plugyard exec FAST-1 clear               # the fault is gone
 plugyard exec FAST-1 fault InternalError -n 0    # the whole charger, not one connector
 ```
 
-The codes are the fifteen of OCPP 1.6: `ConnectorLockFailure`, `EVCommunicationError`, `GroundFailure`, `HighTemperature`, `InternalError`, `LocalListConflict`, `OtherError`, `OverCurrentFailure`, `OverVoltage`, `PowerMeterFailure`, `PowerSwitchFailure`, `ReaderFailure`, `ResetFailure`, `UnderVoltage` and `WeakSignal`. `plugyard exec --help` lists them too.
+`plugyard exec --help` lists the fault kinds. OCPP 1.6 also accepts native spellings such as `GroundFailure`. A `reader-failure`, `weak-signal`, `local-list-conflict` or `reset-failure` keeps charging by default. Use `--stops-charging` or `--keeps-charging` to override a fault.
 
 **A lost connection.** The charger keeps charging, queues what it has to say, and sends it in order when it is back:
 
@@ -436,7 +436,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | List every charger | `GET /v1/chargers` |
 | See everything about one | `GET /v1/chargers/FAST-1` |
 | Plug in, unplug, tap, fault, clear, go offline or online, reboot, fail | `POST /v1/chargers/FAST-1/<action>`, with the options as JSON |
-| Wait until a charger is in a state, in place of a guessed pause | `GET /v1/chargers/FAST-1/wait?state=Charging` |
+| Wait until a charger is in a state, in place of a guessed pause | `GET /v1/chargers/FAST-1/wait?state=charging` |
 | Read the events and OCPP messages of a charger | `GET /v1/chargers/FAST-1/logs?since=10m` |
 
 - **It listens on this machine only** unless you say otherwise, and it refuses to listen anywhere else until a token exists.

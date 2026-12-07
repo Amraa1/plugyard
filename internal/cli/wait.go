@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/charger"
+	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
@@ -23,7 +25,7 @@ var (
 	waitConnections = []string{charger.Online, charger.Offline, charger.Connecting, charger.Stopped}
 	waitStatuses    = []string{
 		v16.StatusAvailable, v16.StatusPreparing, v16.StatusCharging, v16.StatusSuspendedEV,
-		v16.StatusSuspendedEVSE, v16.StatusFinishing, v16.StatusFaulted, v16.StatusUnavailable,
+		v16.StatusSuspendedEVSE, v16.StatusFinishing, v16.StatusFaulted, v16.StatusUnavailable, v16.StatusReserved,
 	}
 )
 
@@ -35,18 +37,28 @@ func waitState(arg string) (state string, connection bool, err error) {
 			return s, true, nil
 		}
 	}
+	for _, s := range charger.EVSEStates {
+		if arg == s {
+			return s, false, nil
+		}
+	}
 	for _, s := range waitStatuses {
 		if strings.EqualFold(arg, s) {
 			return s, false, nil
 		}
 	}
-	return "", false, &UsageError{Err: fmt.Errorf("unknown state %q: want a connector status (%s) or a connection state (%s)",
-		arg, strings.Join(waitStatuses, ", "), strings.Join(waitConnections, ", "))}
+	for _, s := range charger.EVSEStates {
+		if strings.EqualFold(arg, s) {
+			return s, false, nil
+		}
+	}
+	return "", false, &UsageError{Err: fmt.Errorf("unknown state %q: use a plugyard EVSE state (%s) or charger state (%s)", arg, strings.Join(charger.EVSEStates, ", "), strings.Join(waitConnections, ", "))}
 }
 
 func newWait() *cobra.Command {
 	var (
 		connector int
+		evse      int
 		siteName  string
 		timeout   time.Duration
 	)
@@ -59,11 +71,13 @@ func newWait() *cobra.Command {
 			"the state is reached, at once if it already is, and with 1 if it is not\n" +
 			"reached in time. A charger is named by its charge point ID or its name, or\n" +
 			"by a pattern such as 'FAST-*'.\n\n" +
-			"The state is the status of a connector, as OCPP names it:\n" +
+			"Use a plugyard EVSE state:\n" +
+			"  " + strings.Join(charger.EVSEStates, ", ") + "\n" +
+			"or a native OCPP 1.6 status:\n" +
 			"  " + strings.Join(waitStatuses, ", ") + "\n" +
 			"or the connection state of the charger, as \"plugyard ps\" shows it:\n" +
 			"  " + strings.Join(waitConnections, ", ") + "\n\n" +
-			"A connector status is that of connector 1 unless -n says otherwise. The\n" +
+			"Name a connector when the charger has more than one EVSE. The\n" +
 			"timeout is in real time, whatever the --speed of the site.",
 		Example: "  plugyard wait CP-1 Charging\n" +
 			"  plugyard wait CP-1 Finishing -n 2 --timeout 2m\n" +
@@ -82,15 +96,16 @@ func newWait() *cobra.Command {
 				}
 			}
 			switch {
-			case connection && cmd.Flags().Changed("connector"):
-				return &UsageError{Err: fmt.Errorf("%s is a state of the whole charger, so it takes no --connector", state)}
-			case connector < 1:
-				return &UsageError{Err: errors.New("the connector number must be 1 or more")}
+			case connection && (cmd.Flags().Changed("connector") || cmd.Flags().Changed("evse")):
+				return &UsageError{Err: fmt.Errorf("%s is a state of the whole charger, so it takes no address", state)}
 			case timeout < 0:
 				return &UsageError{Err: errors.New("--timeout must be a time such as 30s, or 0 to wait without limit")}
 			}
 
-			wait := waiting{site: siteName, patterns: patterns, state: state, connection: connection, connector: connector, timeout: timeout}
+			if err := control.CheckAddress("wait", givenInt(cmd, "evse", evse), givenInt(cmd, "connector", connector)); err != nil {
+				return &UsageError{Err: err}
+			}
+			wait := waiting{site: siteName, patterns: patterns, state: state, connection: connection, connector: connector, evse: evse, timeout: timeout}
 			chargers, err := wait.run(cmd.Context())
 			if err != nil {
 				return err
@@ -113,7 +128,9 @@ func newWait() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 1, "connector number, for a connector status")
+	flags.IntVarP(&connector, "connector", "n", 0, "OCPP 1.6 connector number")
+	flags.IntVar(&evse, "evse", 0, "EVSE number")
+	_ = flags.MarkHidden("evse")
 	flags.StringVarP(&siteName, "site", "s", "", "only wait for chargers of this site")
 	flags.DurationVar(&timeout, "timeout", 30*time.Second, "give up after this long; 0 waits without limit")
 	return cmd
@@ -122,8 +139,11 @@ func newWait() *cobra.Command {
 // waitedLine says in words where a charger was when a wait ended.
 func waitedLine(c api.Waited, state string) string {
 	what := ""
-	if c.Connector > 0 {
-		what = fmt.Sprintf("connector %d is ", c.Connector)
+	if c.OCPP != nil && c.State != charger.Stopped {
+		what = fmt.Sprintf("connector %d is ", c.OCPP.ConnectorID)
+		if slices.Contains(waitStatuses, state) {
+			c.State = c.OCPP.Status
+		}
 	}
 	if c.Reached {
 		return fmt.Sprintf("%s: %s%s", c.ChargePointID, what, c.State)
@@ -140,6 +160,7 @@ type waiting struct {
 	state      string
 	connection bool
 	connector  int
+	evse       int
 	// timeout is how long to wait at most; 0 waits without limit.
 	timeout time.Duration
 }
@@ -214,19 +235,19 @@ func (q waiting) look(ctx context.Context, first bool) ([]api.Waited, error) {
 			if !t.state.Powered {
 				c.State = charger.Stopped
 			}
-			if !q.connection && t.state.Powered {
-				found := false
-				for _, k := range t.state.Connectors {
-					if k.ID == q.connector {
-						c.State, found = k.Status, true
-					}
+			if !q.connection {
+				k, err := t.state.At(q.evse, q.connector)
+				if err != nil {
+					return nil, &UsageError{Err: fmt.Errorf("charger %s: %w", t.state.ChargePointID, err)}
 				}
-				if !found {
-					return nil, &UsageError{Err: fmt.Errorf("charger %s has no connector %d", t.state.ChargePointID, q.connector)}
+				if t.state.Powered {
+					c.EVSE, c.Connector, c.OCPP = k.EVSE, k.Connector, &k.OCPP
+					c.State = k.State
+					c.Reached = c.State == q.state || k.OCPP.Status == q.state
 				}
-				c.Connector = q.connector
+			} else {
+				c.Reached = c.State == q.state
 			}
-			c.Reached = c.State == q.state
 			chargers = append(chargers, c)
 		}
 	}

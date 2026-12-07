@@ -25,7 +25,7 @@ import (
 
 // schemaVersion is stored in each database. A database written by a newer
 // plugyard is refused instead of misread.
-const schemaVersion = 1
+const schemaVersion = 2
 
 const dbSuffix = ".db"
 
@@ -142,7 +142,7 @@ func Open(dataDir, siteName string) (*Store, error) {
 	}
 	path := Path(dataDir, siteName)
 	_, statErr := os.Stat(path)
-	st, err := open(path, path+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	st, err := open(path, path+"?_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -199,13 +199,28 @@ func (st *Store) migrate() error {
 	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
+	if version == schemaVersion {
+		return nil
+	}
+
+	// Serialize upgrades across processes, then recheck the version inside
+	// the transaction in case another process completed it first.
+	tx, err := st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
 	switch {
 	case version > schemaVersion:
 		return errors.New("it was written by a newer version of plugyard")
 	case version == schemaVersion:
-		return nil
+		return tx.Commit()
 	}
-	_, err := st.db.Exec(`
+	if version == 0 {
+		if _, err := tx.Exec(`
 		CREATE TABLE IF NOT EXISTS meta (
 			id   INTEGER PRIMARY KEY CHECK (id = 1),
 			data TEXT NOT NULL
@@ -216,9 +231,19 @@ func (st *Store) migrate() error {
 			power INTEGER NOT NULL,
 			spec  TEXT NOT NULL,
 			state TEXT
-		);
-		PRAGMA user_version = 1;`)
-	return err
+		);`); err != nil {
+			return err
+		}
+	}
+	if version == 1 {
+		if err := migrateV1(tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Close flushes pending saves and closes the database.
@@ -465,7 +490,7 @@ func All(dataDir string) ([]Site, error) {
 	}
 	var sites []Site
 	for _, path := range paths {
-		st, err := open(path, path+"?_pragma=busy_timeout(10000)")
+		st, err := open(path, path+"?_txlock=immediate&_pragma=busy_timeout(10000)")
 		if err != nil {
 			return nil, err
 		}

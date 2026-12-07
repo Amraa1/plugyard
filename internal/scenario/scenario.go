@@ -19,14 +19,15 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
+
+const stopTransaction = "stop-transaction"
 
 // Actions lists what a step can do, in the order help shows them: the
 // actions of "plugyard exec", then the commands that power a charger on and
 // off.
 var Actions = []string{
-	control.ActionPlug, control.ActionUnplug, control.ActionTap,
+	control.ActionPlug, control.ActionUnplug, control.ActionTap, stopTransaction, control.ActionUnlock,
 	control.ActionFault, control.ActionClear, control.ActionOffline, control.ActionOnline, control.ActionReboot,
 	control.ActionFail,
 	control.OpStop, control.OpStart, control.OpRestart, control.OpKill,
@@ -68,12 +69,25 @@ func (s Step) Power() bool {
 // "plugyard exec <charger>".
 func (s Step) Describe() string {
 	parts := []string{s.Do}
+	if s.Do == stopTransaction {
+		parts[0] = control.ActionStop
+	}
 	req := s.Request
 	switch s.Do {
 	case control.ActionTap:
 		parts = append(parts, req.Tag)
+		if req.TagType != "" && req.TagType != "ISO14443" {
+			parts = append(parts, "--type", req.TagType)
+		}
 	case control.ActionFault:
-		parts = append(parts, req.Fault.Code)
+		parts = append(parts, req.Fault.Kind)
+		if req.Fault.StopsCharging != nil {
+			if *req.Fault.StopsCharging {
+				parts = append(parts, "--stops-charging")
+			} else {
+				parts = append(parts, "--keeps-charging")
+			}
+		}
 	case control.ActionFail:
 		parts = append(parts, req.Fail)
 	case control.ActionPlug:
@@ -85,7 +99,10 @@ func (s Step) Describe() string {
 			parts = append(parts, "--for", req.For.String())
 		}
 	}
-	if !s.Power() && !control.WholeCharger(s.Do) && req.Connector != 1 {
+	if req.EVSE > 0 {
+		parts = append(parts, "--evse", fmt.Sprint(req.EVSE))
+	}
+	if req.Connector > 0 {
 		parts = append(parts, "-n", fmt.Sprint(req.Connector))
 	}
 	return strings.Join(parts, " ")
@@ -109,8 +126,10 @@ type fileStep struct {
 	Charger   string  `yaml:"charger"`
 	Do        string  `yaml:"do"`
 	Connector *int    `yaml:"connector"`
+	EVSE      *int    `yaml:"evse"`
 
-	Tag string `yaml:"tag"`
+	Tag  string `yaml:"tag"`
+	Type string `yaml:"type"`
 
 	EV        string `yaml:"ev"`
 	Battery   string `yaml:"battery"`
@@ -119,9 +138,11 @@ type fileStep struct {
 	TargetSoC string `yaml:"targetSoc"`
 	Curve     string `yaml:"curve"`
 
-	Code       string `yaml:"code"`
-	Info       string `yaml:"info"`
-	VendorCode string `yaml:"vendorCode"`
+	Kind          string `yaml:"kind"`
+	StopsCharging *bool  `yaml:"stopsCharging"`
+	Code          string `yaml:"code"`
+	Info          string `yaml:"info"`
+	VendorCode    string `yaml:"vendorCode"`
 
 	For string `yaml:"for"`
 
@@ -197,7 +218,9 @@ func parseStep(fs fileStep) (Step, []error) {
 
 	step := Step{Charger: strings.TrimSpace(fs.Charger), Do: strings.TrimSpace(fs.Do)}
 	step.Request.Action = step.Do
-	step.Request.Connector = 1
+	if step.Do == stopTransaction {
+		step.Request.Action = control.ActionStop
+	}
 
 	switch {
 	case fs.At == nil:
@@ -236,33 +259,37 @@ func parseStep(fs fileStep) (Step, []error) {
 	// Each option belongs to some actions only. An option on the wrong
 	// action is a mistake worth reporting, not something to ignore.
 	given := map[string]bool{
-		"tag": fs.Tag != "", "ev": fs.EV != "", "battery": fs.Battery != "", "soc": fs.SoC != "",
+		"tag": fs.Tag != "", "type": fs.Type != "", "kind": fs.Kind != "", "stopsCharging": fs.StopsCharging != nil, "ev": fs.EV != "", "battery": fs.Battery != "", "soc": fs.SoC != "",
 		"maxPower": fs.MaxPower != "", "targetSoc": fs.TargetSoC != "", "curve": fs.Curve != "",
 		"code": fs.Code != "", "info": fs.Info != "", "vendorCode": fs.VendorCode != "",
-		"for": fs.For != "", "connector": fs.Connector != nil, "step": fs.Step != "",
+		"for": fs.For != "", "connector": fs.Connector != nil, "evse": fs.EVSE != nil, "step": fs.Step != "",
 	}
 	allowed := map[string][]string{
-		control.ActionPlug:    {"connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
-		control.ActionUnplug:  {"connector"},
-		control.ActionTap:     {"connector", "tag"},
-		control.ActionFault:   {"connector", "code", "info", "vendorCode"},
-		control.ActionClear:   {"connector"},
+		control.ActionPlug:    {"evse", "connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
+		control.ActionUnplug:  {"evse", "connector"},
+		control.ActionTap:     {"evse", "connector", "tag", "type"},
+		control.ActionFault:   {"evse", "connector", "kind", "code", "info", "vendorCode", "stopsCharging"},
+		control.ActionClear:   {"evse", "connector"},
+		stopTransaction:       {"evse", "connector"},
+		control.ActionUnlock:  {"evse", "connector"},
 		control.ActionOffline: {"for"},
 		control.ActionFail:    {"step"},
 	}[step.Do]
-	for _, option := range []string{"connector", "tag", "ev", "battery", "soc", "maxPower", "targetSoc", "curve", "code", "info", "vendorCode", "for", "step"} {
+	for _, option := range []string{"evse", "connector", "tag", "type", "kind", "stopsCharging", "ev", "battery", "soc", "maxPower", "targetSoc", "curve", "code", "info", "vendorCode", "for", "step"} {
 		if given[option] && !slices.Contains(allowed, option) {
 			fail("%s does not apply to %s", option, step.Do)
 		}
 	}
 
-	if fs.Connector != nil && slices.Contains(allowed, "connector") {
-		wholeChargerAllowed := step.Do == control.ActionFault || step.Do == control.ActionClear
-		switch n := *fs.Connector; {
-		case n < 0, n == 0 && !wholeChargerAllowed:
-			fail("connector must be 1 or more")
-		default:
-			step.Request.Connector = n
+	if slices.Contains(allowed, "connector") {
+		if err := control.CheckAddress(step.Do, fs.EVSE, fs.Connector); err != nil {
+			fail("%v", err)
+		}
+		if fs.EVSE != nil {
+			step.Request.EVSE = *fs.EVSE
+		}
+		if fs.Connector != nil {
+			step.Request.Connector = *fs.Connector
 		}
 	}
 
@@ -276,18 +303,18 @@ func parseStep(fs fileStep) (Step, []error) {
 			fail("tag is longer than the 20 characters OCPP 1.6 allows")
 		}
 		step.Request.Tag = tag
+		tagType, err := model.TagType(fs.Type)
+		if err != nil {
+			fail("%v", err)
+		}
+		step.Request.TagType = tagType
 
 	case control.ActionFault:
-		switch {
-		case fs.Code == "":
-			fail("code is required for fault: one of %s", strings.Join(v16.ErrorCodes, ", "))
-		case !slices.Contains(v16.ErrorCodes, fs.Code):
-			fail("code %q is unknown: OCPP 1.6 has %s", fs.Code, strings.Join(v16.ErrorCodes, ", "))
+		fault, err := charger.NormalizeFault(charger.Fault{Kind: fs.Kind, Code: fs.Code, StopsCharging: fs.StopsCharging, Info: fs.Info, VendorCode: fs.VendorCode})
+		if err != nil {
+			fail("%v", err)
 		}
-		if len(fs.Info) > 50 || len(fs.VendorCode) > 50 {
-			fail("info and vendorCode may each be 50 characters at most")
-		}
-		step.Request.Fault = charger.Fault{Code: fs.Code, Info: fs.Info, VendorCode: fs.VendorCode}
+		step.Request.Fault = fault
 
 	case control.ActionFail:
 		switch {

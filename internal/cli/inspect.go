@@ -26,8 +26,10 @@ type inspection struct {
 	Name          string `json:"name"`
 	ChargePointID string `json:"chargePointId"`
 	// Connection is "stopped" for a charger that is powered off.
-	Connection string `json:"connection"`
-	CSMSURL    string `json:"csmsUrl"`
+	Connection  string        `json:"state"`
+	OCPP        inspectedOCPP `json:"ocpp"`
+	Unavailable bool          `json:"unavailable,omitempty"`
+	CSMSURL     string        `json:"csmsUrl"`
 
 	Model inspectedModel `json:"model"`
 	// Declared is the state the site file says the charger is in each time
@@ -35,9 +37,9 @@ type inspection struct {
 	Declared   *inspectedDeclared   `json:"declared,omitempty"`
 	Connectors []inspectedConnector `json:"connectors"`
 	// Fault is a fault of the charger as a whole.
-	Fault            *charger.Fault             `json:"fault,omitempty"`
-	ChargingProfiles []charger.InstalledProfile `json:"chargingProfiles"`
-	Configuration    []charger.ConfigKey        `json:"configuration"`
+	Fault            *charger.Fault     `json:"fault,omitempty"`
+	ChargingProfiles []inspectedProfile `json:"chargingProfiles"`
+	Settings         map[string]any     `json:"settings"`
 	// QueuedMessages lists the actions of the messages still owed to the
 	// CSMS, in order.
 	QueuedMessages []string `json:"queuedMessages"`
@@ -48,16 +50,25 @@ type inspection struct {
 	MessagesReceived   int64                    `json:"messagesReceived"`
 }
 
+type inspectedOCPP struct {
+	charger.ChargerOCPP
+	Configuration []charger.ConfigKey `json:"configuration"`
+}
+
 // inspectedDeclared is a charger's declared state.
 type inspectedDeclared struct {
 	// Connection is "offline" or "stopped" when the file declares one.
-	Connection string                       `json:"connection,omitempty"`
-	Connectors []inspectedDeclaredConnector `json:"connectors,omitempty"`
+	Connection    string                       `json:"connection,omitempty"`
+	Connectors    []inspectedDeclaredConnector `json:"connectors,omitempty"`
+	Fault         *charger.Fault               `json:"fault,omitempty"`
+	FaultDeclared bool                         `json:"faultDeclared,omitempty"`
 }
 
 type inspectedDeclaredConnector struct {
 	// ID is 0 for the charger as a whole.
-	ID int `json:"id"`
+	ID int `json:"-"`
+	model.Place
+	OCPP *charger.ConnectorOCPP `json:"ocpp,omitempty"`
 	// EV names the EV preset of the EV plugged in.
 	EV string `json:"ev,omitempty"`
 	// Renew is the time after which that EV is renewed once it is full,
@@ -79,13 +90,16 @@ type inspectedModel struct {
 }
 
 type inspectedConnector struct {
-	ID        int     `json:"id"`
-	Type      string  `json:"type"`
-	MaxPowerW float64 `json:"maxPowerW"`
-	Status    string  `json:"status"`
-	ErrorCode string  `json:"errorCode,omitempty"`
-	PowerW    float64 `json:"powerW"`
-	MeterWh   float64 `json:"meterWh"`
+	model.Place
+	OCPP               charger.ConnectorOCPP `json:"ocpp"`
+	State              string                `json:"state"`
+	CablePlugged       bool                  `json:"cablePlugged"`
+	TagAccepted        bool                  `json:"tagAccepted"`
+	TransactionRunning bool                  `json:"transactionRunning"`
+	Type               string                `json:"type"`
+	MaxPowerW          float64               `json:"maxPowerW"`
+	PowerW             float64               `json:"powerW"`
+	MeterWh            float64               `json:"meterWh"`
 	// Unavailable says the CSMS made the connector unavailable.
 	Unavailable bool                  `json:"unavailable,omitempty"`
 	Fault       *charger.Fault        `json:"fault,omitempty"`
@@ -102,10 +116,17 @@ type inspectedEV struct {
 	MaxPowerW float64 `json:"maxPowerW"`
 }
 
+type inspectedProfile struct {
+	model.Place
+	OCPP    *charger.ConnectorOCPP `json:"ocpp,omitempty"`
+	Profile v16.ChargingProfile    `json:"profile"`
+}
+
 type inspectedTransaction struct {
 	// ID is zero until the CSMS has confirmed the transaction.
 	ID          int    `json:"id"`
 	IDTag       string `json:"idTag"`
+	TagType     string `json:"type"`
 	ParentIDTag string `json:"parentIdTag,omitempty"`
 	StartedAt   string `json:"startedAt,omitempty"`
 }
@@ -196,7 +217,7 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 	// A charger that is powered off is shown as it will start: in its
 	// declared state, where it has one.
 	if !now.Powered {
-		details.State = details.Declared.Over(details.State)
+		details.State = details.Declared.Over(details.State, details.Model)
 	}
 	m := details.Model
 	voltage, phases := m.Supply()
@@ -205,19 +226,24 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 		Name:          now.Name,
 		ChargePointID: now.ChargePointID,
 		Connection:    now.Connection,
-		CSMSURL:       details.CSMSURL,
+		OCPP:          inspectedOCPP{ChargerOCPP: now.OCPP, Configuration: charger.Configuration(m, details.State)}, Unavailable: now.Unavailable,
+		CSMSURL: details.CSMSURL,
 		Model: inspectedModel{
 			Vendor: m.Vendor, Model: m.Name, Firmware: m.Firmware, OCPP: m.OCPPVersion(),
 			Voltage: voltage, Phases: phases, OnEvFull: m.OnEvFull, StartOn: m.StartOn,
 		},
-		ChargingProfiles: []charger.InstalledProfile{},
-		Configuration:    charger.Configuration(m, details.State),
+		ChargingProfiles: []inspectedProfile{},
 		QueuedMessages:   []string{},
 		MessagesSent:     now.MessagesSent,
 		MessagesReceived: now.MessagesReceived,
 	}
 
-	view.Declared = declaredView(details.Declared)
+	config := map[string]string{}
+	for _, key := range view.OCPP.Configuration {
+		config[key.Key] = key.Value
+	}
+	view.Settings = model.SettingsView(config)
+	view.Declared = declaredView(details.Declared, m)
 
 	saved := map[int]charger.ConnectorState{}
 	if st := details.State; st != nil {
@@ -226,27 +252,38 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 		if st.Firmware != "" {
 			view.Model.Firmware = st.Firmware
 		}
-		view.ChargingProfiles = append(view.ChargingProfiles, st.Profiles...)
+		for _, profile := range st.Profiles {
+			p := inspectedProfile{Profile: profile.Profile}
+			if profile.ConnectorID > 0 {
+				p.OCPP = &charger.ConnectorOCPP{ConnectorID: profile.ConnectorID}
+				if mc := m.Connector(profile.ConnectorID); mc != nil {
+					p.Place = mc.Place()
+				}
+			}
+			view.ChargingProfiles = append(view.ChargingProfiles, p)
+		}
 		view.AuthorizationCache = st.AuthCache
 		for _, q := range st.Outbox {
 			view.QueuedMessages = append(view.QueuedMessages, q.Action)
 		}
 		for _, k := range st.Connectors {
-			saved[k.ID] = k
+			saved[k.NativeID(m)] = k
 		}
 	}
 	shown := map[int]charger.ConnectorSnapshot{}
 	for _, k := range now.Connectors {
-		shown[k.ID] = k
+		shown[k.OCPP.ConnectorID] = k
 	}
 
 	for _, mc := range m.Connectors {
-		k := inspectedConnector{ID: mc.ID, Type: mc.Type, MaxPowerW: float64(mc.MaxPower), Status: v16.StatusAvailable}
+		k := inspectedConnector{Place: mc.Place(), Type: mc.Type, MaxPowerW: float64(mc.MaxPower)}
 		if snap, ok := shown[mc.ID]; ok {
-			k.Status, k.ErrorCode, k.PowerW, k.MeterWh = snap.Status, snap.ErrorCode, snap.PowerW, snap.MeterWh
+			k.State, k.OCPP, k.PowerW, k.MeterWh = snap.State, snap.OCPP, snap.PowerW, snap.MeterWh
+			k.CablePlugged, k.TagAccepted, k.TransactionRunning = snap.CablePlugged, snap.TagAccepted, snap.TransactionRunning
+			k.Fault = snap.Fault
 		}
 		if ks, ok := saved[mc.ID]; ok {
-			k.Unavailable, k.Fault = ks.Inoperative, ks.Fault
+			k.Unavailable = ks.Inoperative
 			if ks.EV != nil {
 				k.EV = &inspectedEV{
 					SoC:       ks.EV.SoC,
@@ -261,7 +298,7 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 			// A transaction in the saved state of a stopped charger was cut
 			// short; it ends when the charger starts.
 			if ks.Tx != nil && now.Powered {
-				k.Transaction = &inspectedTransaction{ID: ks.Tx.ID, IDTag: ks.Tx.IDTag, ParentIDTag: ks.Tx.ParentIDTag}
+				k.Transaction = &inspectedTransaction{ID: ks.Tx.ID, IDTag: ks.Tx.IDTag, TagType: ks.Tx.TagType, ParentIDTag: ks.Tx.ParentIDTag}
 				if !ks.Tx.StartedAt.IsZero() {
 					k.Transaction.StartedAt = ks.Tx.StartedAt.Format(time.RFC3339)
 				}
@@ -280,7 +317,7 @@ func writeInspection(w io.Writer, v inspection) {
 	head := [][]cell{
 		{plain("  Name"), plain(v.Name)},
 		{plain("  Site"), plain(v.Site)},
-		{plain("  Connection"), {plain: v.Connection, rendered: p.connection(v.Connection)}},
+		{plain("  State"), {plain: v.Connection, rendered: p.connection(v.Connection)}},
 		{plain("  CSMS"), plain(v.CSMSURL)},
 		{plain("  Model"), plain(fmt.Sprintf("%s %s, firmware %s", v.Model.Vendor, v.Model.Model, v.Model.Firmware))},
 		{plain("  OCPP"), plain(v.Model.OCPP)},
@@ -291,6 +328,12 @@ func writeInspection(w io.Writer, v inspection) {
 	if v.Declared != nil {
 		head = append(head, []cell{plain("  Declared"), plain(describeDeclared(v.Declared))})
 	}
+	if v.OCPP.BootStatus != "" {
+		head = append(head, []cell{plain("  Boot"), plain(v.OCPP.BootStatus)})
+	}
+	if v.Unavailable {
+		head = append(head, []cell{plain("  Unavailable"), plain("yes")})
+	}
 	if v.Fault != nil {
 		head = append(head, []cell{plain("  Fault"), {plain: describeFault(v.Fault), rendered: p.red(describeFault(v.Fault))}})
 	}
@@ -298,11 +341,12 @@ func writeInspection(w io.Writer, v inspection) {
 
 	section("Connectors")
 	for _, k := range v.Connectors {
-		status := k.Status
-		if k.ErrorCode != "" {
-			status += "(" + k.ErrorCode + ")"
+		status := k.State
+		if k.OCPP.ErrorCode != "" {
+			status += "(" + k.OCPP.ErrorCode + ")"
 		}
-		fmt.Fprintf(w, "  %d  %s, %s  %s  %s now, meter %d Wh\n", k.ID, k.Type, model.Power(k.MaxPowerW), p.status(status), formatKilo(k.PowerW, "kW"), int(k.MeterWh))
+		fmt.Fprintf(w, "  %d  %s, %s  %s  %s now, meter %d Wh\n", k.OCPP.ConnectorID, k.Type, model.Power(k.MaxPowerW), p.status(status), formatKilo(k.PowerW, "kW"), int(k.MeterWh))
+		fmt.Fprintf(w, "       OCPP status %s, cable plugged %t, tag accepted %t, transaction running %t\n", k.OCPP.Status, k.CablePlugged, k.TagAccepted, k.TransactionRunning)
 		if k.Fault != nil {
 			fmt.Fprintf(w, "       fault: %s\n", describeFault(k.Fault))
 		}
@@ -322,7 +366,7 @@ func writeInspection(w io.Writer, v inspection) {
 			if tx.ID != 0 {
 				id = strconv.Itoa(tx.ID)
 			}
-			line := fmt.Sprintf("       transaction: %s, tag %s", id, tx.IDTag)
+			line := fmt.Sprintf("       transaction: %s, tag %s (%s)", id, tx.IDTag, tx.TagType)
 			if tx.StartedAt != "" {
 				line += ", started " + tx.StartedAt
 			}
@@ -336,9 +380,9 @@ func writeInspection(w io.Writer, v inspection) {
 	}
 	for _, ip := range v.ChargingProfiles {
 		prof := ip.Profile
-		where := "connector " + strconv.Itoa(ip.ConnectorID)
-		if ip.ConnectorID == 0 {
-			where = "whole charger"
+		where := "whole charger"
+		if ip.OCPP != nil {
+			where = "connector " + strconv.Itoa(ip.OCPP.ConnectorID)
 		}
 		kind := prof.ChargingProfileKind
 		if prof.RecurrencyKind != "" {
@@ -369,9 +413,13 @@ func writeInspection(w io.Writer, v inspection) {
 		writeTable(w, rows)
 	}
 
-	section("Configuration")
+	section("Settings")
+	for _, name := range sortedKeys(v.Settings) {
+		fmt.Fprintf(w, "  %s  %v\n", name, v.Settings[name])
+	}
+	section("OCPP configuration")
 	var rows [][]cell
-	for _, key := range v.Configuration {
+	for _, key := range v.OCPP.Configuration {
 		row := []cell{plain("  " + key.Key), plain(key.Value)}
 		if key.Readonly {
 			row = append(row, plain("read-only"))
@@ -388,6 +436,11 @@ func describeDeclared(d *inspectedDeclared) string {
 	if d.Connection != "" {
 		parts = append(parts, d.Connection)
 	}
+	if d.Fault != nil {
+		parts = append(parts, "the charger with fault "+describeFault(d.Fault))
+	} else if d.FaultDeclared {
+		parts = append(parts, "the charger with no fault")
+	}
 	for _, k := range d.Connectors {
 		what := "connector " + strconv.Itoa(k.ID)
 		if k.ID == 0 {
@@ -399,11 +452,11 @@ func describeDeclared(d *inspectedDeclared) string {
 		}
 		switch {
 		case k.EV != "" && k.Fault != nil:
-			what += " with EV " + ev + " and fault " + k.Fault.Code
+			what += " with EV " + ev + " and fault " + describeFault(k.Fault)
 		case k.EV != "":
 			what += " with EV " + ev
 		case k.Fault != nil:
-			what += " with fault " + k.Fault.Code
+			what += " with fault " + describeFault(k.Fault)
 		case k.ID == 0:
 			what += " with no fault"
 		default:
@@ -416,13 +469,21 @@ func describeDeclared(d *inspectedDeclared) string {
 
 // declaredView is the declared state of a charger as inspect shows it, or
 // nil when nothing is declared.
-func declaredView(d *charger.Declared) *inspectedDeclared {
+func declaredView(d *charger.Declared, m *model.Model) *inspectedDeclared {
 	if d.Empty() {
 		return nil
 	}
-	view := &inspectedDeclared{Connection: d.Connection}
+	view := &inspectedDeclared{Connection: d.Connection, Fault: d.Fault, FaultDeclared: d.FaultDeclared}
 	for _, dk := range d.Connectors {
-		k := inspectedDeclaredConnector{ID: dk.ID, Fault: dk.Fault}
+		k := inspectedDeclaredConnector{ID: dk.NativeID(m), Place: dk.Place, Fault: dk.Fault}
+		if k.ID == 0 {
+			view.Fault, view.FaultDeclared = dk.Fault, true
+			continue
+		}
+		k.OCPP = &charger.ConnectorOCPP{ConnectorID: k.ID}
+		if mc := m.Connector(k.ID); mc != nil {
+			k.Place = mc.Place()
+		}
 		if dk.EV != nil {
 			k.EV = dk.EV.Preset
 			if dk.EV.Renew > 0 {
@@ -435,7 +496,10 @@ func declaredView(d *charger.Declared) *inspectedDeclared {
 }
 
 func describeFault(f *charger.Fault) string {
-	text := f.Code
+	text := f.Kind
+	if text == "" {
+		text = f.OCPPCode()
+	}
 	if f.Info != "" {
 		text += ", " + f.Info
 	}

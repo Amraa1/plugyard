@@ -145,33 +145,40 @@ type fileEV struct {
 }
 
 type fileEntry struct {
-	Model  string         `yaml:"model"`
-	Name   string         `yaml:"name"`
-	Count  *int           `yaml:"count"`
-	ID     string         `yaml:"id"`
-	Start  *int           `yaml:"start"`
-	IDs    []string       `yaml:"ids"`
-	EV     string         `yaml:"ev"`
-	Config map[string]any `yaml:"config"`
-	CSMS   *fileCSMS      `yaml:"csms"`
-	State  yaml.Node      `yaml:"state"`
+	Model      string         `yaml:"model"`
+	Name       string         `yaml:"name"`
+	Count      *int           `yaml:"count"`
+	ID         string         `yaml:"id"`
+	Start      *int           `yaml:"start"`
+	IDs        []string       `yaml:"ids"`
+	EV         string         `yaml:"ev"`
+	Config     yaml.Node      `yaml:"config"`
+	Settings   map[string]any `yaml:"settings"`
+	OCPPConfig map[string]any `yaml:"ocppConfig"`
+	CSMS       *fileCSMS      `yaml:"csms"`
+	State      yaml.Node      `yaml:"state"`
 }
 
 type fileState struct {
 	Connection string    `yaml:"connection"`
 	Connectors yaml.Node `yaml:"connectors"`
+	EVSEs      yaml.Node `yaml:"evses"`
+	Fault      yaml.Node `yaml:"fault"`
 }
 
 type fileConnector struct {
-	EV    string    `yaml:"ev"`
-	Renew string    `yaml:"renew"`
-	Fault yaml.Node `yaml:"fault"`
+	Connector *int      `yaml:"connector"`
+	EV        string    `yaml:"ev"`
+	Renew     string    `yaml:"renew"`
+	Fault     yaml.Node `yaml:"fault"`
 }
 
 type fileFault struct {
-	Code       string `yaml:"code"`
-	Info       string `yaml:"info"`
-	VendorCode string `yaml:"vendorCode"`
+	Kind          string `yaml:"kind"`
+	StopsCharging *bool  `yaml:"stopsCharging"`
+	Code          string `yaml:"code"`
+	Info          string `yaml:"info"`
+	VendorCode    string `yaml:"vendorCode"`
 }
 
 // Load reads and validates the site file at path, together with the
@@ -356,8 +363,11 @@ func Parse(data []byte, baseDir string, lookupEnv func(string) (string, bool)) (
 				models[modelPath] = loaded
 			}
 		}
-		if m != nil && len(fe.Config) > 0 {
-			merged, err := withConfig(m, fe.Config)
+		if fe.Config.Kind != 0 {
+			problem("%s: config: use settings for plugyard settings and ocppConfig for native configuration keys", at)
+		}
+		if m != nil && (len(fe.Settings) > 0 || len(fe.OCPPConfig) > 0) {
+			merged, err := m.WithConfiguration(fe.Settings, fe.OCPPConfig)
 			if err != nil {
 				problem("%s: %v", at, err)
 			}
@@ -536,21 +546,43 @@ func parseState(node *yaml.Node, m *model.Model, evParams func(preset string) (e
 	}
 	declared := &charger.Declared{Connection: fs.Connection}
 
-	switch fs.Connectors.Kind {
-	case 0:
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(fs.Connectors.Content); i += 2 {
-			key, value := fs.Connectors.Content[i], fs.Connectors.Content[i+1]
+	if fs.Fault.Kind != 0 {
+		declared.FaultDeclared = true
+		fault, err := parseFault(&fs.Fault)
+		if err != nil {
+			problem("fault: %v", err)
+		}
+		declared.Fault = fault
+	}
+	for _, group := range []struct {
+		name string
+		node yaml.Node
+	}{{"connectors", fs.Connectors}, {"evses", fs.EVSEs}} {
+		if group.node.Kind == 0 {
+			continue
+		}
+		if group.node.Kind != yaml.MappingNode {
+			problem("%s: want a map keyed by number", group.name)
+			continue
+		}
+		seen := map[int]bool{}
+		for i := 0; i+1 < len(group.node.Content); i += 2 {
+			key, value := group.node.Content[i], group.node.Content[i+1]
+			at := group.name + "." + key.Value
 			id, err := strconv.Atoi(key.Value)
-			if err != nil || id < 0 {
-				problem("connectors.%s: a connector is named by its number, such as 1; 0 is the charger as a whole", key.Value)
+			if err != nil || id < 0 || (id == 0 && group.name == "evses") {
+				problem("%s: invalid address", at)
 				continue
 			}
-			at := "connectors." + key.Value
+			if seen[id] {
+				problem("%s: the address is listed twice", at)
+				continue
+			}
+			seen[id] = true
 
 			var fk fileConnector
 			if empty := value.Kind == yaml.ScalarNode && value.Tag == "!!null"; value.Kind != yaml.MappingNode && !empty {
-				problem("%s: want a block, such as { ev: compact }, { fault: GroundFailure } or {}", at)
+				problem("%s: want a block, such as { ev: compact }, { fault: ground-failure } or {}", at)
 				continue
 			}
 			if err := strictDecode(value, &fk); err != nil {
@@ -558,6 +590,28 @@ func parseState(node *yaml.Node, m *model.Model, evParams func(preset string) (e
 				continue
 			}
 			k := charger.DeclaredConnector{ID: id}
+			if group.name == "evses" {
+				k.ID = 0
+				k.Place = model.Place{EVSE: id, Connector: 1}
+				if fk.Connector != nil {
+					k.Connector = *fk.Connector
+				} else if m != nil {
+					if evse := m.EVSE(id); evse != nil {
+						k.WholeEVSE = len(evse.Connectors) > 1
+					}
+				}
+				if m != nil && m.NativeConnector(k.Place) == nil {
+					problem("%s: the model has no connector %d on EVSE %d", at, k.Connector, k.EVSE)
+					continue
+				}
+			} else if fk.Connector != nil {
+				problem("%s: connector can be specified under evses", at)
+				continue
+			} else if id != 0 && m != nil {
+				if mc := m.Connector(id); mc != nil {
+					k.ID, k.Place = 0, mc.Place()
+				}
+			}
 			if fk.EV != "" {
 				params, ok := evParams(fk.EV)
 				if ok {
@@ -582,17 +636,22 @@ func parseState(node *yaml.Node, m *model.Model, evParams func(preset string) (e
 			if err != nil {
 				problem("%s: fault: %v", at, err)
 			}
+			if group.name == "connectors" && id == 0 && fk.EV == "" {
+				if declared.FaultDeclared {
+					problem("%s: the whole charger's fault is already declared under fault", at)
+				} else {
+					declared.Fault, declared.FaultDeclared = fault, true
+				}
+				continue
+			}
 			k.Fault = fault
 			declared.Connectors = append(declared.Connectors, k)
 		}
-		sort.SliceStable(declared.Connectors, func(i, j int) bool {
-			return declared.Connectors[i].ID < declared.Connectors[j].ID
-		})
-	default:
-		problem("connectors: want connectors by number, such as { 1: { ev: compact } }")
 	}
-
 	if m != nil {
+		sort.SliceStable(declared.Connectors, func(i, j int) bool {
+			return declared.Connectors[i].NativeID(m) < declared.Connectors[j].NativeID(m)
+		})
 		problems = append(problems, declared.Check(m)...)
 	}
 	if declared.Empty() {
@@ -608,15 +667,23 @@ func parseFault(node *yaml.Node) (*charger.Fault, error) {
 	case node.Kind == 0, node.Kind == yaml.ScalarNode && node.Tag == "!!null":
 		return nil, nil
 	case node.Kind == yaml.ScalarNode:
-		return &charger.Fault{Code: node.Value}, nil
+		return normalizeDeclaredFault(charger.Fault{Kind: node.Value})
 	case node.Kind == yaml.MappingNode:
 		var ff fileFault
 		if err := strictDecode(node, &ff); err != nil {
 			return nil, err
 		}
-		return &charger.Fault{Code: ff.Code, Info: ff.Info, VendorCode: ff.VendorCode}, nil
+		return normalizeDeclaredFault(charger.Fault{Kind: ff.Kind, Code: ff.Code, StopsCharging: ff.StopsCharging, Info: ff.Info, VendorCode: ff.VendorCode})
 	}
-	return nil, errors.New("want an error code, such as GroundFailure, or a map with code, info and vendorCode")
+	return nil, errors.New("use a fault kind such as ground-failure, or a map with kind, info, vendorCode and stopsCharging")
+}
+
+func normalizeDeclaredFault(fault charger.Fault) (*charger.Fault, error) {
+	normalized, err := charger.NormalizeFault(fault)
+	if err != nil {
+		return nil, err
+	}
+	return &normalized, nil
 }
 
 // parseCurve reads a charge curve: the name of a built-in one, or a list of
@@ -715,26 +782,6 @@ func expandIDs(fe fileEntry) ([]string, error) {
 		}))
 	}
 	return ids, nil
-}
-
-// withConfig returns a copy of m with configuration keys overridden.
-func withConfig(m *model.Model, overrides map[string]any) (*model.Model, error) {
-	copied := *m
-	copied.Config = make(map[string]string, len(m.Config)+len(overrides))
-	for key, value := range m.Config {
-		copied.Config[key] = value
-	}
-	for key, value := range overrides {
-		switch v := value.(type) {
-		case string:
-			copied.Config[key] = v
-		case int, int64, uint64, float64, bool:
-			copied.Config[key] = fmt.Sprint(v)
-		default:
-			return m, fmt.Errorf("config.%s: want a single value such as a number, true/false or text", key)
-		}
-	}
-	return &copied, nil
 }
 
 // resolveCSMS combines the site's CSMS settings with an entry's overrides.

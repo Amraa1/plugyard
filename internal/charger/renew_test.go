@@ -106,7 +106,7 @@ func TestAnEVLeftSuspendedIsNotRenewed(t *testing.T) {
 
 	// Its transaction is still open, so the EV is not done.
 	time.Sleep(4 * renewTime)
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusSuspendedEV {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusSuspendedEV {
 		t.Errorf("connector 1 is %s, want it to stay SuspendedEV", got)
 	}
 }
@@ -118,7 +118,7 @@ func TestOnlyTheDeclaredEVIsRenewed(t *testing.T) {
 	// Unplugged by hand, the declared EV does not come back by itself.
 	must(t)(r.Unplug(1))
 	time.Sleep(4 * renewTime)
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusAvailable {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusAvailable {
 		t.Fatalf("connector 1 is %s, want it to stay Available after an unplug by hand", got)
 	}
 
@@ -127,7 +127,7 @@ func TestOnlyTheDeclaredEVIsRenewed(t *testing.T) {
 	full.SoC, full.TargetSoC = 0.80, 0.80
 	must(t)(r.Plug(ctx, 1, full))
 	time.Sleep(4 * renewTime)
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusPreparing {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusPreparing {
 		t.Errorf("connector 1 is %s, want the EV plugged in by hand to stay", got)
 	}
 }
@@ -147,7 +147,7 @@ func TestAnEVPluggedInByHandWhileAFreshOneIsAwaitedStays(t *testing.T) {
 	params.SoC = 0.33
 	must(t)(r.Plug(ctx, 1, params))
 	time.Sleep(600 * time.Millisecond)
-	if k := r.Snapshot().Connectors[0]; k.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.33 {
+	if k := r.Snapshot().Connectors[0]; k.OCPP.Status != v16.StatusPreparing || k.SoC == nil || *k.SoC != 0.33 {
 		t.Errorf("connector 1 = %+v, want the EV plugged in by hand, at 33%%", k)
 	}
 }

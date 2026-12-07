@@ -139,11 +139,8 @@ func (srv *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			result := ExecResult{ChargePointID: id, Connector: req.Connector}
-			if WholeCharger(req.Action) {
-				result.Connector = 0
-			}
-			message, err := srv.exec(r.Context(), id, req)
+			result := ExecResult{ChargePointID: id}
+			message, err := srv.exec(r.Context(), id, req, &result)
 			if err != nil {
 				result.Message = err.Error()
 			} else {
@@ -157,10 +154,29 @@ func (srv *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, results)
 }
 
-func (srv *Server) exec(ctx context.Context, id string, req ExecRequest) (string, error) {
+func (srv *Server) exec(ctx context.Context, id string, req ExecRequest, result *ExecResult) (string, error) {
 	c := srv.site.Charger(id)
 	switch {
 	case c != nil:
+		place, native, err := c.ResolvePlace(req.EVSE, req.Connector, ChargerByDefault(req.Action))
+		if err != nil {
+			return "", err
+		}
+		result.Place = place
+		if req.EVSE > 0 && req.Connector == 0 {
+			switch req.Action {
+			case ActionFault:
+				result.Place.Connector = 0
+				return c.FaultEVSE(req.EVSE, req.Fault)
+			case ActionClear:
+				result.Place.Connector = 0
+				return c.ClearEVSEFault(req.EVSE)
+			}
+		}
+		if native != 0 {
+			result.OCPP = charger.ConnectorOCPP{ConnectorID: native}
+		}
+		req.Connector = native
 		return srv.runAction(ctx, c, req)
 	case srv.site.Has(id):
 		return "", errors.New("the charger is stopped")
@@ -225,7 +241,11 @@ func (srv *Server) runAction(ctx context.Context, c *charger.Charger, req ExecRe
 	case ActionUnplug:
 		return c.Unplug(req.Connector)
 	case ActionTap:
-		return c.Tap(ctx, req.Connector, req.Tag)
+		return c.TapTag(ctx, req.Connector, req.Tag, req.TagType)
+	case ActionStop:
+		return c.StopTransaction(req.Connector)
+	case ActionUnlock:
+		return c.Unlock(req.Connector)
 	case ActionFault:
 		return c.Fault(req.Connector, req.Fault)
 	case ActionClear:

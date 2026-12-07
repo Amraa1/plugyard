@@ -27,13 +27,15 @@
           },
           "do": {
             "description": "The action: one of the actions of \"plugyard exec\", or stop, start, restart or kill.",
-            "enum": ["plug", "unplug", "tap", "fault", "clear", "offline", "online", "reboot", "fail", "stop", "start", "restart", "kill"]
+            "enum": ["plug", "unplug", "tap", "fault", "clear", "offline", "online", "reboot", "fail", "stop", "start", "restart", "kill", "stop-transaction", "unlock"]
           },
+          "evse": { "type": "integer", "minimum": 1, "description": "The EVSE number." },
           "connector": {
-            "description": "The connector number. Default 1. For fault and clear, 0 means the charger as a whole.",
+            "description": "The connector within evse, or its native OCPP 1.6 number without an evse. For fault and clear, omit both fields or use native connector 0 for the whole charger.",
             "type": "integer",
             "minimum": 0
           },
+          "type": { "enum": ["Central","DirectPayment","eMAID","EVCCID","ISO14443","ISO15693","KeyCode","Local","MacAddress","NoAuthorization","VIN"], "default": "ISO14443", "description": "tap: tag type." },
           "tag": { "description": "tap: the tag presented. At most 20 characters.", "type": ["string", "number"], "maxLength": 20 },
           "ev": { "description": "plug: an EV preset of the site file.", "type": "string" },
           "battery": { "description": "plug: battery capacity, such as 60kWh.", "type": "string" },
@@ -41,6 +43,8 @@
           "maxPower": { "description": "plug: the most power the EV accepts, such as 11kW.", "type": "string" },
           "targetSoc": { "description": "plug: state of charge at which the EV stops, such as 80%.", "type": ["string", "number"] },
           "curve": { "description": "plug: the charge curve.", "enum": ["standard", "dc-fast"] },
+          "kind": { "type": "string", "description": "fault: a plugyard fault kind such as ground-failure, or a native OCPP 1.6 error code." },
+          "stopsCharging": { "type": "boolean", "description": "fault: override whether charging stops." },
           "code": {
             "description": "fault: the OCPP 1.6 error code.",
             "enum": [
@@ -60,7 +64,7 @@
         },
         "allOf": [
           { "if": { "properties": { "do": { "const": "tap" } } }, "then": { "required": ["tag"] } },
-          { "if": { "properties": { "do": { "const": "fault" } } }, "then": { "required": ["code"] } },
+          { "if": { "properties": { "do": { "const": "fault" } } }, "then": { "oneOf": [{ "required": ["kind"] }, { "required": ["code"] }] } },
           { "if": { "properties": { "do": { "const": "fail" } } }, "then": { "required": ["step"] } }
         ]
       }

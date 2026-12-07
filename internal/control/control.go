@@ -5,6 +5,8 @@
 package control
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
@@ -15,7 +17,7 @@ import (
 
 // ProtocolVersion changes whenever requests or answers change shape. A
 // command only talks to a site that speaks the same version.
-const ProtocolVersion = 7
+const ProtocolVersion = 8
 
 const (
 	socketPrefix = "s-"
@@ -47,8 +49,8 @@ type ChargerState struct {
 	Site string `json:"site"`
 	// Name is the charger's name, unique on the machine.
 	Name string `json:"name"`
-	// Powered says whether the charger is powered on. It is not part of the
-	// JSON output: a charger that is off shows "stopped" as its connection.
+	// Powered is carried on the control socket. Public readings use the
+	// charger state, including "stopped" when powered off.
 	Powered bool `json:"-"`
 	charger.Snapshot
 }
@@ -83,6 +85,8 @@ const (
 	ActionPlug    = "plug"
 	ActionUnplug  = "unplug"
 	ActionTap     = "tap"
+	ActionStop    = "stop"
+	ActionUnlock  = "unlock"
 	ActionFault   = "fault"
 	ActionClear   = "clear"
 	ActionOffline = "offline"
@@ -97,13 +101,31 @@ func WholeCharger(action string) bool {
 	return action == ActionOffline || action == ActionOnline || action == ActionReboot || action == ActionFail
 }
 
+// ChargerByDefault reports whether an omitted address selects the whole charger.
+func ChargerByDefault(action string) bool {
+	return WholeCharger(action) || action == ActionFault || action == ActionClear
+}
+
+// CheckAddress validates an address before it is resolved against a charger.
+func CheckAddress(action string, evse, connector *int) error {
+	switch {
+	case WholeCharger(action) && (evse != nil || connector != nil):
+		return fmt.Errorf("%s acts on the whole charger and takes no address", action)
+	case evse != nil && *evse < 1:
+		return errors.New("the EVSE number must be 1 or more")
+	case connector != nil && (*connector < 0 || (*connector == 0 && (evse != nil || !ChargerByDefault(action)))):
+		return errors.New("the connector number must be 1 or more")
+	}
+	return nil
+}
+
 // ExecRequest asks a site to run one action on some of its chargers.
 type ExecRequest struct {
 	ChargePointIDs []string `json:"chargePointIds"`
 	Action         string   `json:"action"`
-	// Connector is the connector the action is about. For a fault it may be
-	// 0, meaning the charger as a whole.
-	Connector int `json:"connector"`
+	// Connector is local to EVSE when supplied, or a native OCPP number otherwise.
+	Connector int `json:"connector,omitempty"`
+	EVSE      int `json:"evse,omitempty"`
 	// Fault is the fault a fault action reports.
 	Fault charger.Fault `json:"fault"`
 	// For is how long an offline action lasts; zero means until online.
@@ -111,7 +133,8 @@ type ExecRequest struct {
 	// Fail is what a fail action makes fail: one of charger.Failures.
 	Fail string `json:"fail,omitempty"`
 	// Tag is the tag presented by a tap.
-	Tag string `json:"tag,omitempty"`
+	Tag     string `json:"tag,omitempty"`
+	TagType string `json:"type,omitempty"`
 	// EVPreset names an EV preset of the site to plug in.
 	EVPreset string `json:"evPreset,omitempty"`
 	// EV holds the EV parameters given with a plug. They take precedence
@@ -122,9 +145,9 @@ type ExecRequest struct {
 // ExecResult says what an action did on one charger.
 type ExecResult struct {
 	ChargePointID string `json:"chargePointId"`
-	// Connector is zero for an operation on the whole charger.
-	Connector int  `json:"connector,omitempty"`
-	OK        bool `json:"ok"`
+	model.Place
+	OCPP charger.ConnectorOCPP `json:"ocpp,omitzero"`
+	OK   bool                  `json:"ok"`
 	// Message is the outcome when OK, and the reason when not.
 	Message string `json:"message"`
 }

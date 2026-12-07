@@ -11,6 +11,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/ev"
+	"github.com/Amraa1/plugyard/internal/model"
 )
 
 const fastChargerfile = `
@@ -19,8 +20,8 @@ model: FastOne 50
 firmware: 1.4.2
 connectors:
   - { id: 1, type: CCS2, maxPower: 50kW }
-config:
-  MeterValueSampleInterval: 60
+settings:
+  meterValueSampleInterval: 1m
 `
 
 const acChargerfile = `
@@ -85,7 +86,7 @@ chargers:
   lobby:
     model: ./ac.Chargerfile
     id: "LOBBY-1"
-    config: { MeterValueSampleInterval: 10 }
+    settings: { meterValueSampleInterval: 10s }
 `
 
 func TestParseSpecExample(t *testing.T) {
@@ -108,7 +109,7 @@ func TestParseSpecExample(t *testing.T) {
 	if fast[0].CSMS.URL != "wss://csms.example.com/ocpp" || fast[0].CSMS.Password != "s3cret" {
 		t.Errorf("fast[0].CSMS = %+v, want the site's URL and the password from the environment", fast[0].CSMS)
 	}
-	if fast[0].Model.Config["MeterValueSampleInterval"] != "60" {
+	if fast[0].Model.Settings["meterValueSampleInterval"] != "60" {
 		t.Errorf("fast config = %v, want the model's own value", fast[0].Model.Config)
 	}
 
@@ -116,7 +117,7 @@ func TestParseSpecExample(t *testing.T) {
 	if len(lobby) != 1 || lobby[0].ID != "LOBBY-1" || lobby[0].EV != "" {
 		t.Errorf("lobby = %+v", lobby)
 	}
-	if lobby[0].Model.Config["MeterValueSampleInterval"] != "10" {
+	if lobby[0].Model.Settings["meterValueSampleInterval"] != "10" {
 		t.Errorf("lobby config = %v, want the entry's override", lobby[0].Model.Config)
 	}
 
@@ -238,15 +239,15 @@ func TestConfigOverridesDoNotLeakBetweenEntries(t *testing.T) {
 name: s
 csms: { url: ws://localhost/ocpp }
 chargers:
-  a: { model: ./fast.Chargerfile, id: A, config: { MeterValueSampleInterval: 5, Extra: true } }
+  a: { model: ./fast.Chargerfile, id: A, settings: { meterValueSampleInterval: 5s }, ocppConfig: { Extra: true } }
   b: { model: ./fast.Chargerfile, id: B }
 `, nil)
 
-	a, b := site.Chargers()[0].Model.Config, site.Chargers()[1].Model.Config
-	if a["MeterValueSampleInterval"] != "5" || a["Extra"] != "true" {
+	a, b := site.Chargers()[0].Model, site.Chargers()[1].Model
+	if a.Settings["meterValueSampleInterval"] != "5" || a.OCPPConfig["Extra"] != "true" {
 		t.Errorf("a config = %v", a)
 	}
-	if b["MeterValueSampleInterval"] != "60" || b["Extra"] != "" {
+	if b.Settings["meterValueSampleInterval"] != "60" || b.OCPPConfig["Extra"] != "" {
 		t.Errorf("b config = %v, want the model's values untouched", b)
 	}
 }
@@ -274,7 +275,7 @@ func TestParseRejectsInvalidFiles(t *testing.T) {
 		{"ids and id", entry(`model: ./ac.Chargerfile, id: A, ids: [B, C]`), "either ids, or id with count"},
 		{"ids and wrong count", entry(`model: ./ac.Chargerfile, count: 3, ids: [B, C]`), "leave count out"},
 		{"unknown EV preset", entry(`model: ./ac.Chargerfile, id: A, ev: ghost`), `no EV preset named "ghost"`},
-		{"bad config value", entry(`model: ./ac.Chargerfile, id: A, config: { K: [1] }`), "config.K"},
+		{"bad config value", entry(`model: ./ac.Chargerfile, id: A, ocppConfig: { K: [1] }`), "ocppConfig.K"},
 		{"no CSMS", "name: s\nchargers:\n  e: { model: ./ac.Chargerfile, id: A }\n", "no CSMS URL"},
 		{"zero speed", "speed: 0\n" + entry("model: ./ac.Chargerfile, id: A"), "speed must be above 0"},
 		{"negative connectRate", "connectRate: -1\n" + entry("model: ./ac.Chargerfile, id: A"), "connectRate cannot be negative"},
@@ -438,16 +439,18 @@ func TestDeclaredState(t *testing.T) {
 	longrange.BatteryWh, longrange.SoC, longrange.TargetSoC = 82000, 0.10, 0.90
 	want := map[string]*charger.Declared{
 		"LOBBY-1": {Connectors: []charger.DeclaredConnector{
-			{ID: 1, EV: &charger.DeclaredEV{Preset: "longrange", Params: longrange}},
+			{Place: model.Place{EVSE: 1, Connector: 1}, EV: &charger.DeclaredEV{Preset: "longrange", Params: longrange}},
 		}},
-		// Connectors come in the order of their numbers, the charger as a
-		// whole first, and every charger of an entry gets the same.
-		"BAY-1": {Connectors: []charger.DeclaredConnector{
-			{ID: 0, Fault: &charger.Fault{Code: "InternalError"}},
-			{ID: 1, Fault: &charger.Fault{Code: "GroundFailure", Info: "RCD tripped", VendorCode: "E42"}},
-		}},
+		// Every charger of an entry gets the same declared state.
+		"BAY-1": {
+			FaultDeclared: true,
+			Fault:         &charger.Fault{Kind: "internal-error"},
+			Connectors: []charger.DeclaredConnector{
+				{Place: model.Place{EVSE: 1, Connector: 1}, Fault: &charger.Fault{Kind: "ground-failure", Info: "RCD tripped", VendorCode: "E42"}},
+			},
+		},
 		// A connector listed with nothing is declared to have nothing.
-		"FREE-1":  {Connectors: []charger.DeclaredConnector{{ID: 1}}},
+		"FREE-1":  {Connectors: []charger.DeclaredConnector{{Place: model.Place{EVSE: 1, Connector: 1}}}},
 		"GONE-1":  {Connection: charger.Offline},
 		"SPARE-1": {Connection: charger.Stopped},
 		// No state block, or an empty one, declares nothing.
@@ -480,10 +483,10 @@ func TestParseRejectsInvalidDeclaredState(t *testing.T) {
 		{"connector that is not a number", state("connectors: { one: {} }"), "chargers.e: state"},
 		{"unknown EV preset", state("connectors: { 1: { ev: ghost } }"), `chargers.e: state: connectors.1: ev: there is no EV preset named "ghost"`},
 		{"EV on the charger as a whole", state("connectors: { 0: { ev: compact } }"), "connectors.0: ev: connector 0 is the charger as a whole"},
-		{"unknown error code", state("connectors: { 1: { fault: Boom } }"), `connectors.1: fault: unknown error code "Boom"`},
+		{"unknown fault", state("connectors: { 1: { fault: Boom } }"), `connectors.1: fault: unknown fault "Boom"`},
 		{"unknown fault field", state("connectors: { 1: { fault: { code: GroundFailure, colour: red } } }"), "colour"},
-		{"fault without a code", state("connectors: { 1: { fault: { info: hot } } }"), `connectors.1: fault: unknown error code ""`},
-		{"fault that is a list", state("connectors: { 1: { fault: [GroundFailure] } }"), "connectors.1: fault: want an error code"},
+		{"fault without a code", state("connectors: { 1: { fault: { info: hot } } }"), `connectors.1: fault: unknown fault ""`},
+		{"fault that is a list", state("connectors: { 1: { fault: [GroundFailure] } }"), "connectors.1: fault: use a fault kind"},
 		{"connector that is a word", state("connectors: { 1: compact }"), "chargers.e: state: connectors.1: want a block, such as { ev: compact }"},
 		{"state that is a word", "name: s\ncsms: { url: ws://localhost/ocpp }\nchargers:\n  e: { model: ./fast.Chargerfile, id: A, state: offline }\n", "chargers.e: state: want a block, such as { connection: offline }"},
 	}
@@ -517,7 +520,7 @@ chargers:
 	if err == nil {
 		t.Fatal("Parse succeeded, want an error")
 	}
-	for _, want := range []string{`connection: "away"`, `no EV preset named "ghost"`, `unknown error code "Boom"`, "no connector 7"} {
+	for _, want := range []string{`connection: "away"`, `no EV preset named "ghost"`, `unknown fault "Boom"`, "no connector 7"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%v", want, err)
 		}

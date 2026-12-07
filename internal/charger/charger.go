@@ -180,7 +180,8 @@ type Charger struct {
 	wake chan struct{}
 
 	mu         sync.Mutex
-	connection string      // Connecting, Online or Offline
+	connection string // Connecting, Online or Offline
+	bootStatus string
 	conn       *ocppj.Conn // set while the CSMS has accepted the charger
 	csmsAddr   netip.Addr  // where the CSMS was last connected to
 	connectors []*connector
@@ -326,6 +327,7 @@ func New(cfg Config) (*Charger, error) {
 	for _, mc := range cfg.Model.Connectors {
 		c.connectors = append(c.connectors, &connector{
 			id:       mc.ID,
+			Place:    mc.Place(),
 			maxPower: float64(mc.MaxPower),
 			limitW:   noLimit,
 			offeredW: float64(mc.MaxPower),
@@ -512,6 +514,8 @@ func (c *Charger) session(ctx context.Context) (connected bool, err error) {
 	// Where the CSMS is decides where diagnostics may be uploaded to.
 	c.mu.Lock()
 	c.csmsAddr = conn.RemoteAddr()
+	c.connection = Connecting
+	c.bootStatus = ""
 	c.mu.Unlock()
 
 	c.event("connected to %s", c.url)
@@ -541,7 +545,7 @@ func (c *Charger) session(ctx context.Context) (connected bool, err error) {
 	c.mu.Lock()
 	c.conn = conn
 	c.connection = Online
-	if c.zero.status != v16.StatusAvailable {
+	if c.zero.status != v16.StatusAvailable || c.zero.fault != nil {
 		c.enqueueStatus(c.zero)
 	}
 	for _, k := range c.connectors {
@@ -758,6 +762,10 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) (time.Duration, er
 		if err != nil {
 			return 0, err
 		}
+
+		c.mu.Lock()
+		c.bootStatus = string(resp.Status)
+		c.mu.Unlock()
 
 		interval := time.Duration(resp.Interval) * time.Second
 

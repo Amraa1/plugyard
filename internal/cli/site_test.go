@@ -160,7 +160,7 @@ func TestSiteUpRunsEveryChargerUntilSiteDown(t *testing.T) {
 	if lines := strings.Count(ps, "\n"); lines != 6 {
 		t.Errorf("ps printed %d lines, want a header and 5 chargers:\n%s", lines, ps)
 	}
-	if !regexp.MustCompile(`(?m)^FAST-03 +[a-z]+_[a-z]+ +depot  online      1:Available$`).MatchString(ps) {
+	if !regexp.MustCompile(`(?m)^FAST-03 +[a-z]+_[a-z]+ +depot  online  1:idle$`).MatchString(ps) {
 		t.Errorf("ps does not list FAST-03 in site depot:\n%s", ps)
 	}
 

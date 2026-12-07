@@ -13,7 +13,6 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // apiBackend does for the API what the commands do for a terminal, with
@@ -71,11 +70,13 @@ func (apiBackend) Inspect(ctx context.Context, site, name string) (any, error) {
 
 // apiOptions says which options an action of the API takes.
 var apiOptions = map[string][]string{
-	control.ActionPlug:    {"connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
-	control.ActionUnplug:  {"connector"},
-	control.ActionTap:     {"connector", "tag"},
-	control.ActionFault:   {"connector", "code", "info", "vendorCode"},
-	control.ActionClear:   {"connector"},
+	control.ActionPlug:    {"evse", "connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
+	control.ActionUnplug:  {"evse", "connector"},
+	control.ActionTap:     {"evse", "connector", "tag", "type"},
+	control.ActionFault:   {"evse", "connector", "kind", "code", "info", "vendorCode", "stopsCharging"},
+	control.ActionClear:   {"evse", "connector"},
+	control.ActionStop:    {"evse", "connector"},
+	control.ActionUnlock:  {"evse", "connector"},
 	control.ActionOffline: {"for"},
 	control.ActionOnline:  {},
 	control.ActionReboot:  {},
@@ -85,13 +86,13 @@ var apiOptions = map[string][]string{
 // execRequest checks the options of an action and turns them into what a
 // site is asked to do.
 func execRequest(a api.Action) (control.ExecRequest, error) {
-	req := control.ExecRequest{Action: a.Name, Connector: 1}
+	req := control.ExecRequest{Action: a.Name}
 	bad := func(format string, args ...any) (control.ExecRequest, error) {
 		return req, api.Errorf(http.StatusBadRequest, format, args...)
 	}
 
 	given := map[string]bool{
-		"connector": a.Connector != nil, "tag": a.Tag != "", "code": a.Code != "", "info": a.Info != "",
+		"evse": a.EVSE != nil, "connector": a.Connector != nil, "tag": a.Tag != "", "type": a.Type != "", "kind": a.Kind != "", "stopsCharging": a.StopsCharging != nil, "code": a.Code != "", "info": a.Info != "",
 		"vendorCode": a.VendorCode != "", "for": a.For != "", "step": a.Step != "", "ev": a.EV != "",
 		"battery": a.Battery != "", "soc": a.SoC != "", "maxPower": a.MaxPower != "", "targetSoc": a.TargetSoC != "", "curve": a.Curve != "",
 	}
@@ -105,11 +106,13 @@ func execRequest(a api.Action) (control.ExecRequest, error) {
 		}
 	}
 
+	if err := control.CheckAddress(a.Name, a.EVSE, a.Connector); err != nil {
+		return bad("%v", err)
+	}
+	if a.EVSE != nil {
+		req.EVSE = *a.EVSE
+	}
 	if a.Connector != nil {
-		whole := a.Name == control.ActionFault || a.Name == control.ActionClear
-		if *a.Connector < 0 || (*a.Connector == 0 && !whole) {
-			return bad("the connector number must be 1 or more")
-		}
 		req.Connector = *a.Connector
 	}
 
@@ -151,14 +154,20 @@ func execRequest(a api.Action) (control.ExecRequest, error) {
 		req.EV, req.EVPreset = params, a.EV
 	case control.ActionTap:
 		if a.Tag == "" {
-			return bad("tap needs \"tag\", the idTag that is presented")
+			return bad("tap needs \"tag\", the tag identifier")
 		}
 		req.Tag = a.Tag
-	case control.ActionFault:
-		if !slices.Contains(v16.ErrorCodes, a.Code) {
-			return bad("fault needs \"code\", one of the OCPP 1.6 error codes: %s", strings.Join(v16.ErrorCodes, ", "))
+		tagType, err := model.TagType(a.Type)
+		if err != nil {
+			return bad("%v", err)
 		}
-		req.Fault = charger.Fault{Code: a.Code, Info: a.Info, VendorCode: a.VendorCode}
+		req.TagType = tagType
+	case control.ActionFault:
+		fault, err := charger.NormalizeFault(charger.Fault{Kind: a.Kind, Code: a.Code, StopsCharging: a.StopsCharging, Info: a.Info, VendorCode: a.VendorCode})
+		if err != nil {
+			return bad("%v", err)
+		}
+		req.Fault = fault
 	case control.ActionOffline:
 		if a.For != "" {
 			d, err := time.ParseDuration(a.For)
@@ -204,10 +213,13 @@ func (apiBackend) Wait(ctx context.Context, site, pattern string, wait api.Wait)
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if connection && wait.Connector != nil {
-		return nil, api.Errorf(http.StatusBadRequest, "%s is a state of the whole charger, so it takes no connector", state)
+	if connection && (wait.Connector != nil || wait.EVSE != nil) {
+		return nil, api.Errorf(http.StatusBadRequest, "%s is a state of the whole charger, so it takes no address", state)
 	}
-	q := waiting{site: site, patterns: []string{pattern}, state: state, connection: connection, connector: 1, timeout: wait.Timeout}
+	q := waiting{site: site, patterns: []string{pattern}, state: state, connection: connection, timeout: wait.Timeout}
+	if wait.EVSE != nil {
+		q.evse = *wait.EVSE
+	}
 	if wait.Connector != nil {
 		q.connector = *wait.Connector
 	}

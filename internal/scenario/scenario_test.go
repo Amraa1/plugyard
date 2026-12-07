@@ -37,14 +37,14 @@ func TestParse(t *testing.T) {
 
 	plug := s.Steps[0]
 	if plug.Number != 1 || plug.At != 0 || plug.Charger != "FAST-*" || plug.Do != control.ActionPlug ||
-		plug.Request.Action != control.ActionPlug || plug.Request.Connector != 1 || plug.Request.EVPreset != "longrange" ||
+		plug.Request.Action != control.ActionPlug || plug.Request.Connector != 0 || plug.Request.EVPreset != "longrange" ||
 		plug.Request.EV.SoC == nil || *plug.Request.EV.SoC != 0.30 || plug.Power() {
 		t.Errorf("plug step = %+v", plug)
 	}
 	if tap := s.Steps[1]; tap.At != 5*time.Second || tap.Request.Tag != "04A1B2C3" {
 		t.Errorf("tap step = %+v", tap)
 	}
-	if fault := s.Steps[2]; fault.Request.Fault.Code != "GroundFailure" || fault.Request.Fault.Info != "leak" || fault.Request.Connector != 0 {
+	if fault := s.Steps[2]; fault.Request.Fault.Kind != "ground-failure" || fault.Request.Fault.Info != "leak" || fault.Request.Connector != 0 {
 		t.Errorf("fault step = %+v", fault)
 	}
 	if offline := s.Steps[3]; offline.Request.For != 30*time.Second {
@@ -54,7 +54,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("kill step = %+v", kill)
 	}
 
-	for i, want := range []string{"plug --ev longrange", "tap 04A1B2C3", "fault GroundFailure -n 0", "offline --for 30s", "kill", "unplug -n 2"} {
+	for i, want := range []string{"plug --ev longrange", "tap 04A1B2C3", "fault ground-failure", "offline --for 30s", "kill", "unplug -n 2"} {
 		if got := s.Steps[i].Describe(); got != want {
 			t.Errorf("step %d describes itself as %q, want %q", i+1, got, want)
 		}
@@ -86,12 +86,12 @@ steps:
 		"step 3: charger is required",
 		"step 3: tag is required for tap",
 		`step 4: charger "CP-[" is not a valid pattern`,
-		`step 4: do "explode" is unknown: want one of plug, unplug, tap, fault, clear, offline, online, reboot, fail, stop, start, restart, kill`,
+		`step 4: do "explode" is unknown: want one of plug, unplug, tap, stop-transaction, unlock, fault, clear, offline, online, reboot, fail, stop, start, restart, kill`,
 		"step 5: at 5s is earlier than the step before it (20s); write the steps in time order",
-		`step 6: code "Exploded" is unknown`,
+		`step 6: unknown fault "Exploded"`,
 		"step 7: tag does not apply to unplug",
 		"step 7: for does not apply to unplug",
-		"step 8: connector must be 1 or more",
+		"step 8: the connector number must be 1 or more",
 		"step 8: soc:",
 		`step 9: for "never" is not a time above zero`,
 		"step 9: connector does not apply to offline",

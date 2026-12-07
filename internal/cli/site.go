@@ -617,7 +617,7 @@ func newSiteValidate() *cobra.Command {
 					row = append(row, plain("name "+first.Name))
 				}
 				// Every charger of an entry has the same declared state.
-				if d := declaredView(first.Declared); d != nil {
+				if d := declaredView(first.Declared, first.Model); d != nil {
 					row = append(row, plain("declared: "+describeDeclared(d)))
 				}
 				rows = append(rows, row)

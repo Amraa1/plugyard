@@ -38,9 +38,9 @@ func newPs() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ps",
 		Short: "List running chargers",
-		Long: "List running chargers with their name, site, connection state and the\n" +
-			"status of each connector. With -a, stopped chargers are listed too, with\n" +
-			"the status each connector will report when the charger starts.",
+		Long: "List running chargers with their name, site, charger state and EVSE states.\n" +
+			"With -a, stopped chargers show the states they will start in. JSON includes\n" +
+			"the native connector address and status under ocpp.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkFormat(format); err != nil {
@@ -77,25 +77,51 @@ func newPs() *cobra.Command {
 func writePsTable(w io.Writer, chargers []control.ChargerState) {
 	p := newPalette(w)
 	rows := [][]cell{{
-		plain("CHARGE POINT ID"), plain("NAME"), plain("SITE"), plain("CONNECTION"), plain("CONNECTORS"),
+		plain("CHARGE POINT ID"), plain("NAME"), plain("SITE"), plain("STATE"), plain("CONNECTORS"),
 	}}
+	showFault, showUnavailable := false, false
+	for _, c := range chargers {
+		showFault = showFault || c.Fault != nil
+		showUnavailable = showUnavailable || c.Unavailable
+	}
+	if showFault {
+		rows[0] = append(rows[0], plain("CHARGER FAULT"))
+	}
+	if showUnavailable {
+		rows[0] = append(rows[0], plain("UNAVAILABLE"))
+	}
 	for _, c := range chargers {
 		var plainParts, coloredParts []string
 		for _, k := range c.Connectors {
 			detail := ""
-			if k.ErrorCode != "" {
-				detail = "(" + k.ErrorCode + ")"
+			if k.OCPP.ErrorCode != "" {
+				detail = "(" + k.OCPP.ErrorCode + ")"
 			}
-			plainParts = append(plainParts, fmt.Sprintf("%d:%s%s", k.ID, k.Status, detail))
-			coloredParts = append(coloredParts, fmt.Sprintf("%d:%s", k.ID, p.status(k.Status+detail)))
+			plainParts = append(plainParts, fmt.Sprintf("%d:%s%s", k.OCPP.ConnectorID, k.State, detail))
+			coloredParts = append(coloredParts, fmt.Sprintf("%d:%s", k.OCPP.ConnectorID, p.status(k.State+detail)))
 		}
-		rows = append(rows, []cell{
+		row := []cell{
 			plain(c.ChargePointID),
 			plain(c.Name),
 			plain(c.Site),
 			{plain: c.Connection, rendered: p.connection(c.Connection)},
 			{plain: strings.Join(plainParts, " "), rendered: strings.Join(coloredParts, " ")},
-		})
+		}
+		if showFault {
+			fault := ""
+			if c.Fault != nil {
+				fault = describeFault(c.Fault)
+			}
+			row = append(row, plain(fault))
+		}
+		if showUnavailable {
+			unavailable := ""
+			if c.Unavailable {
+				unavailable = "yes"
+			}
+			row = append(row, plain(unavailable))
+		}
+		rows = append(rows, row)
 	}
 	writeTable(w, rows)
 }

@@ -273,7 +273,7 @@ func TestStats(t *testing.T) {
 		Site             string  `json:"site"`
 		Name             string  `json:"name"`
 		ChargePointID    string  `json:"chargePointId"`
-		Connection       string  `json:"connection"`
+		Connection       string  `json:"state"`
 		PowerW           float64 `json:"powerW"`
 		EnergyWh         float64 `json:"energyWh"`
 		Transactions     int     `json:"transactions"`
@@ -335,7 +335,7 @@ func TestInspect(t *testing.T) {
 		Site          string `json:"site"`
 		Name          string `json:"name"`
 		ChargePointID string `json:"chargePointId"`
-		Connection    string `json:"connection"`
+		Connection    string `json:"state"`
 		CSMSURL       string `json:"csmsUrl"`
 		Model         struct {
 			Vendor  string  `json:"vendor"`
@@ -345,10 +345,10 @@ func TestInspect(t *testing.T) {
 			Phases  int     `json:"phases"`
 		} `json:"model"`
 		Connectors []struct {
-			ID        int     `json:"id"`
+			Connector int     `json:"connector"`
 			Type      string  `json:"type"`
 			MaxPowerW float64 `json:"maxPowerW"`
-			Status    string  `json:"status"`
+			State     string  `json:"state"`
 			EV        *struct {
 				BatteryWh float64 `json:"batteryWh"`
 			} `json:"ev"`
@@ -362,11 +362,13 @@ func TestInspect(t *testing.T) {
 			ConnectorID int                 `json:"connectorId"`
 			Profile     v16.ChargingProfile `json:"profile"`
 		} `json:"chargingProfiles"`
-		Configuration []struct {
-			Key      string `json:"key"`
-			Value    string `json:"value"`
-			Readonly bool   `json:"readonly"`
-		} `json:"configuration"`
+		OCPP struct {
+			Configuration []struct {
+				Key      string `json:"key"`
+				Value    string `json:"value"`
+				Readonly bool   `json:"readonly"`
+			} `json:"configuration"`
+		} `json:"ocpp"`
 		QueuedMessages []string `json:"queuedMessages"`
 		MessagesSent   int64    `json:"messagesSent"`
 	}
@@ -386,7 +388,7 @@ func TestInspect(t *testing.T) {
 		t.Errorf("inspect = %+v", v)
 	}
 	k := v.Connectors[0]
-	if len(v.Connectors) != 1 || k.ID != 1 || k.Type != "Type2" || k.MaxPowerW != 7400 || k.Status != v16.StatusCharging ||
+	if len(v.Connectors) != 1 || k.Connector != 1 || k.Type != "Type2" || k.MaxPowerW != 7400 || k.State != "charging" ||
 		k.EV == nil || k.EV.BatteryWh != 60000 || k.Transaction == nil || k.Transaction.ID != 1 || k.Transaction.IDTag != "TAG-1" || k.Transaction.StartedAt == "" {
 		t.Errorf("connector = %+v, EV %+v, transaction %+v", k, k.EV, k.Transaction)
 	}
@@ -394,7 +396,7 @@ func TestInspect(t *testing.T) {
 		t.Errorf("charging profiles = %+v", v.ChargingProfiles)
 	}
 	keys := map[string]string{}
-	for _, key := range v.Configuration {
+	for _, key := range v.OCPP.Configuration {
 		keys[key.Key] = key.Value
 		if key.Key == "NumberOfConnectors" && !key.Readonly {
 			t.Error("NumberOfConnectors is not marked read-only")
@@ -409,8 +411,8 @@ func TestInspect(t *testing.T) {
 
 	text := mustRun(t, "inspect", "cp-1")
 	for _, want := range []string{
-		"CP-1\n", "Name        cp-1", "Connection  online", "Model       Acme Wallbox, firmware 1.0", "OCPP        1.6", "Supply      230 V, 3 phases",
-		"Connectors\n  1  Type2, 7.4kW  Charging", "EV: 20% of 60 kWh, charging to 100%", "transaction: 1, tag TAG-1, started ",
+		"CP-1\n", "Name      cp-1", "State     online", "Model     Acme Wallbox, firmware 1.0", "OCPP      1.6", "Supply    230 V, 3 phases",
+		"Connectors\n  1  Type2, 7.4kW  charging", "EV: 20% of 60 kWh, charging to 100%", "transaction: 1, tag TAG-1 (ISO14443), started ",
 		"Charging profiles\n  5  whole charger, TxDefaultProfile, stack level 0, Absolute: 16 A from 0s",
 		"Queued for the CSMS\n  nothing", "HeartbeatInterval", "77", "NumberOfConnectors", "read-only",
 	} {
@@ -424,11 +426,11 @@ func TestInspect(t *testing.T) {
 	mustRun(t, "stop", "CP-1")
 	eventually(t, "the charger shows as stopped", func() bool { return strings.Contains(psRow(t, "CP-1"), "stopped") })
 	v, _ = read()
-	if v.Connection != "stopped" || v.Connectors[0].Transaction != nil || v.Connectors[0].Status != v16.StatusFinishing ||
+	if v.Connection != "stopped" || v.Connectors[0].Transaction != nil || v.Connectors[0].State != "finished" ||
 		v.Connectors[0].EV == nil || len(v.ChargingProfiles) != 1 {
 		t.Errorf("inspect of the stopped charger = %+v", v)
 	}
-	if stopped := mustRun(t, "inspect", "CP-1"); !strings.Contains(stopped, "Connection  stopped") || !strings.Contains(stopped, "77") {
+	if stopped := mustRun(t, "inspect", "CP-1"); !strings.Contains(stopped, "State     stopped") || !strings.Contains(stopped, "77") {
 		t.Errorf("inspect of the stopped charger:\n%s", stopped)
 	}
 }

@@ -99,14 +99,14 @@ func TestWaitUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"wait", "CP-1"}, "requires at least 2 arg(s)"},
-		{[]string{"wait", "CP-1", "Sleeping"}, `unknown state "Sleeping": want a connector status (Available, `},
-		{[]string{"wait", "CP-1", "Reserved"}, `unknown state "Reserved"`},
+		{[]string{"wait", "CP-1", "Sleeping"}, `unknown state "Sleeping": use a plugyard EVSE state (idle, `},
+		{[]string{"wait", "CP-1", "Occupied"}, `unknown state "Occupied"`},
 		{[]string{"wait", "CP-9", "Available"}, `no charger matches "CP-9"`},
 		{[]string{"wait", "CP-1", "FAST-*", "Available"}, `no charger matches "FAST-*"`},
 		{[]string{"wait", "CP-[", "Available"}, `invalid charger pattern "CP-["`},
-		{[]string{"wait", "CP-1", "Available", "-n", "2"}, "charger CP-1 has no connector 2"},
+		{[]string{"wait", "CP-1", "Available", "-n", "2"}, "charger CP-1: no connector 2"},
 		{[]string{"wait", "CP-1", "Available", "-n", "0"}, "the connector number must be 1 or more"},
-		{[]string{"wait", "CP-1", "online", "-n", "1"}, "online is a state of the whole charger, so it takes no --connector"},
+		{[]string{"wait", "CP-1", "online", "-n", "1"}, "online is a state of the whole charger, so it takes no address"},
 		{[]string{"wait", "CP-1", "online", "--timeout", "-1s"}, "--timeout must be a time such as 30s"},
 		{[]string{"wait", "CP-1", "online", "-s", "nowhere"}, `no site is named "nowhere"`},
 	} {

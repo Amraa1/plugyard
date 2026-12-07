@@ -17,7 +17,8 @@ import (
 
 // connector is the state of one connector. It is guarded by Charger.mu.
 type connector struct {
-	id       int
+	id int
+	model.Place
 	maxPower float64 // W
 
 	// status and code are the status and error code last reported to the
@@ -25,7 +26,8 @@ type connector struct {
 	status string
 	code   string
 	// fault is the fault the connector has, or nil.
-	fault *Fault
+	fault     *Fault
+	evseFault *Fault
 	// inoperative says the CSMS has made the connector unavailable. scheduled
 	// says it is to become so when its transaction ends.
 	inoperative bool
@@ -70,6 +72,7 @@ type transaction struct {
 	confirmed chan struct{}
 
 	idTag       string
+	tagType     string
 	parentIDTag string
 	// started is when the transaction started. Relative charging schedules
 	// count from it.
@@ -85,18 +88,29 @@ type transaction struct {
 }
 
 type pendingTag struct {
-	tag    string
-	parent string
+	tag     string
+	tagType string
+	parent  string
 	// profile is the TxProfile a RemoteStartTransaction gave for the
 	// transaction, or nil.
 	profile *v16.ChargingProfile
 	timer   *time.Timer
 }
 
+// ConnectorOCPP is the OCPP 1.6 view of a physical connector.
+type ConnectorOCPP struct {
+	ConnectorID int    `json:"connectorId"`
+	Status      string `json:"status,omitempty"`
+	ErrorCode   string `json:"errorCode,omitempty"`
+}
+
 // Snapshot is the state of a charger at one moment.
 type Snapshot struct {
 	ChargePointID string              `json:"chargePointId"`
-	Connection    string              `json:"connection"`
+	Connection    string              `json:"state"`
+	Fault         *Fault              `json:"fault,omitempty"`
+	Unavailable   bool                `json:"unavailable,omitempty"`
+	OCPP          ChargerOCPP         `json:"ocpp"`
 	Connectors    []ConnectorSnapshot `json:"connectors"`
 	// MessagesSent and MessagesReceived count the OCPP messages since the
 	// charger was powered on.
@@ -104,19 +118,66 @@ type Snapshot struct {
 	MessagesReceived int64 `json:"messagesReceived"`
 }
 
+// ChargerOCPP is the charger-wide information supplied by the adapter.
+type ChargerOCPP struct {
+	Version    string `json:"version"`
+	BootStatus string `json:"bootStatus,omitempty"`
+}
+
 // ConnectorSnapshot is the state of a connector at one moment.
 type ConnectorSnapshot struct {
-	ID     int    `json:"id"`
-	Status string `json:"status"`
+	model.Place
+	OCPP               ConnectorOCPP `json:"ocpp"`
+	State              string        `json:"state"`
+	CablePlugged       bool          `json:"cablePlugged,omitempty"`
+	TagAccepted        bool          `json:"tagAccepted,omitempty"`
+	TransactionRunning bool          `json:"transactionRunning,omitempty"`
+	Fault              *Fault        `json:"fault,omitempty"`
 	// TransactionID is zero when there is no transaction, or when the CSMS
 	// has not confirmed it yet.
-	TransactionID int `json:"transactionId,omitempty"`
-	// ErrorCode is the fault the connector reports, or empty.
-	ErrorCode string  `json:"errorCode,omitempty"`
-	PowerW    float64 `json:"powerW"`
-	MeterWh   float64 `json:"meterWh"`
+	TransactionID int     `json:"transactionId,omitempty"`
+	PowerW        float64 `json:"powerW"`
+	MeterWh       float64 `json:"meterWh"`
 	// SoC is the EV's state of charge from 0 to 1, or nil with no EV.
 	SoC *float64 `json:"soc,omitempty"`
+}
+
+// At selects a connector reading using the same addressing as actions.
+func (s Snapshot) At(evse, connector int) (ConnectorSnapshot, error) {
+	if evse == 0 && connector == 0 {
+		if len(s.Connectors) == 0 || s.Connectors[0].EVSE != s.Connectors[len(s.Connectors)-1].EVSE {
+			return ConnectorSnapshot{}, errors.New("name an EVSE or connector")
+		}
+		evse = s.Connectors[0].EVSE
+	}
+	var selected ConnectorSnapshot
+	for _, k := range s.Connectors {
+		switch {
+		case evse == 0 && k.OCPP.ConnectorID == connector:
+			return k, nil
+		case evse == 0 || k.EVSE != evse:
+			continue
+		case connector != 0 && k.Connector == connector:
+			return k, nil
+		case connector == 0:
+			if k.CablePlugged || k.TagAccepted || k.TransactionRunning {
+				return k, nil
+			}
+			if selected.EVSE == 0 {
+				selected = k
+			}
+		}
+	}
+	if selected.EVSE != 0 {
+		return selected, nil
+	}
+	if evse == 0 {
+		return selected, fmt.Errorf("no connector %d", connector)
+	}
+	if connector == 0 {
+		return selected, fmt.Errorf("no EVSE %d", evse)
+	}
+	return selected, fmt.Errorf("no connector %d on EVSE %d", connector, evse)
 }
 
 // Snapshot returns the charger's current state.
@@ -125,32 +186,29 @@ func (c *Charger) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 
 	s := Snapshot{
-		ChargePointID:    c.cfg.ID,
-		Connection:       c.connection,
+		ChargePointID: c.cfg.ID,
+		Connection:    c.connection,
+		Fault:         c.zero.fault, Unavailable: c.zero.inoperative,
+		OCPP:             ChargerOCPP{Version: c.cfg.Model.OCPPVersion(), BootStatus: c.bootStatus},
+		Connectors:       make([]ConnectorSnapshot, 0, len(c.connectors)),
 		MessagesSent:     c.sent.Load(),
 		MessagesReceived: c.received.Load(),
 	}
 	now := time.Now()
-	// The charger as a whole is listed, as connector 0, only when something
-	// is the matter with it.
-	if c.zero.status != v16.StatusAvailable {
-		zero := ConnectorSnapshot{Status: c.zero.status}
-		if c.zero.fault != nil {
-			zero.ErrorCode = c.zero.fault.Code
-		}
-		s.Connectors = append(s.Connectors, zero)
-	}
 	for _, k := range c.connectors {
 		// Bring the reading up to this moment, not the last tick.
 		c.advance(k, now)
 		ks := ConnectorSnapshot{
-			ID:      k.id,
-			Status:  k.status,
+			Place:        k.Place,
+			OCPP:         ConnectorOCPP{ConnectorID: k.id, Status: k.status},
+			State:        k.currentState(),
+			CablePlugged: k.ev != nil, TagAccepted: k.pending != nil || k.tx != nil, TransactionRunning: k.tx != nil,
+			Fault:   k.reportedFault(),
 			PowerW:  math.Round(k.powerW),
 			MeterWh: math.Floor(k.meterWh),
 		}
-		if k.fault != nil {
-			ks.ErrorCode = k.fault.Code
+		if ks.Fault != nil {
+			ks.OCPP.ErrorCode = ks.Fault.OCPPCode()
 		}
 		if k.tx != nil {
 			ks.TransactionID = k.tx.id
@@ -173,22 +231,58 @@ func (c *Charger) connector(id int) (*connector, error) {
 	return nil, fmt.Errorf("the charger has no connector %d", id)
 }
 
+// EVSEStates lists the states derived from the charger's physical facts.
+var EVSEStates = []string{"idle", "authorized", "plugged", "started", "charging", "suspended-ev", "suspended-evse", "finished", "faulted", "unavailable"}
+
+// currentState reads the EVSE state from the connector's facts.
+func (k *connector) currentState() string {
+	switch {
+	case k.reportedFault().Stops():
+		return "faulted"
+	case k.tx != nil && k.tx.evFull:
+		return "suspended-ev"
+	case k.tx != nil && k.suspended:
+		return "suspended-evse"
+	case k.tx != nil:
+		return "charging"
+	case k.inoperative || k.updating:
+		return "unavailable"
+	case k.ev != nil && k.finishing:
+		return "finished"
+	case k.ev != nil:
+		return "plugged"
+	case k.pending != nil:
+		return "authorized"
+	default:
+		return "idle"
+	}
+}
+
+// A stopping fault takes precedence if both the connector and its EVSE
+// have faults. Otherwise show the narrower fault first.
+func (k *connector) reportedFault() *Fault {
+	if k.fault.Stops() || (k.fault != nil && !k.evseFault.Stops()) {
+		return k.fault
+	}
+	return k.evseFault
+}
+
 // currentStatus works out the OCPP status of a connector from its state.
 func (k *connector) currentStatus() string {
-	switch {
-	case k.fault != nil:
+	switch k.currentState() {
+	case "faulted":
 		return v16.StatusFaulted
-	case k.tx != nil && k.tx.evFull:
+	case "suspended-ev":
 		return v16.StatusSuspendedEV
-	case k.tx != nil && k.suspended:
+	case "suspended-evse":
 		return v16.StatusSuspendedEVSE
-	case k.tx != nil:
+	case "charging":
 		return v16.StatusCharging
-	case k.inoperative || k.updating:
+	case "unavailable":
 		return v16.StatusUnavailable
-	case k.ev != nil && k.finishing:
+	case "finished":
 		return v16.StatusFinishing
-	case k.ev != nil || k.pending != nil:
+	case "plugged", "authorized":
 		return v16.StatusPreparing
 	default:
 		return v16.StatusAvailable
@@ -226,17 +320,17 @@ func (c *Charger) enqueueStatus(k *connector) {
 		Status:      k.status,
 		Timestamp:   &now,
 	}
-	if k.fault != nil {
-		req.Info = k.fault.Info
-		req.VendorErrorCode = k.fault.VendorCode
+	if fault := k.reportedFault(); fault != nil {
+		req.Info = fault.Info
+		req.VendorErrorCode = fault.VendorCode
 	}
 	c.enqueue(&outMsg{action: v16.ActionStatusNotification, req: req, volatile: true})
 }
 
 // errorCode returns the error code the connector reports.
 func (k *connector) errorCode() string {
-	if k.fault != nil {
-		return k.fault.Code
+	if fault := k.reportedFault(); fault != nil {
+		return fault.OCPPCode()
 	}
 	return v16.ErrorCodeNoError
 }
@@ -248,14 +342,73 @@ func faultSuffix(code string) string {
 	return " (" + code + ")"
 }
 
+// ResolvePlace resolves a native connector or a core EVSE and connector.
+func (c *Charger) ResolvePlace(evse, native int, whole bool) (model.Place, int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if evse == 0 && native != 0 {
+		k, err := c.connector(native)
+		if err != nil {
+			return model.Place{}, 0, err
+		}
+		return k.Place, k.id, nil
+	}
+	if evse == 0 {
+		if whole {
+			return model.Place{}, 0, nil
+		}
+		if len(c.connectors) == 0 || c.connectors[0].EVSE != c.connectors[len(c.connectors)-1].EVSE {
+			return model.Place{}, 0, errors.New("name an EVSE or connector on this charger")
+		}
+		evse = c.connectors[0].EVSE
+	}
+	var selected *connector
+	for _, k := range c.connectors {
+		if k.EVSE != evse {
+			continue
+		}
+		if native != 0 {
+			if k.Connector == native {
+				return k.Place, k.id, nil
+			}
+			continue
+		}
+		if selected == nil {
+			selected = k
+		}
+		if k.ev != nil || k.pending != nil || k.tx != nil {
+			selected = k
+			break
+		}
+	}
+	if selected != nil {
+		return selected.Place, selected.id, nil
+	}
+	if native != 0 {
+		return model.Place{}, 0, fmt.Errorf("EVSE %d has no connector %d", evse, native)
+	}
+	return model.Place{}, 0, fmt.Errorf("the charger has no EVSE %d", evse)
+}
+
+func (c *Charger) siblingInUse(k *connector) bool {
+	for _, other := range c.connectors {
+		if other != k && other.EVSE == k.EVSE && (other.ev != nil || other.pending != nil || other.tx != nil) {
+			return true
+		}
+	}
+	return false
+}
+
 // blocked says why no transaction can start on a connector, or returns "".
 // The caller holds c.mu.
 func (c *Charger) blocked(k *connector) string {
 	switch {
-	case c.zero.fault != nil:
-		return "the charger has a fault (" + c.zero.fault.Code + "); clear it first"
-	case k.fault != nil:
-		return "the connector has a fault (" + k.fault.Code + "); clear it first"
+	case c.siblingInUse(k):
+		return "another connector of this EVSE is already in use"
+	case c.zero.fault.Stops():
+		return "the charger has a fault (" + c.zero.fault.OCPPCode() + "); clear it first"
+	case k.reportedFault().Stops():
+		return "the connector has a fault (" + k.reportedFault().OCPPCode() + "); clear it first"
 	case k.inoperative:
 		return "the CSMS has made the connector unavailable"
 	case k.updating:
@@ -285,6 +438,10 @@ func (c *Charger) Plug(ctx context.Context, connectorID int, params ev.Params) (
 		c.mu.Unlock()
 		return "", errors.New("the connector already has an EV")
 	}
+	if c.siblingInUse(k) {
+		c.mu.Unlock()
+		return "", errors.New("another connector of this EVSE is already in use")
+	}
 
 	k.ev = ev.New(params)
 	k.finishing = false
@@ -303,10 +460,10 @@ func (c *Charger) Plug(ctx context.Context, connectorID int, params ev.Params) (
 		p := k.pending
 		p.timer.Stop()
 		k.pending = nil
-		tx = c.startTx(k, p.tag, p.parent)
+		tx = c.startTx(k, p.tag, p.parent, p.tagType)
 		c.installTx(k, p.profile)
 	case c.cfg.Model.StartOn == model.StartOnPlug && c.blocked(k) == "":
-		tx = c.startTx(k, c.cfg.Model.StartTag, "")
+		tx = c.startTx(k, c.cfg.Model.StartTag, "", model.DefaultTagType)
 	}
 	c.reportStatus(k)
 	c.unlock()
@@ -348,11 +505,62 @@ func (c *Charger) Unplug(connectorID int) (string, error) {
 	return outcome, nil
 }
 
+// StopTransaction ends a transaction while leaving the cable connected.
+func (c *Charger) StopTransaction(connectorID int) (string, error) {
+	c.mu.Lock()
+	defer c.unlock()
+	if c.off {
+		return "", errOff
+	}
+	k, err := c.connector(connectorID)
+	if err != nil {
+		return "", err
+	}
+	if k.tx == nil {
+		return "", errors.New("the connector has no transaction")
+	}
+	outcome := c.stopTx(k, v16.ReasonLocal, k.tx.idTag)
+	c.reportStatus(k)
+	return outcome, nil
+}
+
+// Unlock releases the cable at the named connector.
+func (c *Charger) Unlock(connectorID int) (string, error) {
+	c.mu.Lock()
+	defer c.unlock()
+	if c.off {
+		return "", errOff
+	}
+	k, err := c.connector(connectorID)
+	if err != nil {
+		return "", err
+	}
+	return c.unlockCable(k), nil
+}
+
+func (c *Charger) unlockCable(k *connector) string {
+	outcome := "connector unlocked"
+	if k.tx != nil {
+		outcome += ", " + c.stopTx(k, v16.ReasonUnlockCommand, k.tx.idTag)
+		c.reportStatus(k)
+	}
+	return outcome
+}
+
 // Tap presents a tag at a connector: it stops the connector's transaction if
 // the tag is entitled to, and otherwise asks the CSMS to authorize the tag
 // and starts a transaction. A tag the CSMS rejects is an outcome, not an
 // error.
 func (c *Charger) Tap(ctx context.Context, connectorID int, tag string) (string, error) {
+	return c.TapTag(ctx, connectorID, tag, "")
+}
+
+// TapTag presents a typed tag. OCPP 1.6 carries its identifier only.
+func (c *Charger) TapTag(ctx context.Context, connectorID int, tag, tagType string) (string, error) {
+	tagType, err := model.TagType(tagType)
+	if err != nil {
+		return "", err
+	}
 	tag = strings.TrimSpace(tag)
 	switch {
 	case tag == "":
@@ -397,7 +605,7 @@ func (c *Charger) Tap(ctx context.Context, connectorID int, tag string) (string,
 
 	c.mu.Lock()
 	// The connector may have changed while the CSMS was answering.
-	if k.tx != running || (running == nil && k.pending != nil) {
+	if k.tx != running || (running == nil && (k.pending != nil || c.blocked(k) != "")) {
 		c.mu.Unlock()
 		return "", errors.New("the connector changed state while the tag was being authorized")
 	}
@@ -422,7 +630,7 @@ func (c *Charger) Tap(ctx context.Context, connectorID int, tag string) (string,
 		return fmt.Sprintf("tag rejected by the CSMS (%s)", info.Status), nil
 	}
 
-	outcome, tx := c.admit(k, tag, info.ParentIDTag, nil)
+	outcome, tx := c.admit(k, tag, info.ParentIDTag, tagType, nil)
 	c.reportStatus(k)
 	c.unlock()
 	if tx != nil {
@@ -437,7 +645,7 @@ func (c *Charger) Tap(ctx context.Context, connectorID int, tag string) (string,
 // or nil. The caller holds c.mu and reports the connector's status
 // afterwards; admit itself reports only the Preparing that a Finishing
 // connector passes through.
-func (c *Charger) admit(k *connector, tag, parent string, profile *v16.ChargingProfile) (string, *transaction) {
+func (c *Charger) admit(k *connector, tag, parent, tagType string, profile *v16.ChargingProfile) (string, *transaction) {
 	if k.ev != nil {
 		if k.finishing {
 			// The EV stayed plugged in after its last transaction. OCPP 1.6
@@ -446,7 +654,7 @@ func (c *Charger) admit(k *connector, tag, parent string, profile *v16.ChargingP
 			k.finishing = false
 			c.reportStatus(k)
 		}
-		tx := c.startTx(k, tag, parent)
+		tx := c.startTx(k, tag, parent, tagType)
 		c.installTx(k, profile)
 		return "", tx
 	}
@@ -455,7 +663,7 @@ func (c *Charger) admit(k *connector, tag, parent string, profile *v16.ChargingP
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
-	p := &pendingTag{tag: tag, parent: parent, profile: profile}
+	p := &pendingTag{tag: tag, parent: parent, tagType: tagType, profile: profile}
 	p.timer = time.AfterFunc(timeout, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -514,13 +722,14 @@ func (c *Charger) remember(tag string, info v16.IDTagInfo) {
 }
 
 // startTx starts a transaction on a connector. The caller holds c.mu.
-func (c *Charger) startTx(k *connector, tag, parent string) *transaction {
+func (c *Charger) startTx(k *connector, tag, parent, tagType string) *transaction {
 	now := time.Now()
 	c.nextTxRef++
 	tx := &transaction{
 		ref:         c.nextTxRef,
 		confirmed:   make(chan struct{}),
 		idTag:       tag,
+		tagType:     tagType,
 		parentIDTag: parent,
 		started:     now,
 		begin:       c.sample(k, c.configMeasurands("StopTxnSampledData"), v16.ContextTransactionBegin, now),

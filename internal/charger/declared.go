@@ -1,8 +1,8 @@
 package charger
 
 import (
-	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +10,6 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // Declared is the declared state of a charger: the state its site file says
@@ -24,17 +23,25 @@ type Declared struct {
 	// Connectors holds the connectors the site file lists, in the order of
 	// their numbers. A connector that is not listed follows the saved
 	// state.
-	Connectors []DeclaredConnector `json:"connectors,omitempty"`
+	Connectors    []DeclaredConnector `json:"connectors,omitempty"`
+	Fault         *Fault              `json:"fault,omitempty"`
+	FaultDeclared bool                `json:"faultDeclared,omitempty"`
 }
 
 // DeclaredConnector is the declared state of one connector. It is declared
 // whole: without an EV nothing is plugged in, and without a fault there is
 // none.
 type DeclaredConnector struct {
-	// ID is the connector's number, or 0 for the charger as a whole.
-	ID    int         `json:"id"`
-	EV    *DeclaredEV `json:"ev,omitempty"`
-	Fault *Fault      `json:"fault,omitempty"`
+	// ID is a legacy native connector number. A zero Place and ID addresses the charger.
+	ID int `json:"id,omitempty"`
+	model.Place
+	WholeEVSE bool        `json:"wholeEVSE,omitempty"`
+	EV        *DeclaredEV `json:"ev,omitempty"`
+	Fault     *Fault      `json:"fault,omitempty"`
+}
+
+func (d DeclaredConnector) NativeID(m *model.Model) int {
+	return (ConnectorState{ID: d.ID, Place: d.Place}).NativeID(m)
 }
 
 // DeclaredEV is an EV a site file declares to be plugged in.
@@ -71,7 +78,7 @@ func (c *Charger) renew(k *connector, now time.Time) {
 	}
 	switch {
 	case k.ev == nil:
-		if now.Before(r.arriveAt) {
+		if now.Before(r.arriveAt) || c.siblingInUse(k) {
 			return
 		}
 		p := r.ev.Params
@@ -80,7 +87,7 @@ func (c *Charger) renew(k *connector, now time.Time) {
 		c.dirty = true
 		c.event("connector %d: a fresh EV plugged in (%s kWh, %.0f%%)", k.id, strconv.FormatFloat(p.BatteryWh/1000, 'f', -1, 64), p.SoC*100)
 		if c.cfg.Model.StartOn == model.StartOnPlug && c.blocked(k) == "" {
-			c.startTx(k, c.cfg.Model.StartTag, "")
+			c.startTx(k, c.cfg.Model.StartTag, "", model.DefaultTagType)
 		}
 		c.reportStatus(k)
 	case k.tx != nil || !k.ev.Full():
@@ -98,7 +105,7 @@ func (c *Charger) renew(k *connector, now time.Time) {
 
 // Empty reports whether nothing is declared.
 func (d *Declared) Empty() bool {
-	return d == nil || (d.Connection == "" && len(d.Connectors) == 0)
+	return d == nil || (d.Connection == "" && !d.FaultDeclared && len(d.Connectors) == 0)
 }
 
 // Stopped reports whether the charger is declared to be left powered off.
@@ -108,12 +115,12 @@ func (d *Declared) Stopped() bool {
 
 // connector returns what is declared for a connector, where 0 stands for
 // the charger as a whole, or nil when the connector is not listed.
-func (d *Declared) connector(id int) *DeclaredConnector {
+func (d *Declared) connector(m *model.Model, id int) *DeclaredConnector {
 	if d == nil {
 		return nil
 	}
 	for i := range d.Connectors {
-		if d.Connectors[i].ID == id {
+		if d.Connectors[i].NativeID(m) == id {
 			return &d.Connectors[i]
 		}
 	}
@@ -125,27 +132,46 @@ func (d *Declared) connector(id int) *DeclaredConnector {
 // starts in. A transaction left open on a declared connector is left out,
 // since it ends when the charger starts. Neither argument is changed, and
 // s may be nil for a charger that has never run.
-func (d *Declared) Over(s *State) *State {
-	if d == nil || len(d.Connectors) == 0 {
+func (d *Declared) Over(s *State, m *model.Model) *State {
+	if d == nil || (!d.FaultDeclared && len(d.Connectors) == 0) {
 		return s
 	}
 	var out State
 	if s != nil {
 		out = *s
 		out.Connectors = slices.Clone(s.Connectors)
+		out.EVSEFaults = maps.Clone(s.EVSEFaults)
+	}
+	if d.FaultDeclared {
+		out.Fault = d.Fault
 	}
 	for _, dk := range d.Connectors {
-		if dk.ID == 0 {
+		id := dk.NativeID(m)
+		if id == 0 {
 			out.Fault = dk.Fault
 			continue
 		}
-		i := slices.IndexFunc(out.Connectors, func(ks ConnectorState) bool { return ks.ID == dk.ID })
+		i := slices.IndexFunc(out.Connectors, func(ks ConnectorState) bool { return ks.NativeID(m) == id })
 		if i < 0 {
-			out.Connectors = append(out.Connectors, ConnectorState{ID: dk.ID})
+			out.Connectors = append(out.Connectors, ConnectorState{ID: dk.ID, Place: dk.Place})
 			i = len(out.Connectors) - 1
 		}
 		ks := &out.Connectors[i]
-		ks.Fault, ks.EV, ks.Finishing, ks.Tx = dk.Fault, nil, false, nil
+		if dk.WholeEVSE {
+			if out.EVSEFaults == nil {
+				out.EVSEFaults = make(map[int]*Fault)
+			}
+			out.EVSEFaults[dk.EVSE] = dk.Fault
+			for j := range out.Connectors {
+				sibling := &out.Connectors[j]
+				mc := m.Connector(sibling.NativeID(m))
+				if mc != nil && mc.Place().EVSE == dk.EVSE {
+					sibling.EV, sibling.Finishing, sibling.Tx = nil, false, nil
+				}
+			}
+		} else {
+			ks.Fault, ks.EV, ks.Finishing, ks.Tx = dk.Fault, nil, false, nil
+		}
 		if dk.EV != nil {
 			ks.EV = &ev.State{Params: dk.EV.Params, SoC: dk.EV.Params.SoC}
 		}
@@ -161,16 +187,28 @@ func (c *Charger) declare(d *Declared) {
 		c.connection = Offline
 		c.recovered = append(c.recovered, "offline, as its site file declares")
 	}
+	if d.FaultDeclared {
+		c.zero.fault = d.Fault
+		c.zero.status, c.zero.code = c.zero.currentStatus(), c.zero.errorCode()
+	}
 	for _, dk := range d.Connectors {
-		k, err := c.connectorOrCharger(dk.ID)
+		k, err := c.connectorOrCharger(dk.NativeID(c.cfg.Model))
 		if err != nil {
 			continue
 		}
-		k.fault = nil
+		at := describe(k)
+		if dk.WholeEVSE {
+			at = fmt.Sprintf("EVSE %d", dk.EVSE)
+			for _, sibling := range c.evseConnectors(dk.EVSE) {
+				sibling.evseFault = dk.Fault
+				sibling.ev, sibling.finishing, sibling.renewal = nil, false, nil
+				sibling.status, sibling.code = sibling.currentStatus(), sibling.errorCode()
+			}
+		} else {
+			k.fault = dk.Fault
+		}
 		if dk.Fault != nil {
-			fault := *dk.Fault
-			k.fault = &fault
-			c.recovered = append(c.recovered, fmt.Sprintf("%s: fault %s, as its site file declares", describe(k), fault.Code))
+			c.recovered = append(c.recovered, fmt.Sprintf("%s: fault %s, as its site file declares", at, dk.Fault.OCPPCode()))
 		}
 		if k.id != 0 {
 			k.ev, k.finishing, k.renewal = nil, false, nil
@@ -202,11 +240,11 @@ func (c *Charger) arrive() {
 		if dk.EV == nil {
 			continue
 		}
-		k, err := c.connector(dk.ID)
+		k, err := c.connector(dk.NativeID(c.cfg.Model))
 		if err != nil || k.ev == nil || k.tx != nil || c.blocked(k) != "" {
 			continue
 		}
-		c.startTx(k, c.cfg.Model.StartTag, "")
+		c.startTx(k, c.cfg.Model.StartTag, "", model.DefaultTagType)
 		c.reportStatus(k)
 	}
 }
@@ -229,28 +267,54 @@ func (d *Declared) Check(m *model.Model) []error {
 	}
 
 	seen := map[int]bool{}
+	occupied := map[int]bool{}
+	declaredEVSE := map[int]bool{}
 	for _, dk := range d.Connectors {
-		at := "connectors." + strconv.Itoa(dk.ID)
+		if dk.WholeEVSE {
+			declaredEVSE[dk.EVSE] = true
+		}
+	}
+	if d.Fault != nil {
+		if _, err := NormalizeFault(*d.Fault); err != nil {
+			problem("fault: %v", err)
+		}
+	}
+	for _, dk := range d.Connectors {
+		id := dk.NativeID(m)
+		at := "connectors." + strconv.Itoa(id)
+		if dk.EVSE != 0 {
+			at = "evses." + strconv.Itoa(dk.EVSE)
+		}
 		switch {
-		case seen[dk.ID]:
+		case seen[id] || (id == 0 && d.FaultDeclared):
 			problem("%s: the connector is listed twice", at)
 			continue
-		case dk.ID != 0 && !hasConnector(m, dk.ID):
-			problem("%s: the model has no connector %d; it has %s", at, dk.ID, connectorNumbers(m))
+		case id != 0 && !hasConnector(m, id):
+			problem("%s: the model has no connector %d; it has %s", at, id, connectorNumbers(m))
 			continue
 		}
-		seen[dk.ID] = true
+		seen[id] = true
+		if mc := m.Connector(id); mc != nil && !dk.WholeEVSE && declaredEVSE[mc.Place().EVSE] {
+			problem("%s: this connector is part of an EVSE already declared as a whole", at)
+		}
 
 		if dk.Fault != nil {
-			if err := checkFault(*dk.Fault); err != nil {
+			if _, err := NormalizeFault(*dk.Fault); err != nil {
 				problem("%s: fault: %v", at, err)
 			}
 		}
 		switch {
 		case dk.EV == nil:
-		case dk.ID == 0:
+		case id == 0:
 			problem("%s: ev: connector 0 is the charger as a whole, which no EV plugs into; name a connector", at)
 		default:
+			if mc := m.Connector(id); mc != nil {
+				evse := mc.Place().EVSE
+				if occupied[evse] {
+					problem("%s: EVSE %d already has a declared EV", at, evse)
+				}
+				occupied[evse] = true
+			}
 			if err := dk.EV.Params.Validate(); err != nil {
 				problem("%s: ev: %v", at, err)
 			}
@@ -276,15 +340,4 @@ func connectorNumbers(m *model.Model) string {
 		return strings.Join(numbers, "")
 	}
 	return strings.Join(numbers[:len(numbers)-1], ", ") + " and " + numbers[len(numbers)-1]
-}
-
-// checkFault reports what is wrong with a fault, if anything.
-func checkFault(fault Fault) error {
-	if !slices.Contains(v16.ErrorCodes, fault.Code) {
-		return fmt.Errorf("unknown error code %q: OCPP 1.6 has %s", fault.Code, strings.Join(v16.ErrorCodes, ", "))
-	}
-	if len(fault.Info) > 50 || len(fault.VendorCode) > 50 {
-		return errors.New("the info and the vendor code may each be 50 characters at most")
-	}
-	return nil
 }

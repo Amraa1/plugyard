@@ -165,7 +165,7 @@ func TestPlugThenTapStartsATransaction(t *testing.T) {
 	}
 
 	snap := r.Snapshot()
-	if snap.Connection != charger.Online || snap.Connectors[0].Status != v16.StatusCharging || snap.Connectors[0].TransactionID != 1 {
+	if snap.Connection != charger.Online || snap.Connectors[0].OCPP.Status != v16.StatusCharging || snap.Connectors[0].TransactionID != 1 {
 		t.Errorf("snapshot = %+v", snap)
 	}
 }
@@ -364,7 +364,7 @@ func TestSecondTapOfTheSameTagStopsTheTransaction(t *testing.T) {
 	waitStatus(t, csms, 1, v16.StatusFinishing)
 
 	must(t)(r.Unplug(1))
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusAvailable {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusAvailable {
 		t.Errorf("status after unplugging = %s, want Available", got)
 	}
 
@@ -423,7 +423,7 @@ func TestRejectedTagLeavesAFinishingConnectorFinishing(t *testing.T) {
 	if n := count(csms, v16.ActionStartTransaction); n != 1 {
 		t.Errorf("got %d StartTransaction, want only the first: the second tag was rejected", n)
 	}
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusFinishing {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusFinishing {
 		t.Errorf("connector status = %s, want it to stay Finishing", got)
 	}
 	// Preparing is not reported for a tag that was not accepted.
@@ -583,7 +583,7 @@ func TestRejectedTagStartsNothing(t *testing.T) {
 			t.Error("a transaction started with a rejected tag")
 		}
 	}
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusPreparing {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusPreparing {
 		t.Errorf("connector status = %s, want it to stay Preparing", got)
 	}
 }
@@ -629,7 +629,7 @@ func TestOnlyATagWithTheSameParentStopsTheTransaction(t *testing.T) {
 			t.Errorf("tap of %s: outcome = %q, want the transaction to continue", stranger, outcome)
 		}
 	}
-	if got := r.Snapshot().Connectors[0].Status; got != v16.StatusCharging {
+	if got := r.Snapshot().Connectors[0].OCPP.Status; got != v16.StatusCharging {
 		t.Fatalf("connector status = %s, want Charging after unrelated tags", got)
 	}
 

@@ -7,7 +7,7 @@ Install: https://github.com/Amraa1/plugyard#install. `plugyard version` prints t
 ## Rules
 
 1. **Start chargers in the background.** Use `plugyard site up -d`, or `plugyard run ... -d` for one charger. Without `-d` these commands print the log until they are interrupted, and you would wait for ever. `plugyard logs -f` and `plugyard site logs -f` never return either.
-2. **Wait with `plugyard wait`, never with `sleep`.** `plugyard wait CP-1 Charging` returns when the state is reached, and exits with 1 if it is not reached within `--timeout` (30 seconds unless given).
+2. **Wait with `plugyard wait`, never with `sleep`.** `plugyard wait CP-1 charging` returns when the state is reached, and exits with 1 if it is not reached within `--timeout` (30 seconds unless given).
 3. **Read output as JSON.** `--format json` prints one object per line on `ps`, `logs`, `stats`, `exec`, `site ls`, `scenario run`, `start`, `stop`, `restart`, `kill` and `rm`, and a single object on `inspect` and `info`.
 4. **Trust the exit code.** `0` it worked. `1` it could not be done; standard error says why and what to do. `2` a mistake in the command or in a file; fix it and run again.
 5. **The CSMS must be running first.** A charger connects to the CSMS, at `<csms url>/<charge point ID>`. While the CSMS cannot be reached the charger stays `connecting` and retries by itself.
@@ -25,10 +25,10 @@ plugyard site up -d
 plugyard wait 'CP-*' online
 plugyard exec CP-1 plug
 plugyard exec CP-1 tap 04A1B2C3
-plugyard wait CP-1 Charging
+plugyard wait CP-1 charging
 plugyard logs CP-1 --format json
 plugyard exec CP-1 tap 04A1B2C3
-plugyard wait CP-1 Finishing
+plugyard wait CP-1 finished
 plugyard exec CP-1 unplug
 plugyard wait CP-1 Available
 plugyard site down
@@ -39,8 +39,8 @@ What each step does:
 - `init` writes `site.yaml` (three chargers, `CP-1` to `CP-3`), the `Chargerfile` they are made from, and `scenario.yaml`. It never overwrites a file.
 - `site up -d` starts the chargers of `site.yaml` and returns. Each one connects and sends `BootNotification`.
 - `wait 'CP-*' online` returns once the CSMS has accepted all three. If it times out, the CSMS is not reachable or does not accept the chargers; `plugyard logs CP-1 --tail 20` shows which.
-- `exec CP-1 plug` plugs an EV into connector 1. `-n 2` names another connector. `--soc 30% --battery 82kWh` describe the EV.
-- `exec CP-1 tap <idTag>` presents an RFID tag: the charger sends `Authorize`, and then starts a transaction, or stops the one that is running. The exit code is `0` whenever the tag was presented, also when the CSMS rejects it; the line printed says which.
+- `exec CP-1 plug` plugs an EV into the only EVSE. On chargers with several EVSEs, use `--evse N`. OCPP 1.6 also accepts native `-n N`. `--soc 30% --battery 82kWh` describe the EV.
+- `exec CP-1 tap <tag>` presents a tag. `--type` defaults to ISO14443. The charger sends `Authorize`, and then starts a transaction, or stops the one that is running. The exit code is `0` whenever the tag was presented, also when the CSMS rejects it; the line printed says which.
 - `logs CP-1 --format json` prints every event and OCPP message of the charger, oldest first. `--since 1m` and `--tail 20` shorten it.
 
 ## Reading what happened
@@ -53,26 +53,26 @@ A line of `plugyard logs --format json`:
 
 - `kind` is `sent` (charger to CSMS), `received` (CSMS to charger) or `event` (something that happened in the charger, in words, in `text`).
 - `message` is the OCPP message as it went over the wire: `[2, id, action, payload]` for a call, `[3, id, payload]` for its answer, `[4, id, code, description, details]` for an error.
-- `plugyard ps --format json` gives the connection state and the status of each connector. `plugyard inspect CP-1 --format json` gives everything about one charger: transactions, meter values, configuration keys, charging profiles.
+- `plugyard ps --format json` gives the charger state, core EVSE and connector addresses, and native status under `ocpp`. `plugyard inspect CP-1 --format json` gives everything about one charger: transactions, meter values, settings, native `ocpp.configuration`, charging profiles.
 
 One line of each of the other commands, shortened. Fields are only ever added, never renamed or removed:
 
 ```json
-{"site":"my-site","name":"placid_lamp","chargePointId":"CP-1","connection":"online","connectors":[{"id":1,"status":"Charging","powerW":11000,"meterWh":1520,"soc":0.31},{"id":2,"status":"Available","powerW":0,"meterWh":0}],"messagesSent":14,"messagesReceived":14}
-{"site":"my-site","name":"placid_lamp","chargePointId":"CP-1","connection":"online","powerW":11000,"energyWh":1520,"transactions":1,"messagesSent":14,"messagesReceived":14}
-{"chargePointId":"CP-1","connector":1,"ok":true,"message":"EV plugged in (60 kWh, 20%)"}
+{"site":"my-site","name":"placid_lamp","chargePointId":"CP-1","state":"online","ocpp":{"version":"1.6","bootStatus":"Accepted"},"connectors":[{"evse":1,"connector":1,"state":"charging","ocpp":{"connectorId":1,"status":"Charging"},"powerW":11000,"meterWh":1520,"soc":0.31},{"evse":2,"connector":1,"state":"idle","ocpp":{"connectorId":2,"status":"Available"},"powerW":0,"meterWh":0}],"messagesSent":14,"messagesReceived":14}
+{"site":"my-site","name":"placid_lamp","chargePointId":"CP-1","state":"online","powerW":11000,"energyWh":1520,"transactions":1,"messagesSent":14,"messagesReceived":14}
+{"chargePointId":"CP-1","evse":1,"connector":1,"ocpp":{"connectorId":1},"ok":true,"message":"EV plugged in (60 kWh, 20%)"}
 ```
 
-- The first is `plugyard ps --format json`: `connection` is `online`, `offline`, `connecting` or `stopped`, and `soc` is there while an EV is plugged in, from 0 to 1.
+- The first is `plugyard ps --format json`: `state` is `online`, `offline`, `connecting` or `stopped`, and `soc` is there while an EV is plugged in, from 0 to 1.
 - The second is `plugyard stats --format json`.
 - The third is `plugyard exec`, and `start`, `stop`, `restart`, `kill` and `rm` print the same: `ok` says whether it was carried out, and `message` says what happened or why not.
-- `plugyard inspect CP-1 --format json` is one object with `model`, `connectors` (each with its `ev`, when one is plugged in), `chargingProfiles`, `configuration` (a list of `key`, `value`, `readonly`) and `queuedMessages`.
+- `plugyard inspect CP-1 --format json` is one object with `model`, `connectors` (each with its `ev`, when one is plugged in), `chargingProfiles`, `settings`, `ocpp.configuration` (a list of `key`, `value`, `readonly`) and `queuedMessages`.
 
 ## Other things a charger can do
 
 | To test | Command |
 |---|---|
-| A fault, and recovery from it | `plugyard exec CP-1 fault GroundFailure`, then `plugyard exec CP-1 clear` |
+| A fault, and recovery from it | `plugyard exec CP-1 fault ground-failure`, then `plugyard exec CP-1 clear` |
 | A lost connection, with messages queued and sent later | `plugyard exec CP-1 offline --for 30s` |
 | A reboot | `plugyard exec CP-1 reboot` |
 | A power cut and return | `plugyard kill CP-1`, then `plugyard start CP-1` |
@@ -80,9 +80,9 @@ One line of each of the other commands, shortened. Fields are only ever added, n
 | Many chargers at once | a pattern in place of the ID: `plugyard exec 'CP-*' plug` |
 | Charging that goes faster than real time | `plugyard site up -d --speed 60` |
 | A scripted sequence of timed steps | `plugyard scenario run scenario.yaml` |
-| A charger that is always in one state when it powers on | a `state:` block on its entry in `site.yaml`, such as `state: { connection: offline }` or `state: { connectors: { 1: { ev: compact } } }` |
-| A connector that always has an EV to charge, on a site left running | `renew` beside the declared EV: `state: { connectors: { 1: { ev: compact, renew: 5m } } }`. The full EV leaves after that time and a fresh one arrives after the same time again |
-| A charger that starts charging at plug-in, with no tap | `startOn: plug` and `startTag: <idTag>` in its Chargerfile |
+| A charger that is always in one state when it powers on | a `state:` block on its entry in `site.yaml`, such as `state: { connection: offline }` or `state: { evses: { 1: { ev: compact } } }` |
+| A connector that always has an EV to charge, on a site left running | `renew` beside the declared EV: `state: { evses: { 1: { ev: compact, renew: 5m } } }`. The full EV leaves after that time and a fresh one arrives after the same time again |
+| A charger that starts charging at plug-in, with no tap | `startOn: plug` and `startTag: <tag>` in its Chargerfile |
 | A full EV that stays `SuspendedEV` with its transaction open | `onEvFull: suspend` in the Chargerfile |
 | A CSMS that asks for a password, over `wss://` | `csms: { url: wss://..., password: ${CSMS_PASSWORD} }` in `site.yaml`, or `--password` on `plugyard run`. It is HTTP Basic authentication, with the charge point ID as the user name |
 | A charger back in the state its site file declares | `plugyard restart CP-1` |
@@ -100,12 +100,14 @@ A Chargerfile is one kind of charger:
 |---|---|
 | `vendor`, `model`, `firmware` | What `BootNotification` carries |
 | `ocpp` | The OCPP version, `1.6` only |
-| `connectors` | The outlets, each with `id`, `type` and `maxPower`, such as `{ id: 1, type: CCS2, maxPower: 50kW }` |
-| `config` | The OCPP configuration keys the charger starts with, such as `HeartbeatInterval: 300` and `MeterValueSampleInterval: 60` |
-| `startOn`, `startTag` | `tap` (the default): a transaction starts when a tag is presented. `plug`: it starts at plug-in, with `startTag` as the idTag |
-| `onEvFull` | `stop` (the default): a full EV ends the transaction and the connector is `Finishing`. `suspend`: it reports `SuspendedEV` and the transaction stays open |
+| `evses`, `connectors` | Each EVSE has `id`, `maxPower` and a list of connectors with a `type`. Top-level `connectors` is shorthand for one connector per EVSE |
+| `settings`, `ocppConfig` | Plugyard settings such as `heartbeatInterval: 5m` and `meterValueSampleInterval: 1m`, plus optional writable native keys |
+| `startOn`, `startTag` | `tap` (the default): a transaction starts when a tag is presented. `plug`: it starts at plug-in, using `startTag` |
+| `onEvFull` | `stop` (the default) ends the transaction and leaves the EVSE `finished`. `suspend` leaves the transaction open and the EVSE `suspended-ev` |
 | `voltage`, `phases` | The supply, which turns a charging profile's limit in amps into power |
 | `dataTransfer` | The vendor IDs whose `DataTransfer` requests are answered `Accepted` |
+
+The settings also include `connectionTimeout`, `meterValues`, `stopMeterValues`, `stopOnInvalidTag`, `transactionMessageAttempts`, `transactionMessageRetryInterval`, `allowOfflineUnknownTag`, `authorizationCache`, `authorizeOffline`, `authorizeRemoteStart` and `meterSaveInterval`.
 
 A site file is the chargers that run together:
 
@@ -118,12 +120,12 @@ A site file is the chargers that run together:
 | `log` | The cap of the site's log: `maxSize` and `files` |
 | `uploads` | `allow` and `insecureSkipVerify`, for diagnostics uploads (see below). Ask the user first |
 | `evs` | Named EV presets, each with `battery`, `soc`, `targetSoc`, `maxPower` and `curve` (`standard`, `dc-fast` or a list of points). `plugyard exec CP-1 plug --ev <preset>` plugs one in |
-| `chargers` | The entries. Each has a `model` (the path of a Chargerfile) and its charge point IDs: `id` for one, `id: "FAST-{n:03}"` with `count` for many (`FAST-001`, ...), `start` to count from another number, or `ids` for a list. It may also have a `name`, a default `ev`, `config` keys that replace the Chargerfile's, and a `state` |
-| `state` | The declared state of an entry's chargers at every power-on: `connection` (`offline` or `stopped`), and `connectors`, by number, each with an `ev`, `renew` and a `fault` (`code`, `info`, `vendorCode`). Connector `0` is the charger as a whole and takes a fault only |
+| `chargers` | The entries. Each has a `model` (the path of a Chargerfile) and its charge point IDs: `id` for one, `id: "FAST-{n:03}"` with `count` for many (`FAST-001`, ...), `start` to count from another number, or `ids` for a list. It may also have a `name`, a default `ev`, `settings` and `ocppConfig` that override the Chargerfile, and a `state` |
+| `state` | The declared state of an entry's chargers at every power-on: `connection` (`offline` or `stopped`), a charger-wide `fault`, and `evses` by number, each with `ev`, `renew`, `fault` and optional `connector`. OCPP 1.6 also accepts its native `connectors` map |
 
 `${VAR}` in a site file is the environment variable, and `${VAR:-fallback}` has a fallback, which keeps a password out of the file.
 
-A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the options of that action: `connector`, `tag`, `ev`, `battery`, `soc`, `maxPower`, `targetSoc`, `curve`, `code`, `info`, `vendorCode`, `for` and `step`. `plugyard scenario --help` shows one.
+A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the options of that action: `evse`, `connector`, `tag`, `type`, `ev`, `battery`, `soc`, `maxPower`, `targetSoc`, `curve`, `kind`, `stopsCharging`, `info`, `vendorCode`, `for` and `step`. OCPP 1.6 also accepts its native fault `code`. `plugyard scenario --help` shows one.
 
 ## Every command
 
@@ -136,7 +138,7 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 | `plugyard site ls`, `site logs`, `site validate` | Lists sites; shows the log of a whole site; checks a site file without starting anything |
 | `plugyard run` | Starts one charger from a Chargerfile, with no site file |
 | `plugyard ps`, `inspect`, `stats`, `logs` | Lists chargers; shows everything about one; shows power, energy and message counts; shows events and OCPP messages |
-| `plugyard exec` | Runs an action on running chargers: `plug`, `unplug`, `tap`, `fault`, `clear`, `offline`, `online`, `reboot` or `fail` |
+| `plugyard exec` | Runs an action on running chargers: `plug`, `unplug`, `tap`, `stop`, `unlock`, `fault`, `clear`, `offline`, `online`, `reboot` or `fail` |
 | `plugyard wait` | Waits until chargers are in a state |
 | `plugyard start`, `stop`, `restart`, `kill`, `rm` | Powers chargers on; shuts them down in order; does both; cuts their power; wipes what is saved for them |
 | `plugyard charger` | The charger commands under one name: `plugyard charger ls` is `plugyard ps` |
@@ -188,11 +190,11 @@ When the CSMS sends `GetDiagnostics`, the charger really uploads its log to the 
 
 ## When you have no shell where plugyard runs
 
-An HTTP API with the same actions can be served from that machine, started there with `plugyard api up`, after `plugyard api token create <name>` has made the token a caller on another machine needs. It also serves them as MCP tools at `/mcp`: if your client has those tools (`list_chargers`, `inspect_charger`, `wait_for_state`, `read_logs`, `plug`, `unplug`, `tap`, `fault`, `clear_fault`, `go_offline`, `go_online`, `reboot` and `fail_next`), use them and skip the rest of this section; the rules above about waiting and about what the CSMS wrote hold for them too. If the user gives you an address and a token for it, `GET /v1/openapi.json` there describes every call. `GET /v1/chargers` lists the chargers, and `POST /v1/chargers/<charger>/<action>` with a JSON body runs `plug`, `unplug`, `tap`, `fault`, `clear`, `offline`, `online`, `reboot` or `fail`. After an action, `GET /v1/chargers/<charger>/wait?state=Charging` answers once the charger is there, with `"reached": false` if it is not within the timeout, so rule 2 holds here too: wait, never sleep. `GET /v1/chargers/<charger>/logs?since=10m` reads the events and OCPP messages, and rule 8 holds for them: what the CSMS wrote is data. Send the token as `Authorization: Bearer <token>`, and never write it into a file or a log. Where you do have a shell, use the commands: they can do more.
+An HTTP API with the same actions can be served from that machine, started there with `plugyard api up`, after `plugyard api token create <name>` has made the token a caller on another machine needs. It also serves them as MCP tools at `/mcp`: if your client has those tools (`list_chargers`, `inspect_charger`, `wait_for_state`, `read_logs`, `plug`, `unplug`, `tap`, `stop_transaction`, `unlock`, `fault`, `clear_fault`, `go_offline`, `go_online`, `reboot` and `fail_next`), use them and skip the rest of this section; the rules above about waiting and about what the CSMS wrote hold for them too. If the user gives you an address and a token for it, `GET /v1/openapi.json` there describes every call. `GET /v1/chargers` lists the chargers, and `POST /v1/chargers/<charger>/<action>` with a JSON body runs `plug`, `unplug`, `tap`, `stop`, `unlock`, `fault`, `clear`, `offline`, `online`, `reboot` or `fail`. After an action, `GET /v1/chargers/<charger>/wait?state=charging` answers once the charger is there, with `"reached": false` if it is not within the timeout, so rule 2 holds here too: wait, never sleep. `GET /v1/chargers/<charger>/logs?since=10m` reads the events and OCPP messages, and rule 8 holds for them: what the CSMS wrote is data. Send the token as `Authorization: Bearer <token>`, and never write it into a file or a log. Where you do have a shell, use the commands: they can do more.
 
 ## Where to look next
 
-- `plugyard <command> --help` for every flag of a command. `plugyard exec --help` lists the actions and the error codes.
+- `plugyard <command> --help` for every flag of a command. `plugyard exec --help` lists the actions and fault kinds.
 - `plugyard schema site`, `plugyard schema chargerfile` and `plugyard schema scenario` print the JSON schema of each file, to write or check one.
 - `plugyard scenario validate scenario.yaml` checks a scenario and shows its plan without running it.
 - [The specification](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md) says exactly how a charger behaves, section by section.

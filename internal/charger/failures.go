@@ -3,6 +3,7 @@ package charger
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
@@ -10,12 +11,91 @@ import (
 
 // Fault is something wrong with a connector, or with the charger as a whole.
 type Fault struct {
-	// Code is one of the OCPP 1.6 error codes, such as GroundFailure.
-	Code string `json:"code"`
+	Kind string `json:"kind,omitempty"`
+	// Code accepts the native spelling in older files and action bodies.
+	Code          string `json:"code,omitempty"`
+	StopsCharging *bool  `json:"stopsCharging,omitempty"`
 	// Info is free text about the fault.
 	Info string `json:"info,omitempty"`
 	// VendorCode is the vendor's own code for the fault.
 	VendorCode string `json:"vendorCode,omitempty"`
+}
+
+type faultKind struct {
+	name          string
+	code          string
+	keepsCharging bool
+}
+
+var faultKinds = []faultKind{
+	{"ground-failure", "GroundFailure", false},
+	{"over-current", "OverCurrentFailure", false},
+	{"over-voltage", "OverVoltage", false},
+	{"under-voltage", "UnderVoltage", false},
+	{"high-temperature", "HighTemperature", false},
+	{"connector-lock-failure", "ConnectorLockFailure", false},
+	{"ev-communication-error", "EVCommunicationError", false},
+	{"power-switch-failure", "PowerSwitchFailure", false},
+	{"power-meter-failure", "PowerMeterFailure", false},
+	{"internal-error", "InternalError", false},
+	{"reader-failure", "ReaderFailure", true},
+	{"weak-signal", "WeakSignal", true},
+	{"local-list-conflict", "LocalListConflict", true},
+	{"reset-failure", "ResetFailure", true},
+	{"other", "OtherError", false},
+}
+
+func FaultKinds() string {
+	names := make([]string, 0, len(faultKinds))
+	for _, f := range faultKinds {
+		names = append(names, f.name)
+	}
+	return strings.Join(names, ", ")
+}
+
+func (f Fault) word() string {
+	if f.Kind != "" {
+		return f.Kind
+	}
+	return f.Code
+}
+
+func (f Fault) kind() faultKind {
+	for _, k := range faultKinds {
+		if word := f.word(); word == k.name || word == k.code {
+			return k
+		}
+	}
+	return faultKind{}
+}
+
+// NormalizeFault translates either accepted spelling to the core fault.
+func NormalizeFault(f Fault) (Fault, error) {
+	kind := f.kind()
+	switch {
+	case f.Kind != "" && f.Code != "":
+		return Fault{}, errors.New("give either kind or code for the fault")
+	case kind.name == "":
+		return Fault{}, fmt.Errorf("unknown fault %q: use %s", f.word(), FaultKinds())
+	case len(f.Info) > 50 || len(f.VendorCode) > 50:
+		return Fault{}, errors.New("the info and the vendor code may each be 50 characters at most")
+	}
+	f.Kind, f.Code = kind.name, ""
+	return f, nil
+}
+
+func (f *Fault) Stops() bool {
+	if f == nil {
+		return false
+	}
+	if f.StopsCharging != nil {
+		return *f.StopsCharging
+	}
+	return !f.kind().keepsCharging
+}
+
+func (f Fault) OCPPCode() string {
+	return f.kind().code
 }
 
 // reboot is a request to reboot the charger.
@@ -48,7 +128,8 @@ func describe(k *connector) string {
 // Fault makes a connector, or with connector 0 the charger as a whole,
 // report a fault. A transaction running there ends.
 func (c *Charger) Fault(connectorID int, fault Fault) (string, error) {
-	if err := checkFault(fault); err != nil {
+	fault, err := NormalizeFault(fault)
+	if err != nil {
 		return "", err
 	}
 
@@ -64,14 +145,25 @@ func (c *Charger) Fault(connectorID int, fault Fault) (string, error) {
 
 	k.fault = &fault
 	c.dirty = true
-	outcome := "fault " + fault.Code + " reported"
-	c.event("%s: fault %s", describe(k), fault.Code)
+	outcome := "fault " + fault.OCPPCode() + " reported"
+	c.event("%s: fault %s", describe(k), fault.OCPPCode())
 
-	// A fault of the whole charger ends every transaction.
+	if !fault.Stops() {
+		c.reportStatus(k)
+		return outcome, nil
+	}
+
 	affected := []*connector{k}
 	if k.id == 0 {
 		affected = c.connectors
 	}
+	outcome += c.stopForFault(affected)
+	c.reportStatus(k)
+	return outcome, nil
+}
+
+func (c *Charger) stopForFault(affected []*connector) string {
+	outcome := ""
 	for _, a := range affected {
 		if a.pending != nil {
 			a.pending.timer.Stop()
@@ -82,8 +174,76 @@ func (c *Charger) Fault(connectorID int, fault Fault) (string, error) {
 		}
 		c.reportStatus(a)
 	}
-	c.reportStatus(k)
+	return outcome
+}
+
+func (c *Charger) evseConnectors(evse int) []*connector {
+	var connectors []*connector
+	for _, k := range c.connectors {
+		if k.EVSE == evse {
+			connectors = append(connectors, k)
+		}
+	}
+	return connectors
+}
+
+// FaultEVSE applies a fault to every connector belonging to the EVSE.
+func (c *Charger) FaultEVSE(evse int, fault Fault) (string, error) {
+	fault, err := NormalizeFault(fault)
+	if err != nil {
+		return "", err
+	}
+	connectors := c.evseConnectors(evse)
+	if len(connectors) == 0 {
+		return "", fmt.Errorf("the charger has no EVSE %d", evse)
+	}
+	if len(connectors) == 1 {
+		return c.Fault(connectors[0].id, fault)
+	}
+	c.mu.Lock()
+	defer c.unlock()
+	if c.off {
+		return "", errOff
+	}
+	for _, k := range connectors {
+		k.evseFault = &fault
+	}
+	c.dirty = true
+	c.event("EVSE %d: fault %s", evse, fault.OCPPCode())
+	outcome := "fault " + fault.OCPPCode() + " reported"
+	if fault.Stops() {
+		return outcome + c.stopForFault(connectors), nil
+	}
+	for _, k := range connectors {
+		c.reportStatus(k)
+	}
 	return outcome, nil
+}
+
+func (c *Charger) ClearEVSEFault(evse int) (string, error) {
+	connectors := c.evseConnectors(evse)
+	if len(connectors) == 0 {
+		return "", fmt.Errorf("the charger has no EVSE %d", evse)
+	}
+	if len(connectors) == 1 {
+		return c.ClearFault(connectors[0].id)
+	}
+	c.mu.Lock()
+	defer c.unlock()
+	if c.off {
+		return "", errOff
+	}
+	fault := connectors[0].evseFault
+	if fault == nil {
+		return "", fmt.Errorf("EVSE %d has no fault", evse)
+	}
+	for _, k := range connectors {
+		k.evseFault = nil
+		c.reportStatus(k)
+	}
+	c.dirty = true
+	c.event("EVSE %d: fault %s cleared", evse, fault.OCPPCode())
+	return fmt.Sprintf("fault %s cleared", fault.OCPPCode()), nil
 }
 
 // ClearFault recovers a connector, or the charger as a whole, from its
@@ -101,7 +261,7 @@ func (c *Charger) ClearFault(connectorID int) (string, error) {
 	if k.fault == nil {
 		return "", fmt.Errorf("%s has no fault", describe(k))
 	}
-	code := k.fault.Code
+	code := k.fault.OCPPCode()
 	k.fault = nil
 	c.dirty = true
 	c.event("%s: fault %s cleared", describe(k), code)

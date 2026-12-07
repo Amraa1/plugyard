@@ -8,12 +8,29 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
+
+// DefaultTagType is used when the caller supplies no type.
+const DefaultTagType = "ISO14443"
+
+// TagTypes are the plugyard tag types. An omitted type means ISO14443.
+var TagTypes = []string{"Central", "DirectPayment", "eMAID", "EVCCID", "ISO14443", "ISO15693", "KeyCode", "Local", "MacAddress", "NoAuthorization", "VIN"}
+
+func TagType(value string) (string, error) {
+	if value == "" {
+		return DefaultTagType, nil
+	}
+	for _, name := range TagTypes {
+		if value == name {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("unknown tag type %q: use %s", value, strings.Join(TagTypes, ", "))
+}
 
 // Behavior settings accepted in a Chargerfile.
 const (
@@ -38,13 +55,20 @@ type Model struct {
 	Name     string
 	Firmware string
 	// OCPP is the OCPP version the charger speaks. Empty means the default.
-	OCPP       string
+	OCPP string
+	// EVSEs are the charger's EVSEs, numbered from 1, each with its
+	// connectors.
+	EVSEs []EVSE
+	// Connectors lists every connector of every EVSE, in order, as OCPP 1.6
+	// numbers them: from 1 across the whole charger.
 	Connectors []Connector
-	// Config holds the default values of OCPP configuration keys.
-	Config   map[string]string
-	OnEvFull string // OnEvFullStop or OnEvFullSuspend
-	StartOn  string // StartOnTap or StartOnPlug
-	StartTag string // idTag used when StartOn is StartOnPlug
+	// Config is read from saved models created before settings existed.
+	Config     map[string]string `json:",omitempty"`
+	Settings   map[string]string `json:"settings,omitempty"`
+	OCPPConfig map[string]string `json:"ocppConfig,omitempty"`
+	OnEvFull   string            // OnEvFullStop or OnEvFullSuspend
+	StartOn    string            // StartOnTap or StartOnPlug
+	StartTag   string            // tag used when StartOn is StartOnPlug
 	// DataTransfer lists the vendor IDs whose DataTransfer requests from the
 	// CSMS the charger accepts.
 	DataTransfer []string
@@ -85,11 +109,95 @@ func (m *Model) Supply() (voltage float64, phases int) {
 	return voltage, phases
 }
 
-// Connector is a numbered outlet on a charger.
-type Connector struct {
+// EVSE is a part of a charger that charges one EV at a time, through one
+// of its connectors.
+type EVSE struct {
 	ID       int
-	Type     string
 	MaxPower Power
+	// Connectors are the EVSE's connectors, in order.
+	Connectors []Connector
+}
+
+// Connector is an outlet of an EVSE.
+type Connector struct {
+	// ID is the connector's number across the whole charger, from 1, as OCPP
+	// 1.6 numbers connectors.
+	ID int
+	// EVSE is the number of the EVSE the connector belongs to, and InEVSE
+	// its number within that EVSE, from 1.
+	EVSE   int
+	InEVSE int
+	Type   string
+	// MaxPower is the most power the connector's EVSE delivers.
+	MaxPower Power
+}
+
+// EVSE returns the EVSE with the given number, or nil.
+func (m *Model) EVSE(id int) *EVSE {
+	if id < 1 || id > len(m.EVSEs) {
+		return nil
+	}
+	return &m.EVSEs[id-1]
+}
+
+// Connector returns the connector with the given number across the whole
+// charger, or nil.
+func (m *Model) Connector(id int) *Connector {
+	if id < 1 || id > len(m.Connectors) {
+		return nil
+	}
+	return &m.Connectors[id-1]
+}
+
+// Place is a connector's address within the charger.
+type Place struct {
+	EVSE      int `json:"evse,omitempty"`
+	Connector int `json:"connector,omitempty"`
+}
+
+func (mc Connector) Place() Place {
+	if mc.EVSE == 0 {
+		return Place{EVSE: mc.ID, Connector: 1}
+	}
+	return Place{EVSE: mc.EVSE, Connector: mc.InEVSE}
+}
+
+// NativeConnector finds the OCPP 1.6 connector for a core address.
+func (m *Model) NativeConnector(place Place) *Connector {
+	for i := range m.Connectors {
+		mc := &m.Connectors[i]
+		if mc.Place() == place {
+			return mc
+		}
+	}
+	return nil
+}
+
+// Upgrade fills in the EVSEs of a model saved before models had them, when
+// every connector was an EVSE of its own. It does nothing to a model that
+// has EVSEs.
+func (m *Model) Upgrade() {
+	if len(m.EVSEs) > 0 {
+		return
+	}
+	for i := range m.Connectors {
+		mc := &m.Connectors[i]
+		mc.EVSE, mc.InEVSE = mc.ID, 1
+		m.EVSEs = append(m.EVSEs, EVSE{ID: mc.ID, MaxPower: mc.MaxPower, Connectors: []Connector{*mc}})
+	}
+}
+
+// link numbers the connectors of the EVSEs and lists them in Connectors.
+func (m *Model) link() {
+	m.Connectors = nil
+	for i := range m.EVSEs {
+		e := &m.EVSEs[i]
+		for j := range e.Connectors {
+			mc := &e.Connectors[j]
+			mc.ID, mc.EVSE, mc.InEVSE, mc.MaxPower = len(m.Connectors)+1, e.ID, j+1, e.MaxPower
+			m.Connectors = append(m.Connectors, *mc)
+		}
+	}
 }
 
 // Power is an amount of electrical power in watts.
@@ -136,8 +244,11 @@ type file struct {
 	Vendor     string          `yaml:"vendor"`
 	Model      string          `yaml:"model"`
 	Firmware   string          `yaml:"firmware"`
+	EVSEs      []fileEVSE      `yaml:"evses"`
 	Connectors []fileConnector `yaml:"connectors"`
-	Config     map[string]any  `yaml:"config"`
+	Config     yaml.Node       `yaml:"config"`
+	Settings   map[string]any  `yaml:"settings"`
+	OCPPConfig map[string]any  `yaml:"ocppConfig"`
 	OnEvFull   string          `yaml:"onEvFull"`
 	StartOn    string          `yaml:"startOn"`
 	StartTag   string          `yaml:"startTag"`
@@ -148,10 +259,23 @@ type file struct {
 	Phases       *int     `yaml:"phases"`
 }
 
+// fileConnector is an entry of the connectors shorthand, which declares an
+// EVSE with one connector.
 type fileConnector struct {
 	ID       int    `yaml:"id"`
 	Type     string `yaml:"type"`
 	MaxPower string `yaml:"maxPower"`
+}
+
+type fileEVSE struct {
+	ID         int                 `yaml:"id"`
+	MaxPower   string              `yaml:"maxPower"`
+	Connectors []fileEVSEConnector `yaml:"connectors"`
+}
+
+type fileEVSEConnector struct {
+	ID   *int   `yaml:"id"`
+	Type string `yaml:"type"`
 }
 
 // Load reads and validates the Chargerfile at path.
@@ -189,7 +313,6 @@ func Parse(data []byte) (*Model, error) {
 		Vendor:   strings.TrimSpace(f.Vendor),
 		Name:     strings.TrimSpace(f.Model),
 		Firmware: strings.TrimSpace(f.Firmware),
-		Config:   map[string]string{},
 		OnEvFull: f.OnEvFull,
 		StartOn:  f.StartOn,
 		StartTag: f.StartTag,
@@ -233,40 +356,66 @@ func Parse(data []byte) (*Model, error) {
 	requireText("model", m.Name, maxModelLen)
 	requireText("firmware", m.Firmware, maxFirmwareLen)
 
-	if len(f.Connectors) == 0 {
-		problem("connectors: at least one connector is required")
+	maxPower := func(at, text string) Power {
+		power, err := ParsePower(text)
+		switch {
+		case text == "":
+			problem("%s: maxPower is required", at)
+		case err != nil:
+			problem("%s: maxPower: %v", at, err)
+		}
+		return power
+	}
+	switch {
+	case f.EVSEs != nil && f.Connectors != nil:
+		problem("evses and connectors: give one of them; connectors is a shorthand for EVSEs with one connector each")
+	case len(f.EVSEs) == 0 && len(f.Connectors) == 0:
+		problem("evses: at least one EVSE is required (or connectors, for EVSEs with one connector each)")
 	}
 	for i, fc := range f.Connectors {
-		// OCPP 1.6 numbers connectors from 1 with no gaps.
+		at := fmt.Sprintf("connectors[%d]", i)
 		if fc.ID != i+1 {
-			problem("connectors[%d]: id is %d, want %d (connectors are numbered from 1 in order)", i, fc.ID, i+1)
+			problem("%s: id is %d, want %d (connectors are numbered from 1 in order)", at, fc.ID, i+1)
 		}
 		if strings.TrimSpace(fc.Type) == "" {
-			problem("connectors[%d]: type is required", i)
+			problem("%s: type is required", at)
 		}
-		power, err := ParsePower(fc.MaxPower)
-		if fc.MaxPower == "" {
-			problem("connectors[%d]: maxPower is required", i)
-		} else if err != nil {
-			problem("connectors[%d]: maxPower: %v", i, err)
-		}
-		m.Connectors = append(m.Connectors, Connector{ID: fc.ID, Type: strings.TrimSpace(fc.Type), MaxPower: power})
+		m.EVSEs = append(m.EVSEs, EVSE{
+			ID:         i + 1,
+			MaxPower:   maxPower(at, fc.MaxPower),
+			Connectors: []Connector{{Type: strings.TrimSpace(fc.Type)}},
+		})
 	}
+	for i, fe := range f.EVSEs {
+		at := fmt.Sprintf("evses[%d]", i)
+		if fe.ID != i+1 {
+			problem("%s: id is %d, want %d (EVSEs are numbered from 1 in order)", at, fe.ID, i+1)
+		}
+		e := EVSE{ID: i + 1, MaxPower: maxPower(at, fe.MaxPower)}
+		if len(fe.Connectors) == 0 {
+			problem("%s: connectors: at least one connector is required", at)
+		}
+		for j, fc := range fe.Connectors {
+			cat := fmt.Sprintf("%s.connectors[%d]", at, j)
+			if fc.ID != nil && *fc.ID != j+1 {
+				problem("%s: id is %d, want %d (the connectors of an EVSE are numbered from 1 in order)", cat, *fc.ID, j+1)
+			}
+			if strings.TrimSpace(fc.Type) == "" {
+				problem("%s: type is required", cat)
+			}
+			e.Connectors = append(e.Connectors, Connector{Type: strings.TrimSpace(fc.Type)})
+		}
+		m.EVSEs = append(m.EVSEs, e)
+	}
+	m.link()
 
-	keys := make([]string, 0, len(f.Config))
-	for key := range f.Config {
-		keys = append(keys, key)
+	if f.Config.Kind != 0 {
+		problem("config: use settings for plugyard settings and ocppConfig for native configuration keys")
 	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		switch v := f.Config[key].(type) {
-		case string:
-			m.Config[key] = v
-		case int, int64, uint64, float64, bool:
-			m.Config[key] = fmt.Sprint(v)
-		default:
-			problem("config.%s: want a single value such as a number, true/false or text", key)
-		}
+	var configErr error
+	m, configErr = m.WithConfiguration(f.Settings, f.OCPPConfig)
+	if configErr != nil {
+		problems = append(problems, configErr)
 	}
 
 	switch m.OnEvFull {

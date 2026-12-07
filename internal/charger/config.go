@@ -175,8 +175,10 @@ func baseConfig(m *model.Model) map[string]string {
 	for key, value := range defaultConfig {
 		config[key] = value
 	}
-	for key, value := range m.Config {
-		config[key] = value
+	for key, value := range model.MergeConfiguration(m.Config, m.Settings, m.OCPPConfig) {
+		if !model.ReadOnlyConfig(key) {
+			config[key] = value
+		}
 	}
 	config["NumberOfConnectors"] = strconv.Itoa(len(m.Connectors))
 	return config
@@ -195,7 +197,7 @@ type ConfigKey struct {
 func Configuration(m *model.Model, st *State) []ConfigKey {
 	config := baseConfig(m)
 	if st != nil {
-		for key, value := range st.Config {
+		for key, value := range model.MergeConfiguration(st.Config, st.Settings, st.OCPPConfig) {
 			config[key] = value
 		}
 	}
