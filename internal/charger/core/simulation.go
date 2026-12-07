@@ -27,6 +27,7 @@ type Connector struct {
 	HeldByEVSE  bool
 	HeldByEV    bool
 	EV          *ev.EV
+	CableLocked bool
 	AcceptedTag bool
 	Tx          *TxState
 	Delivering  bool
@@ -36,8 +37,9 @@ type Connector struct {
 
 // EVSE groups the outlets which share one energy supply.
 type EVSE struct {
-	Connectors []*Connector
-	Fault      *Fault
+	Connectors  []*Connector
+	Fault       *Fault
+	Inoperative bool
 }
 
 func NewConnector(place model.Place, maxPower float64) *Connector {
@@ -68,6 +70,7 @@ func (k *Connector) Plug(params ev.Params) {
 
 func (k *Connector) Unplug() {
 	k.EV = nil
+	k.CableLocked = false
 	k.Finishing = false
 	k.Renewal = nil
 }

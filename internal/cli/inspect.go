@@ -93,6 +93,7 @@ type inspectedConnector struct {
 	OCPP               charger.ConnectorOCPP `json:"ocpp"`
 	State              string                `json:"state"`
 	CablePlugged       bool                  `json:"cablePlugged"`
+	CableLocked        bool                  `json:"cableLocked,omitempty"`
 	TagAccepted        bool                  `json:"tagAccepted"`
 	TransactionRunning bool                  `json:"transactionRunning"`
 	Type               string                `json:"type"`
@@ -276,20 +277,21 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 			saved[k.NativeID(m)] = k
 		}
 	}
-	shown := map[int]charger.ConnectorSnapshot{}
+	shown := map[model.Place]charger.ConnectorSnapshot{}
 	for _, k := range now.Connectors {
-		shown[k.OCPP.ConnectorID] = k
+		shown[k.Place] = k
 	}
 
 	for _, mc := range m.Connectors {
 		k := inspectedConnector{Place: mc.Place(), Type: mc.Type, MaxPowerW: float64(mc.MaxPower)}
-		if snap, ok := shown[mc.ID]; ok {
+		if snap, ok := shown[k.Place]; ok {
 			k.State, k.OCPP, k.PowerW, k.MeterWh = snap.State, snap.OCPP, snap.PowerW, snap.MeterWh
 			k.CablePlugged, k.TagAccepted, k.TransactionRunning = snap.CablePlugged, snap.TagAccepted, snap.TransactionRunning
+			k.CableLocked = snap.CableLocked
 			k.Fault = snap.Fault
 		}
 		if ks, ok := saved[mc.ID]; ok {
-			k.Unavailable = ks.Inoperative
+			k.Unavailable = ks.Inoperative || details.State.Inoperative || details.State.EVSEUnavailable[k.EVSE]
 			if ks.EV != nil {
 				k.EV = &inspectedEV{
 					SoC:       ks.EV.SoC,
@@ -297,7 +299,7 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 					BatteryWh: ks.EV.Params.BatteryWh,
 					MaxPowerW: ks.EV.Params.MaxPowerW,
 				}
-				if snap, ok := shown[mc.ID]; ok && snap.SoC != nil {
+				if snap, ok := shown[k.Place]; ok && snap.SoC != nil {
 					k.EV.SoC = *snap.SoC
 				}
 			}

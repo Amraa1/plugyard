@@ -30,6 +30,12 @@ const (
 // or a CallError to answer with an error. A nil payload is sent as {}.
 type Handler func(ctx context.Context, action string, payload json.RawMessage) (any, *CallError)
 
+// Reply can schedule follow-up work after its CALLRESULT has been sent.
+type Reply struct {
+	Payload any
+	After   func()
+}
+
 // Options configure a Conn.
 type Options struct {
 	// Handler answers incoming calls. Without one, every call is answered
@@ -56,6 +62,13 @@ type DialOptions struct {
 // ErrClosed is returned by Call when the connection is closed before the
 // answer arrives.
 var ErrClosed = errors.New("ocppj: connection closed")
+
+type HandshakeError struct {
+	StatusCode int
+	Status     string
+}
+
+func (e *HandshakeError) Error() string { return "the CSMS answered HTTP " + e.Status }
 
 // Conn is one OCPP-J connection. Both ends of a connection use the same type:
 // each may call the other and must answer the other's calls.
@@ -118,7 +131,7 @@ func Dial(ctx context.Context, url string, opts DialOptions) (*Conn, error) {
 	ws, resp, err := websocket.Dial(ctx, url, dialOpts)
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
-			return nil, fmt.Errorf("the CSMS answered HTTP %s", resp.Status)
+			return nil, &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status}
 		}
 		return nil, err
 	}
@@ -282,12 +295,18 @@ func (c *Conn) handle(ctx context.Context, call Message) {
 		c.answerError(ctx, call.ID, callErr)
 		return
 	}
+	var after func()
+	if reply, ok := result.(Reply); ok {
+		result, after = reply.Payload, reply.After
+	}
 	body, err := marshalPayload(result)
 	if err != nil {
 		c.answerError(ctx, call.ID, &CallError{Code: ErrInternalError, Description: err.Error()})
 		return
 	}
-	_ = c.write(ctx, Message{Type: TypeCallResult, ID: call.ID, Payload: body})
+	if err := c.write(ctx, Message{Type: TypeCallResult, ID: call.ID, Payload: body}); err == nil && after != nil {
+		after()
+	}
 }
 
 func (c *Conn) answerError(ctx context.Context, id string, e *CallError) {

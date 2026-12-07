@@ -1,6 +1,6 @@
 # plugyard
 
-> plugyard simulates EV chargers that speak OCPP 1.6J, so that a CSMS (the server that manages chargers) can be developed and tested without hardware. It is one program with a command line like Docker's. This guide is for AI agents that drive it. `plugyard agents` prints the copy that matches the installed version.
+> plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so that a CSMS (the server that manages chargers) can be developed and tested without hardware. It is one program with a command line like Docker's. This guide is for AI agents that drive it. `plugyard agents` prints the copy that matches the installed version.
 
 Install: https://github.com/Amraa1/plugyard#install. `plugyard version` prints the installed version.
 
@@ -99,15 +99,17 @@ A Chargerfile is one kind of charger:
 | Key | Sets |
 |---|---|
 | `vendor`, `model`, `firmware` | What `BootNotification` carries |
-| `ocpp` | The OCPP version, `1.6` only |
+| `ocpp` | The OCPP version, `1.6` (default, also `1.6J`) or `2.0.1`. A site can mix versions. Use `evse` in shared scenarios. |
 | `evses`, `connectors` | Each EVSE has `id`, `maxPower` and a list of connectors with a `type`. Top-level `connectors` is shorthand for one connector per EVSE |
 | `settings`, `ocppConfig` | Plugyard settings such as `heartbeatInterval: 5m` and `meterValueSampleInterval: 1m`, plus optional writable native keys |
-| `startOn`, `startTag` | `tap` (the default): a transaction starts when a tag is presented. `plug`: it starts at plug-in, using `startTag` |
+| `startOn`, `startTag` | `tap` (default) uses a presented tag. `plug` uses the configured `startTag`, or `NoAuthorization` when the tag is omitted on 2.0.1. |
 | `onEvFull` | `stop` (the default) ends the transaction and leaves the EVSE `finished`. `suspend` leaves the transaction open and the EVSE `suspended-ev` |
 | `voltage`, `phases` | The supply, which turns a charging profile's limit in amps into power |
 | `dataTransfer` | The vendor IDs whose `DataTransfer` requests are answered `Accepted` |
 
 The settings also include `connectionTimeout`, `meterValues`, `stopMeterValues`, `stopOnInvalidTag`, `transactionMessageAttempts`, `transactionMessageRetryInterval`, `allowOfflineUnknownTag`, `authorizationCache`, `authorizeOffline`, `authorizeRemoteStart` and `meterSaveInterval`.
+
+On 2.0.1, set `settings.txStartPoints` or `settings.txStopPoints` to configure transaction boundaries. Use `startMeterValues` to select measurands for the first transaction event and `alignedMeterInterval` and `alignedMeterValues` for clock-aligned meter readings. Declare vendor passthrough variables in the Chargerfile's `ocppConfig` list using `component`, `variable`, and `value`, with optional `evse`, `connector`, `componentInstance`, and `variableInstance`. For a 2.0.1 security profile 2 CSMS, use `wss://` and set the CSMS `password`.
 
 A site file is the chargers that run together:
 
@@ -154,7 +156,7 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 
 Do not look for these; tell the user that plugyard does not have them.
 
-- OCPP 2.0.1. Only OCPP 1.6J.
+- Smart charging, firmware and diagnostics for OCPP 2.0.1. For the 2.0.1 messages and Chargerfile settings available today, see [the protocol reference](docs/SPEC.md#ocpp-201).
 - Local authorization lists and reservations.
 - A real firmware download. An update reports its statuses and fetches no file.
 - Client certificates (security profile 3), and SFTP uploads that log in with a key.

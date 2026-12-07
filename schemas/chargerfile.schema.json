@@ -9,9 +9,9 @@
   "oneOf": [{ "required": ["evses"] }, { "required": ["connectors"] }],
   "properties": {
     "vendor": {
-      "description": "Sent as chargePointVendor in BootNotification. At most 20 characters.",
+      "description": "The vendor in BootNotification. At most 20 characters for 1.6 or 50 for 2.0.1.",
       "type": ["string", "number"],
-      "maxLength": 20
+      "maxLength": 50
     },
     "model": {
       "description": "Sent as chargePointModel in BootNotification. At most 20 characters.",
@@ -24,8 +24,8 @@
       "maxLength": 50
     },
     "ocpp": {
-      "description": "The OCPP version the charger speaks. 1.6, also written 1.6J, is the default and the only one for now.",
-      "enum": [1.6, "1.6", "1.6J", "1.6j"]
+      "description": "The OCPP version the charger speaks. 1.6, also written 1.6J, is the default.",
+      "enum": [1.6, "1.6", "1.6J", "1.6j", "2.0.1"]
     },
     "evses": {
       "description": "EVSEs numbered from 1 in order. Each EVSE can charge one EV at a time through one of its connectors.",
@@ -83,6 +83,11 @@
         "meterValueSampleInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
         "meterValues": { "type": ["array", "string"], "items": { "type": "string" } },
         "stopMeterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+        "startMeterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+        "alignedMeterInterval": { "type": "string" },
+        "alignedMeterValues": { "type": ["array", "string"], "items": { "type": "string" } },
+        "txStartPoints": { "type": ["array", "string"], "items": { "enum": ["EVConnected", "Authorized", "PowerPathClosed", "EnergyTransfer"] } },
+        "txStopPoints": { "type": ["array", "string"], "items": { "enum": ["EVConnected", "Authorized", "PowerPathClosed", "EnergyTransfer"] } },
         "stopOnInvalidTag": { "type": "boolean" },
         "transactionMessageAttempts": { "type": "integer", "minimum": 0 },
         "transactionMessageRetryInterval": { "type": "string", "description": "A duration in whole seconds, such as 30s or 2m." },
@@ -94,10 +99,7 @@
       }
     },
     "ocppConfig": {
-      "description": "Writable native OCPP 1.6 keys. Keys that correspond to settings use the native value format.",
-      "type": "object",
-      "additionalProperties": { "type": ["string", "number", "boolean"] },
-      "propertyNames": { "not": { "enum": ["SupportedFeatureProfiles", "NumberOfConnectors", "GetConfigurationMaxKeys", "ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit", "ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled"] } }
+      "description": "Writable native OCPP 1.6 keys or OCPP 2.0.1 passthrough variables."
     },
     "dataTransfer": {
       "description": "Vendor IDs whose DataTransfer requests from the CSMS are answered Accepted.",
@@ -124,9 +126,43 @@
       "enum": ["tap", "plug"]
     },
     "startTag": {
-      "description": "The idTag used when startOn is plug. At most 20 characters.",
+      "description": "The tag used when startOn is plug. OCPP 2.0.1 uses NoAuthorization when omitted.",
       "type": ["string", "number"],
-      "maxLength": 20
+      "maxLength": 36
+    }
+  },
+  "if": { "required": ["ocpp"], "properties": { "ocpp": { "const": "2.0.1" } } },
+  "then": {
+    "properties": {
+      "ocppConfig": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["component", "variable", "value"],
+          "properties": {
+            "component": { "type": "string", "minLength": 1, "maxLength": 50 },
+            "variable": { "type": "string", "minLength": 1, "maxLength": 50 },
+            "value": { "type": ["string", "number", "boolean"], "maxLength": 1000 },
+            "evse": { "type": "integer", "minimum": 1 },
+            "connector": { "type": "integer", "minimum": 1 },
+            "componentInstance": { "type": "string", "maxLength": 50 },
+            "variableInstance": { "type": "string", "maxLength": 50 }
+          },
+          "dependencies": { "connector": ["evse"] }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "vendor": { "maxLength": 20 },
+      "startTag": { "maxLength": 20 },
+      "ocppConfig": {
+        "type": "object",
+        "additionalProperties": { "type": ["string", "number", "boolean"] },
+        "propertyNames": { "not": { "enum": ["SupportedFeatureProfiles", "NumberOfConnectors", "GetConfigurationMaxKeys", "ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit", "ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled"] } }
+      }
     }
   }
 }

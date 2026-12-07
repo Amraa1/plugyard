@@ -210,7 +210,7 @@ func newExec() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 0, "OCPP 1.6 connector number")
+	flags.IntVarP(&connector, "connector", "n", 0, "connector number")
 	flags.IntVar(&evse, "evse", 0, "EVSE number")
 	_ = flags.MarkHidden("evse")
 	flags.StringVarP(&siteName, "site", "s", "", "only act on chargers of this site")

@@ -26,7 +26,7 @@ One site must run hundreds to a few thousand chargers comfortably on a developer
 
 ### In V1
 
-- OCPP 1.6J over WebSocket
+- OCPP 1.6J and 2.0.1 over WebSocket
 - Feature profiles: Core (complete), Firmware Management, Remote Trigger, Smart Charging
 - `ws://`, and `wss://` with HTTP Basic Auth (security profile 2), with an option to skip certificate verification
 - A minimal EV model that produces realistic meter values
@@ -246,7 +246,7 @@ startTag: FREEVEND           # tag used when startOn is plug
 | Field | Meaning |
 |---|---|
 | `vendor`, `model`, `firmware` | Sent in `BootNotification` |
-| `ocpp` | The OCPP version the charger speaks. `1.6`, also written `1.6J`, is the default and the only value for now. The version belongs to the model, so that one site can later mix chargers of different versions |
+| `ocpp` | The OCPP version the charger speaks. Use `1.6` (the default, also written `1.6J`) or `2.0.1`. A site can mix charger models that speak different versions. |
 | `evses` | Numbered EVSEs, each with a maximum power and one or more connectors with a type. OCPP 1.6 flattens them into connectors numbered across the charger. One connector per EVSE can charge at a time |
 | `connectors` | Shorthand for one connector per EVSE |
 | `settings` | Plugyard settings with durations such as `30s` and `5m` |
@@ -257,6 +257,8 @@ startTag: FREEVEND           # tag used when startOn is plug
 | `startOn` | `tap` (default): a transaction starts when a tag is presented. `plug`: it starts on plug-in using `startTag`. |
 
 A file may set each setting once. Use the plugyard name under `settings` or the version's key under `ocppConfig`. The OCPP 1.6 adapter generates read-only keys such as `NumberOfConnectors`, `SupportedFeatureProfiles`, `GetConfigurationMaxKeys` and the smart charging limits.
+
+For OCPP 2.0.1, use [the Device Model settings and variables](#ocpp-201) below.
 
 | Setting | OCPP 1.6 key |
 |---|---|
@@ -649,6 +651,32 @@ Failures are caused on purpose, with actions, so that a CSMS can be tested again
 ### Time
 
 `--speed N` (or `speed:` in the site file) multiplies the rate of EV charging and energy accumulation. Protocol timers such as heartbeat and meter value intervals run in real time, as do charging schedules, and message timestamps use the real clock. At `--speed 60` an hour of charging takes a minute.
+
+### OCPP 2.0.1
+
+Set `ocpp: 2.0.1` in a Chargerfile. The charger negotiates `ocpp2.0.1` on WebSocket. For security profile 2, use a `wss://` CSMS URL and set its `password` for Basic authentication with the charge point ID. A site can mix versions and share a scenario that addresses each charger with `evse:`.
+
+The adapter supports boot, heartbeat, reset, Device Model reports and variables, typed authorization, transaction events, remote start and stop, message triggering, cable unlock, per-connector status, scheduled availability, meter values, fault events and DataTransfer. Authorization for a new tagged charge uses the CSMS. A model using `startOn: plug` can omit `startTag` to use `NoAuthorization`, including during a disconnect. OCPP 2.0.1 accepts tags up to 36 characters and uses the types Central, eMAID, ISO14443, ISO15693, KeyCode, Local, MacAddress and NoAuthorization.
+
+The charger assigns a string transaction ID and retains it across replay. After a power cut it closes any interrupted transaction at the last saved meter reading. Smart charging, firmware and diagnostics are covered by the 1.6 adapter.
+
+Use Plugyard names under `settings` for behavior that the simulation acts on. The charger exposes the corresponding Device Model variables to the CSMS. It also builds its ChargingStation, EVSE and Connector components from the model. For example:
+
+```yaml
+ocpp: 2.0.1
+settings:
+  txStartPoints: [EVConnected]
+  txStopPoints: [EVConnected]
+  meterValueSampleInterval: 1m
+  alignedMeterInterval: 15m
+ocppConfig:
+  - component: VendorCtrlr
+    variable: Mode
+    evse: 2
+    value: eco
+```
+
+Both transaction point settings default to `PowerPathClosed` and accept `EVConnected`, `Authorized`, `PowerPathClosed` and `EnergyTransfer`. A CSMS can change them with `SetVariables`. Sampling uses `startMeterValues`, `meterValues` and `stopMeterValues` for transaction events. The separate clock-aligned meter uses `alignedMeterInterval` and `alignedMeterValues`. A passthrough variable has a component name, variable name and value. It can also specify `evse`, `connector`, `componentInstance` and `variableInstance`. The CSMS can read and write its `Actual` value. [Transaction and recovery design](adr/0012-recover-ocpp-201-transactions-after-power-loss.md)
 
 ## 9. Running and saved state
 

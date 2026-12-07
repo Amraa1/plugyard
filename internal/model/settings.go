@@ -35,6 +35,11 @@ var settings = map[string]settingKind{
 	"authorizeOffline":                boolSetting,
 	"authorizeRemoteStart":            boolSetting,
 	"meterSaveInterval":               durationSetting,
+	"startMeterValues":                listSetting,
+	"txStartPoints":                   listSetting,
+	"txStopPoints":                    listSetting,
+	"alignedMeterInterval":            durationSetting,
+	"alignedMeterValues":              listSetting,
 }
 
 // WithConfiguration validates one file's configuration and returns a model
@@ -51,6 +56,10 @@ func WithConfiguration(m *Model, values, native map[string]any) (*Model, error) 
 			continue
 		}
 		key := charger.NativeKey(m, name)
+		if key == "" && name != "meterSaveInterval" {
+			problems = append(problems, fmt.Errorf("settings.%s is not supported by OCPP %s", name, m.OCPPVersion()))
+			continue
+		}
 		if _, duplicate := native[key]; key != "" && duplicate {
 			problems = append(problems, fmt.Errorf("settings.%s and ocppConfig.%s set the same value", name, key))
 			continue
@@ -60,7 +69,15 @@ func WithConfiguration(m *Model, values, native map[string]any) (*Model, error) 
 			problems = append(problems, fmt.Errorf("settings.%s: %w", name, err))
 			continue
 		}
+		if err := charger.CheckSetting(m, name, value); err != nil {
+			problems = append(problems, fmt.Errorf("settings.%s: %w", name, err))
+			continue
+		}
 		copied.Settings[name] = value
+	}
+	if m.OCPPVersion() != OCPP16 && len(native) > 0 {
+		problems = append(problems, errors.New("declare OCPP 2.0.1 passthrough variables in the Chargerfile"))
+		return &copied, errors.Join(problems...)
 	}
 	for _, key := range slices.Sorted(maps.Keys(native)) {
 		switch name := charger.SettingName(m, key); {

@@ -66,7 +66,7 @@ func newWait() *cobra.Command {
 			"by a pattern such as 'FAST-*'.\n\n" +
 			"Use a plugyard EVSE state:\n" +
 			"  " + strings.Join(charger.EVSEStates, ", ") + "\n" +
-			"or a native OCPP 1.6 status:\n" +
+			"or a native OCPP status:\n" +
 			"  " + strings.Join(charger.NativeStatuses(), ", ") + "\n" +
 			"or the connection state of the charger, as \"plugyard ps\" shows it:\n" +
 			"  " + strings.Join(waitConnections, ", ") + "\n\n" +
@@ -121,7 +121,7 @@ func newWait() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 0, "OCPP 1.6 connector number")
+	flags.IntVarP(&connector, "connector", "n", 0, "connector number")
 	flags.IntVar(&evse, "evse", 0, "EVSE number")
 	_ = flags.MarkHidden("evse")
 	flags.StringVarP(&siteName, "site", "s", "", "only wait for chargers of this site")
@@ -229,6 +229,9 @@ func (q waiting) look(ctx context.Context, first bool) ([]api.Waited, error) {
 				c.State = charger.Stopped
 			}
 			if !q.connection {
+				if !slices.Contains(charger.EVSEStates, q.state) && !charger.SupportsNativeStatus(t.state.OCPP.Version, q.state) {
+					return nil, &UsageError{Err: fmt.Errorf("unknown state %q for OCPP %s on charger %s", q.state, t.state.OCPP.Version, t.state.ChargePointID)}
+				}
 				k, err := charger.ConnectorReading(t.state.Snapshot, q.evse, q.connector)
 				if err != nil {
 					return nil, &UsageError{Err: fmt.Errorf("charger %s: %w", t.state.ChargePointID, err)}

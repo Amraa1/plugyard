@@ -4,6 +4,7 @@ package ev
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -35,13 +36,13 @@ func Defaults() Params {
 // Validate reports the first problem with p, if any.
 func (p Params) Validate() error {
 	switch {
-	case p.BatteryWh <= 0:
+	case p.BatteryWh <= 0 || math.IsNaN(p.BatteryWh) || math.IsInf(p.BatteryWh, 0):
 		return fmt.Errorf("the battery capacity must be positive")
-	case p.SoC < 0 || p.SoC > 1:
+	case p.SoC < 0 || p.SoC > 1 || math.IsNaN(p.SoC):
 		return fmt.Errorf("the state of charge must be between 0%% and 100%%")
-	case p.TargetSoC <= 0 || p.TargetSoC > 1:
+	case p.TargetSoC <= 0 || p.TargetSoC > 1 || math.IsNaN(p.TargetSoC):
 		return fmt.Errorf("the target state of charge must be above 0%% and at most 100%%")
-	case p.MaxPowerW < 0:
+	case p.MaxPowerW < 0 || math.IsNaN(p.MaxPowerW) || math.IsInf(p.MaxPowerW, 0):
 		return fmt.Errorf("the maximum power cannot be negative")
 	}
 	return p.Curve.Validate()
@@ -147,10 +148,11 @@ func ParseEnergy(s string) (float64, error) {
 			continue
 		}
 		value, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
-		if err != nil || value <= 0 {
+		energy := value * u.factor
+		if err != nil || energy <= 0 || math.IsNaN(energy) || math.IsInf(energy, 0) {
 			break
 		}
-		return value * u.factor, nil
+		return energy, nil
 	}
 	return 0, fmt.Errorf("invalid energy %q: want a positive number with a unit, such as 60kWh", s)
 }
@@ -160,7 +162,7 @@ func ParseEnergy(s string) (float64, error) {
 func ParsePercent(s string) (float64, error) {
 	number := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
 	value, err := strconv.ParseFloat(number, 64)
-	if err != nil || value < 0 || value > 100 {
+	if err != nil || value < 0 || value > 100 || math.IsNaN(value) {
 		return 0, fmt.Errorf("invalid percentage %q: want a number from 0 to 100, such as 20%%", s)
 	}
 	return value / 100, nil

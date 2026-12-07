@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/model/definition"
@@ -49,7 +51,7 @@ type file struct {
 	Connectors []fileConnector `yaml:"connectors"`
 	Config     yaml.Node       `yaml:"config"`
 	Settings   map[string]any  `yaml:"settings"`
-	OCPPConfig map[string]any  `yaml:"ocppConfig"`
+	OCPPConfig yaml.Node       `yaml:"ocppConfig"`
 	OnEvFull   string          `yaml:"onEvFull"`
 	StartOn    string          `yaml:"startOn"`
 	StartTag   string          `yaml:"startTag"`
@@ -128,13 +130,13 @@ func Parse(data []byte) (*Model, error) {
 
 	protocol, ok := charger.Protocol(f.OCPP)
 	if !ok {
-		problem("ocpp is %q, want %s: it is the only OCPP version plugyard speaks for now", f.OCPP, strings.Join(charger.ProtocolVersions(), ", "))
+		problem("ocpp is %q, want one of %s", f.OCPP, strings.Join(charger.ProtocolVersions(), ", "))
 	}
 	m.OCPP = protocol.Version
 
 	m.Voltage, m.Phases = DefaultVoltage, DefaultPhases
 	if f.Voltage != nil {
-		if m.Voltage = *f.Voltage; m.Voltage <= 0 {
+		if m.Voltage = *f.Voltage; m.Voltage <= 0 || math.IsNaN(m.Voltage) || math.IsInf(m.Voltage, 0) {
 			problem("voltage is %v, want a number of volts above zero, such as 230", *f.Voltage)
 		}
 	}
@@ -148,7 +150,7 @@ func Parse(data []byte) (*Model, error) {
 		switch {
 		case value == "":
 			problem("%s is required", field)
-		case max > 0 && len(value) > max:
+		case max > 0 && textLength(m, value) > max:
 			problem("%s is longer than the %d characters OCPP %s allows", field, max, protocol.Version)
 		}
 	}
@@ -213,7 +215,18 @@ func Parse(data []byte) (*Model, error) {
 		problem("config: use settings for plugyard settings and ocppConfig for native configuration keys")
 	}
 	var configErr error
-	m, configErr = WithConfiguration(m, f.Settings, f.OCPPConfig)
+	var native map[string]any
+	if f.OCPPConfig.Kind != 0 {
+		if m.OCPPVersion() == definition.OCPP201 {
+			m.Variables, configErr = parseDeviceVariables(m, &f.OCPPConfig)
+		} else {
+			configErr = f.OCPPConfig.Decode(&native)
+		}
+		if configErr != nil {
+			problem("ocppConfig: %v", configErr)
+		}
+	}
+	m, configErr = WithConfiguration(m, f.Settings, native)
 	if configErr != nil {
 		problems = append(problems, configErr)
 	}
@@ -234,10 +247,10 @@ func Parse(data []byte) (*Model, error) {
 		problem("startOn is %q, want %q or %q", m.StartOn, StartOnTap, StartOnPlug)
 	}
 
-	if m.StartOn == StartOnPlug && m.StartTag == "" {
+	if m.OCPPVersion() == OCPP16 && m.StartOn == StartOnPlug && m.StartTag == "" {
 		problem("startTag is required when startOn is %q", StartOnPlug)
 	}
-	if protocol.TagLength > 0 && len(m.StartTag) > protocol.TagLength {
+	if protocol.TagLength > 0 && textLength(m, m.StartTag) > protocol.TagLength {
 		problem("startTag is longer than the %d characters OCPP %s allows", protocol.TagLength, protocol.Version)
 	}
 
@@ -245,4 +258,48 @@ func Parse(data []byte) (*Model, error) {
 		return nil, errors.Join(problems...)
 	}
 	return m, nil
+}
+
+func textLength(m *Model, value string) int {
+	if m.OCPPVersion() == definition.OCPP201 {
+		return utf8.RuneCountInString(value)
+	}
+	return len(value)
+}
+
+func parseDeviceVariables(m *Model, config *yaml.Node) ([]definition.DeviceVariable, error) {
+	var entries []struct {
+		definition.VariableAddress `yaml:",inline"`
+		Value                      *string `yaml:"value"`
+	}
+	data, err := yaml.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&entries); err != nil {
+		return nil, err
+	}
+	var result []definition.DeviceVariable
+	var problems []error
+	seen := make(map[definition.VariableAddress]bool)
+	for i, entry := range entries {
+		a := entry.VariableAddress
+		switch {
+		case entry.Value == nil:
+			problems = append(problems, fmt.Errorf("entry %d requires a value", i+1))
+		case seen[a]:
+			problems = append(problems, fmt.Errorf("entry %d duplicates %s.%s", i+1, a.Component, a.Variable))
+		default:
+			v := definition.DeviceVariable{VariableAddress: a, Value: *entry.Value}
+			if err := charger.CheckDeviceVariable(m, v); err != nil {
+				problems = append(problems, fmt.Errorf("entry %d: %w", i+1, err))
+				continue
+			}
+			seen[a] = true
+			result = append(result, v)
+		}
+	}
+	return result, errors.Join(problems...)
 }
