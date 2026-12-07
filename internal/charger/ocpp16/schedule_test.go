@@ -1,9 +1,10 @@
-package charger
+package ocpp16
 
 import (
 	"testing"
 	"time"
 
+	model "github.com/Amraa1/plugyard/internal/model/definition"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
@@ -94,7 +95,7 @@ func TestPeriodAt(t *testing.T) {
 			at: 2 * time.Hour, wantLimit: none,
 		},
 	} {
-		period, ok := tc.profile.periodAt(at(tc.at), tc.relStart)
+		period, ok := normalizeProfile(&model.Model{}, tc.profile).PeriodAt(at(tc.at), tc.relStart)
 		got := none
 		if ok {
 			got = period.Limit

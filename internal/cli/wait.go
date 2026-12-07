@@ -13,7 +13,6 @@ import (
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // waitInterval is how often wait looks at the chargers.
@@ -23,10 +22,6 @@ const waitInterval = 100 * time.Millisecond
 // connector statuses a charger reports.
 var (
 	waitConnections = []string{charger.Online, charger.Offline, charger.Connecting, charger.Stopped}
-	waitStatuses    = []string{
-		v16.StatusAvailable, v16.StatusPreparing, v16.StatusCharging, v16.StatusSuspendedEV,
-		v16.StatusSuspendedEVSE, v16.StatusFinishing, v16.StatusFaulted, v16.StatusUnavailable, v16.StatusReserved,
-	}
 )
 
 // waitState finds the state an argument names, whatever its case, and says
@@ -42,10 +37,8 @@ func waitState(arg string) (state string, connection bool, err error) {
 			return s, false, nil
 		}
 	}
-	for _, s := range waitStatuses {
-		if strings.EqualFold(arg, s) {
-			return s, false, nil
-		}
+	if native := charger.NativeStatus(arg); native != "" {
+		return native, false, nil
 	}
 	for _, s := range charger.EVSEStates {
 		if strings.EqualFold(arg, s) {
@@ -74,7 +67,7 @@ func newWait() *cobra.Command {
 			"Use a plugyard EVSE state:\n" +
 			"  " + strings.Join(charger.EVSEStates, ", ") + "\n" +
 			"or a native OCPP 1.6 status:\n" +
-			"  " + strings.Join(waitStatuses, ", ") + "\n" +
+			"  " + strings.Join(charger.NativeStatuses(), ", ") + "\n" +
 			"or the connection state of the charger, as \"plugyard ps\" shows it:\n" +
 			"  " + strings.Join(waitConnections, ", ") + "\n\n" +
 			"Name a connector when the charger has more than one EVSE. The\n" +
@@ -141,7 +134,7 @@ func waitedLine(c api.Waited, state string) string {
 	what := ""
 	if c.OCPP != nil && c.State != charger.Stopped {
 		what = fmt.Sprintf("connector %d is ", c.OCPP.ConnectorID)
-		if slices.Contains(waitStatuses, state) {
+		if slices.Contains(charger.NativeStatuses(), state) {
 			c.State = c.OCPP.Status
 		}
 	}
@@ -236,7 +229,7 @@ func (q waiting) look(ctx context.Context, first bool) ([]api.Waited, error) {
 				c.State = charger.Stopped
 			}
 			if !q.connection {
-				k, err := t.state.At(q.evse, q.connector)
+				k, err := charger.ConnectorReading(t.state.Snapshot, q.evse, q.connector)
 				if err != nil {
 					return nil, &UsageError{Err: fmt.Errorf("charger %s: %w", t.state.ChargePointID, err)}
 				}

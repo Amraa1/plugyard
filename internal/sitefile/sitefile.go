@@ -367,7 +367,7 @@ func Parse(data []byte, baseDir string, lookupEnv func(string) (string, bool)) (
 			problem("%s: config: use settings for plugyard settings and ocppConfig for native configuration keys", at)
 		}
 		if m != nil && (len(fe.Settings) > 0 || len(fe.OCPPConfig) > 0) {
-			merged, err := m.WithConfiguration(fe.Settings, fe.OCPPConfig)
+			merged, err := model.WithConfiguration(m, fe.Settings, fe.OCPPConfig)
 			if err != nil {
 				problem("%s: %v", at, err)
 			}
@@ -652,7 +652,7 @@ func parseState(node *yaml.Node, m *model.Model, evParams func(preset string) (e
 		sort.SliceStable(declared.Connectors, func(i, j int) bool {
 			return declared.Connectors[i].NativeID(m) < declared.Connectors[j].NativeID(m)
 		})
-		problems = append(problems, declared.Check(m)...)
+		problems = append(problems, charger.CheckDeclared(m, declared)...)
 	}
 	if declared.Empty() {
 		declared = nil

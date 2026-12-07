@@ -17,7 +17,6 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/model"
-	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 
 // inspection is everything "plugyard inspect" shows about a charger.
@@ -45,9 +44,9 @@ type inspection struct {
 	QueuedMessages []string `json:"queuedMessages"`
 	// AuthorizationCache lists the tags the charger remembers, when the
 	// cache is on.
-	AuthorizationCache map[string]v16.IDTagInfo `json:"authorizationCache,omitempty"`
-	MessagesSent       int64                    `json:"messagesSent"`
-	MessagesReceived   int64                    `json:"messagesReceived"`
+	AuthorizationCache map[string]charger.AuthorizationReading `json:"authorizationCache,omitempty"`
+	MessagesSent       int64                                   `json:"messagesSent"`
+	MessagesReceived   int64                                   `json:"messagesReceived"`
 }
 
 type inspectedOCPP struct {
@@ -117,18 +116,23 @@ type inspectedEV struct {
 }
 
 type inspectedProfile struct {
+	ID       int    `json:"-"`
+	Purpose  string `json:"-"`
+	Kind     string `json:"-"`
+	Priority int    `json:"-"`
+	Periods  string `json:"-"`
 	model.Place
 	OCPP    *charger.ConnectorOCPP `json:"ocpp,omitempty"`
-	Profile v16.ChargingProfile    `json:"profile"`
+	Profile json.RawMessage        `json:"profile"`
 }
 
 type inspectedTransaction struct {
-	// ID is zero until the CSMS has confirmed the transaction.
-	ID          int    `json:"id"`
-	IDTag       string `json:"idTag"`
-	TagType     string `json:"type"`
-	ParentIDTag string `json:"parentIdTag,omitempty"`
-	StartedAt   string `json:"startedAt,omitempty"`
+	ID          json.RawMessage `json:"id"`
+	DisplayID   string          `json:"-"`
+	IDTag       string          `json:"idTag"`
+	TagType     string          `json:"type"`
+	ParentIDTag string          `json:"parentIdTag,omitempty"`
+	StartedAt   string          `json:"startedAt,omitempty"`
 }
 
 func newInspect() *cobra.Command {
@@ -242,28 +246,30 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 	for _, key := range view.OCPP.Configuration {
 		config[key.Key] = key.Value
 	}
-	view.Settings = model.SettingsView(config)
+	settings, _ := charger.SplitConfiguration(m, config)
+	view.Settings = model.SettingsView(settings)
 	view.Declared = declaredView(details.Declared, m)
 
 	saved := map[int]charger.ConnectorState{}
+	native := charger.ReadProtocol(m, details.State)
 	if st := details.State; st != nil {
 		view.Fault = st.Fault
 		// A firmware update replaces the firmware the model came with.
 		if st.Firmware != "" {
 			view.Model.Firmware = st.Firmware
 		}
-		for _, profile := range st.Profiles {
-			p := inspectedProfile{Profile: profile.Profile}
+		for _, profile := range native.Profiles {
+			p := inspectedProfile{
+				Place: profile.Place, Profile: profile.Profile,
+				ID: profile.ID, Purpose: profile.Purpose, Kind: profile.Kind, Priority: profile.Priority, Periods: profile.Periods,
+			}
 			if profile.ConnectorID > 0 {
 				p.OCPP = &charger.ConnectorOCPP{ConnectorID: profile.ConnectorID}
-				if mc := m.Connector(profile.ConnectorID); mc != nil {
-					p.Place = mc.Place()
-				}
 			}
 			view.ChargingProfiles = append(view.ChargingProfiles, p)
 		}
-		view.AuthorizationCache = st.AuthCache
-		for _, q := range st.Outbox {
+		view.AuthorizationCache = native.Authorization
+		for _, q := range native.Queued {
 			view.QueuedMessages = append(view.QueuedMessages, q.Action)
 		}
 		for _, k := range st.Connectors {
@@ -298,7 +304,8 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 			// A transaction in the saved state of a stopped charger was cut
 			// short; it ends when the charger starts.
 			if ks.Tx != nil && now.Powered {
-				k.Transaction = &inspectedTransaction{ID: ks.Tx.ID, IDTag: ks.Tx.IDTag, TagType: ks.Tx.TagType, ParentIDTag: ks.Tx.ParentIDTag}
+				tx := native.Transactions[ks.Tx.Ref]
+				k.Transaction = &inspectedTransaction{ID: tx.ID, DisplayID: tx.DisplayID, IDTag: ks.Tx.IDTag, TagType: ks.Tx.TagType, ParentIDTag: tx.ParentIDTag}
 				if !ks.Tx.StartedAt.IsZero() {
 					k.Transaction.StartedAt = ks.Tx.StartedAt.Format(time.RFC3339)
 				}
@@ -363,8 +370,8 @@ func writeInspection(w io.Writer, v inspection) {
 		}
 		if tx := k.Transaction; tx != nil {
 			id := "not yet confirmed by the CSMS"
-			if tx.ID != 0 {
-				id = strconv.Itoa(tx.ID)
+			if tx.DisplayID != "" {
+				id = tx.DisplayID
 			}
 			line := fmt.Sprintf("       transaction: %s, tag %s (%s)", id, tx.IDTag, tx.TagType)
 			if tx.StartedAt != "" {
@@ -379,22 +386,11 @@ func writeInspection(w io.Writer, v inspection) {
 		fmt.Fprintln(w, "  none")
 	}
 	for _, ip := range v.ChargingProfiles {
-		prof := ip.Profile
 		where := "whole charger"
 		if ip.OCPP != nil {
 			where = "connector " + strconv.Itoa(ip.OCPP.ConnectorID)
 		}
-		kind := prof.ChargingProfileKind
-		if prof.RecurrencyKind != "" {
-			kind += " " + prof.RecurrencyKind
-		}
-		var periods []string
-		for _, period := range prof.ChargingSchedule.ChargingSchedulePeriod {
-			periods = append(periods, fmt.Sprintf("%s %s from %ds",
-				strconv.FormatFloat(period.Limit, 'f', -1, 64), prof.ChargingSchedule.ChargingRateUnit, period.StartPeriod))
-		}
-		fmt.Fprintf(w, "  %d  %s, %s, stack level %d, %s: %s\n", prof.ChargingProfileID, where,
-			prof.ChargingProfilePurpose, prof.StackLevel, kind, strings.Join(periods, ", "))
+		fmt.Fprintf(w, "  %d  %s, %s, stack level %d, %s: %s\n", ip.ID, where, ip.Purpose, ip.Priority, ip.Kind, ip.Periods)
 	}
 
 	section("Queued for the CSMS")
@@ -498,7 +494,7 @@ func declaredView(d *charger.Declared, m *model.Model) *inspectedDeclared {
 func describeFault(f *charger.Fault) string {
 	text := f.Kind
 	if text == "" {
-		text = f.OCPPCode()
+		text = f.Code
 	}
 	if f.Info != "" {
 		text += ", " + f.Info
@@ -566,7 +562,7 @@ func newInfo() *cobra.Command {
 			defer w.close()
 
 			view := infoView{
-				Version: buildinfo.Version(), OCPP: buildinfo.OCPPVersions,
+				Version: buildinfo.Version(), OCPP: charger.ReportedVersions(),
 				Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 				DataDirectory: w.dir, Sites: []infoSite{},
 			}

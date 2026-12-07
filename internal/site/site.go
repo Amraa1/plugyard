@@ -225,7 +225,7 @@ func (s *Site) States() []MemberState {
 			if s.cfg.Store != nil {
 				saved, _ = s.cfg.Store.LoadState(e.m.ID)
 			}
-			state.Snapshot = saved.Snapshot(e.m.ID, e.m.Model, e.m.Declared)
+			state.Snapshot = charger.SavedSnapshot(saved, e.m.ID, e.m.Model, e.m.Declared)
 		}
 		out = append(out, state)
 	}

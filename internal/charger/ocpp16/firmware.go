@@ -1,4 +1,4 @@
-package charger
+package ocpp16
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Amraa1/plugyard/internal/charger/core"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 	"github.com/Amraa1/plugyard/internal/upload"
@@ -94,8 +95,8 @@ func (c *Charger) notify(action, status string) {
 // model until an update has installed another. The caller holds c.mu, or the
 // charger is not running yet.
 func (c *Charger) firmwareVersion() string {
-	if c.installed != "" {
-		return c.installed
+	if c.simulation.Firmware != "" {
+		return c.simulation.Firmware
 	}
 	return c.cfg.Model.Firmware
 }
@@ -185,11 +186,11 @@ func (c *Charger) getDiagnostics(req v16.GetDiagnosticsRequest) (v16.GetDiagnost
 // needs them free, or gives them back. The caller holds c.mu.
 func (c *Charger) setUpdating(updating bool) {
 	for _, k := range c.connectors {
-		k.updating = updating
+		k.Updating = updating
 		// A tag accepted before its EV arrived starts nothing any more.
 		if updating && k.pending != nil {
 			k.pending.timer.Stop()
-			k.pending = nil
+			k.setPending(nil)
 		}
 		c.reportStatus(k)
 	}
@@ -260,7 +261,7 @@ func (c *Charger) stepFirmware(now time.Time) {
 			return
 		}
 		if version := versionFrom(t.location); version != "" {
-			c.installed = version
+			c.simulation.Firmware = version
 			c.dirty = true
 		}
 		c.event("firmware: %s installed; rebooting", c.firmwareVersion())
@@ -335,7 +336,7 @@ func (c *Charger) upload(ctx context.Context, t *transfer) {
 	c.mu.Lock()
 	defer c.unlock()
 	// The outcome of an upload that was replaced meanwhile is of no use.
-	if c.diagnostics == t && !c.off && !c.killed {
+	if c.diagnostics == t && !c.simulation.PoweredOff() && !c.killed {
 		t.done, t.err = true, err
 		// Report it now, not at the next tick.
 		c.stepDiagnostics(time.Now())
@@ -409,8 +410,8 @@ func (c *Charger) Fail(what string) (string, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.off {
-		return "", errOff
+	if c.simulation.PoweredOff() {
+		return "", core.ErrOff
 	}
 	if c.failing[what] {
 		return "", errors.New(outcome + " already")

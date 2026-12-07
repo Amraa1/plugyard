@@ -1,4 +1,4 @@
-package charger
+package ocpp16
 
 import "testing"
 

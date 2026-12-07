@@ -25,7 +25,7 @@ import (
 
 // schemaVersion is stored in each database. A database written by a newer
 // plugyard is refused instead of misread.
-const schemaVersion = 2
+const schemaVersion = 3
 
 const dbSuffix = ".db"
 
@@ -236,7 +236,12 @@ func (st *Store) migrate() error {
 		}
 	}
 	if version == 1 {
-		if err := migrateV1(tx); err != nil {
+		if err := migrateChargers(tx, upgradeTopology); err != nil {
+			return err
+		}
+	}
+	if version == 1 || version == 2 {
+		if err := migrateChargers(tx, upgradeRecovery); err != nil {
 			return err
 		}
 	}

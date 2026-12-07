@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Amraa1/plugyard/internal/charger"
 )
 
 // The example from docs/SPEC.md section 5.
@@ -84,7 +86,10 @@ func TestSettingsAndNativeConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native := MergeConfiguration(nil, m.Settings, m.OCPPConfig)
+	native := map[string]string{}
+	for _, key := range charger.Configuration(m, nil) {
+		native[key.Key] = key.Value
+	}
 	if native["ConnectionTimeOut"] != "120" || native["HeartbeatInterval"] != "45" ||
 		native["MeterValuesSampledData"] != "SoC" || native["VendorKey"] != "green" {
 		t.Errorf("native configuration = %v", native)

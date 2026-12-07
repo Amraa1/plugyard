@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
@@ -69,7 +69,7 @@ func TestFaultEndsTheTransactionAndClearRecovers(t *testing.T) {
 
 	// The fault outlives a restart.
 	saved := d.waitSaved(t, "the fault", func(st *charger.State) bool { return st.Connectors[0].Fault != nil })
-	if snap := saved.Snapshot("CP-1", twoConnectorModel(), nil).Connectors[0]; snap.OCPP.Status != v16.StatusFaulted || snap.OCPP.ErrorCode != "GroundFailure" {
+	if snap := charger.SavedSnapshot(saved, "CP-1", twoConnectorModel(), nil).Connectors[0]; snap.OCPP.Status != v16.StatusFaulted || snap.OCPP.ErrorCode != "GroundFailure" {
 		t.Errorf("the stopped charger shows connector 1 as %+v", snap)
 	}
 
@@ -109,7 +109,7 @@ func TestFaultOfTheWholeCharger(t *testing.T) {
 	if st := lastStatus(t, csms, 0); st.ErrorCode != "InternalError" {
 		t.Errorf("StatusNotification for connector 0 = %+v", st)
 	}
-	if snap := r.Snapshot(); len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.OCPPCode() != "InternalError" {
+	if snap := r.Snapshot(); len(snap.Connectors) != 2 || snap.Fault == nil || snap.Fault.Kind != "internal-error" {
 		t.Errorf("snapshot = %+v, want connector 0 listed first with the fault", snap.Connectors)
 	}
 	if _, err := r.Tap(ctx, 2, "TAG-2"); err == nil || !strings.Contains(err.Error(), "the charger has a fault") {
@@ -273,9 +273,11 @@ func TestStartingATransactionWhileOffline(t *testing.T) {
 		must(t)(r.Tap(ctx, 1, "TAG-1"))
 		must(t)(r.Tap(ctx, 1, "TAG-1"))
 		must(t)(r.Unplug(1))
-		saved := d.waitSaved(t, "the authorization cache", func(st *charger.State) bool { return len(st.AuthCache) == 1 })
-		if saved.AuthCache["TAG-1"].Status != v16.AuthorizationAccepted {
-			t.Errorf("saved cache = %+v", saved.AuthCache)
+		saved := d.waitSaved(t, "the authorization cache", func(st *charger.State) bool {
+			return len(charger.ReadProtocol(twoConnectorModel(), st).Authorization) == 1
+		})
+		if charger.ReadProtocol(twoConnectorModel(), saved).Authorization["TAG-1"].Status != v16.AuthorizationAccepted {
+			t.Errorf("saved cache = %+v", charger.ReadProtocol(twoConnectorModel(), saved).Authorization)
 		}
 
 		must(t)(r.Plug(ctx, 1, ev.Defaults()))
@@ -297,7 +299,9 @@ func TestStartingATransactionWhileOffline(t *testing.T) {
 		if got := ask(t, csms, v16.ActionClearCache, struct{}{}); got != v16.StatusAccepted {
 			t.Fatalf("ClearCache answered %s", got)
 		}
-		d.waitSaved(t, "an empty cache", func(st *charger.State) bool { return len(st.AuthCache) == 0 })
+		d.waitSaved(t, "an empty cache", func(st *charger.State) bool {
+			return len(charger.ReadProtocol(twoConnectorModel(), st).Authorization) == 0
+		})
 	})
 }
 

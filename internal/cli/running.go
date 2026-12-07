@@ -45,7 +45,7 @@ func findRunning(ctx context.Context, dataDir string) (running, error) {
 			}
 			site.powered = append(site.powered, t.state.ChargePointID)
 			for _, k := range t.state.Connectors {
-				if k.TransactionID != 0 {
+				if len(k.TransactionID) != 0 {
 					r.transactions++
 				}
 			}

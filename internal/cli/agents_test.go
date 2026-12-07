@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Amraa1/plugyard/internal/csmstest"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 )
 

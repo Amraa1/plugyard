@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Amraa1/plugyard/internal/charger"
 )
 
 type settingKind int
@@ -19,97 +21,41 @@ const (
 	listSetting
 )
 
-type setting struct {
-	key  string
-	kind settingKind
-}
-
-var settings = map[string]setting{
-	"heartbeatInterval":               {"HeartbeatInterval", durationSetting},
-	"connectionTimeout":               {"ConnectionTimeOut", durationSetting},
-	"meterValueSampleInterval":        {"MeterValueSampleInterval", durationSetting},
-	"meterValues":                     {"MeterValuesSampledData", listSetting},
-	"stopMeterValues":                 {"StopTxnSampledData", listSetting},
-	"stopOnInvalidTag":                {"StopTransactionOnInvalidId", boolSetting},
-	"transactionMessageAttempts":      {"TransactionMessageAttempts", countSetting},
-	"transactionMessageRetryInterval": {"TransactionMessageRetryInterval", durationSetting},
-	"allowOfflineUnknownTag":          {"AllowOfflineTxForUnknownId", boolSetting},
-	"authorizationCache":              {"AuthorizationCacheEnabled", boolSetting},
-	"authorizeOffline":                {"LocalAuthorizeOffline", boolSetting},
-	"authorizeRemoteStart":            {"AuthorizeRemoteTxRequests", boolSetting},
-	"meterSaveInterval":               {"MeterSaveInterval", durationSetting},
-}
-
-// ReadOnlyConfig reports whether OCPP 1.6 generates the key.
-func ReadOnlyConfig(key string) bool {
-	switch key {
-	case "SupportedFeatureProfiles", "NumberOfConnectors", "GetConfigurationMaxKeys",
-		"ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit",
-		"ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled":
-		return true
-	}
-	return false
-}
-
-func settingName(key string) string {
-	for name, spec := range settings {
-		if spec.key == key {
-			return name
-		}
-	}
-	return ""
-}
-
-// SplitConfiguration translates native keys to settings and keeps extra keys
-// under their own names. Values stay in their wire form for lossless storage.
-func SplitConfiguration(native map[string]string) (values, extra map[string]string) {
-	for key, value := range native {
-		if name := settingName(key); name != "" {
-			if values == nil {
-				values = map[string]string{}
-			}
-			values[name] = value
-		} else {
-			if extra == nil {
-				extra = map[string]string{}
-			}
-			extra[key] = value
-		}
-	}
-	return values, extra
-}
-
-// MergeConfiguration overlays settings and extra keys on native values.
-func MergeConfiguration(native, values, extra map[string]string) map[string]string {
-	out := make(map[string]string, len(native)+len(values)+len(extra))
-	maps.Copy(out, native)
-	maps.Copy(out, extra)
-	for name, value := range values {
-		if spec, ok := settings[name]; ok {
-			out[spec.key] = value
-		}
-	}
-	return out
+var settings = map[string]settingKind{
+	"heartbeatInterval":               durationSetting,
+	"connectionTimeout":               durationSetting,
+	"meterValueSampleInterval":        durationSetting,
+	"meterValues":                     listSetting,
+	"stopMeterValues":                 listSetting,
+	"stopOnInvalidTag":                boolSetting,
+	"transactionMessageAttempts":      countSetting,
+	"transactionMessageRetryInterval": durationSetting,
+	"allowOfflineUnknownTag":          boolSetting,
+	"authorizationCache":              boolSetting,
+	"authorizeOffline":                boolSetting,
+	"authorizeRemoteStart":            boolSetting,
+	"meterSaveInterval":               durationSetting,
 }
 
 // WithConfiguration validates one file's configuration and returns a model
 // with it applied in place of any values inherited from the Chargerfile.
-func (m *Model) WithConfiguration(values, native map[string]any) (*Model, error) {
+func WithConfiguration(m *Model, values, native map[string]any) (*Model, error) {
 	copied := *m
 	copied.Settings = cloneTextMap(m.Settings)
 	copied.OCPPConfig = cloneTextMap(m.OCPPConfig)
 	var problems []error
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		spec, ok := settings[name]
+		kind, ok := settings[name]
 		if !ok {
 			problems = append(problems, fmt.Errorf("settings.%s: use one of %s", name, strings.Join(slices.Sorted(maps.Keys(settings)), ", ")))
 			continue
 		}
-		if _, duplicate := native[spec.key]; duplicate {
-			problems = append(problems, fmt.Errorf("settings.%s and ocppConfig.%s set the same value", name, spec.key))
+		key := charger.NativeKey(m, name)
+		if _, duplicate := native[key]; key != "" && duplicate {
+			problems = append(problems, fmt.Errorf("settings.%s and ocppConfig.%s set the same value", name, key))
 			continue
 		}
-		value, err := parseSetting(spec.kind, values[name], false)
+		value, err := parseSetting(kind, values[name], false)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("settings.%s: %w", name, err))
 			continue
@@ -117,11 +63,11 @@ func (m *Model) WithConfiguration(values, native map[string]any) (*Model, error)
 		copied.Settings[name] = value
 	}
 	for _, key := range slices.Sorted(maps.Keys(native)) {
-		switch name := settingName(key); {
-		case ReadOnlyConfig(key):
+		switch name := charger.SettingName(m, key); {
+		case charger.ReadOnlyConfig(m, key):
 			problems = append(problems, fmt.Errorf("ocppConfig.%s is read-only", key))
 		case name != "":
-			value, err := parseSetting(settings[name].kind, native[key], true)
+			value, err := parseSetting(settings[name], native[key], true)
 			if err != nil {
 				problems = append(problems, fmt.Errorf("ocppConfig.%s: %w", key, err))
 				continue
@@ -194,17 +140,16 @@ func parseSetting(kind settingKind, value any, native bool) (string, error) {
 	return "", errors.New("unknown setting type")
 }
 
-// SettingsView formats native values using plugyard's names and types.
-func SettingsView(native map[string]string) map[string]any {
-	values, _ := SplitConfiguration(native)
+// SettingsView formats setting values using plugyard's names and types.
+func SettingsView(values map[string]string) map[string]any {
 	out := make(map[string]any, len(values))
 	for name, value := range values {
-		switch settings[name].kind {
+		switch settings[name] {
 		case durationSetting, countSetting:
 			n, err := strconv.ParseInt(value, 10, 64)
 			if err != nil {
 				out[name] = value
-			} else if settings[name].kind == countSetting {
+			} else if settings[name] == countSetting {
 				out[name] = n
 			} else {
 				out[name] = (time.Duration(n) * time.Second).String()
