@@ -1,0 +1,37 @@
+---
+title: Open-source EV charger simulator
+description: Test your OCPP backend with virtual EV chargers. Run repeatable charging scenarios, start a site with Docker Compose, or drive chargers through MCP.
+head:
+  - tag: title
+    content: Plugyard — Open-Source EV Charger Simulator
+template: splash
+hero:
+  tagline: Connect virtual EV chargers to your charging station management system (CSMS). Run a charge, simulate faults, and see what your OCPP backend does.
+  image:
+    html: |
+      <figure class="session-terminal">
+        <figcaption>Charge point CP-1</figcaption>
+        <pre><code><span class="terminal-prompt">$</span> plugyard wait CP-1 online
+      <span class="terminal-output">CP-1: online</span>
+
+      <span class="terminal-prompt">$</span> plugyard exec CP-1 plug
+      <span class="terminal-prompt">$</span> plugyard exec CP-1 tap 04A1B2C3
+      <span class="terminal-prompt">$</span> plugyard wait CP-1 charging
+      <span class="terminal-output">CP-1: connector 1 is Charging</span></code></pre>
+      </figure>
+  actions:
+    - text: Run your first charge
+      link: ./quickstart/
+      icon: right-arrow
+      variant: primary
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+<div className="launch-guides">
+  <LinkCard title="Run repeatable tests" href="./quickstart/#run-a-scenario" description="Script plug-ins, RFID taps, and charger faults. Read the OCPP messages your backend received and sent." />
+  <LinkCard title="Add Plugyard to your Docker stack" href="./docker/" description="Start three chargers from the published image or run your own site with Docker Compose." />
+  <LinkCard title="Drive chargers with an AI agent" href="./ai-agents/" description="Use the CLI skill with Codex or Claude Code, or connect an MCP client to a running site." />
+</div>
+
+The guides cover [Plugyard v0.3.1](https://github.com/Amraa1/plugyard/releases/tag/v0.3.1), which simulates OCPP 1.6J chargers. The [project specification](https://github.com/Amraa1/plugyard/blob/v0.3.1/docs/SPEC.md) documents the release's configuration and protocol behavior.
