@@ -2,6 +2,8 @@
 
 A terminal tool that simulates EV chargers, so you can develop and test a CSMS (charging station management system) without hardware. Its command line follows Docker's conventions: a file describes a kind of charger, a YAML file starts many of them together, and `ps` and `exec` operate on the running ones.
 
+[Documentation](https://amraa1.github.io/plugyard/) · [Quickstart](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
+
 > **Beta.** plugyard does everything its [V1 specification](docs/SPEC.md) lists, and is tested against a fake CSMS and an independent OCPP library. It has not yet been used with many real CSMS products, so file formats and JSON output may still change before 1.0. Please [report](https://github.com/Amraa1/plugyard/issues) what does not work with yours.
 
 ## Install

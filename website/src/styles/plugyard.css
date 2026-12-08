@@ -1,0 +1,62 @@
+:root {
+  --sl-color-accent-low: #183928;
+  --sl-color-accent: #6ee7a0;
+  --sl-color-accent-high: #c3f8d1;
+  --sl-color-text-accent: #9bf0b7;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #dbf5e2;
+  --sl-color-accent: #14663c;
+  --sl-color-accent-high: #144628;
+  --sl-color-text-accent: #14663c;
+}
+
+.session-terminal {
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #344139;
+  border-radius: 0.85rem;
+  background: #121914;
+  color: #e7eee9;
+  text-align: left;
+  box-shadow: 0 1rem 3rem #050b0929;
+}
+
+.session-terminal figcaption {
+  padding: 0.75rem 1.15rem;
+  border-bottom: 1px solid #344139;
+  background: #1c271f;
+  color: #b6c8ba;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+}
+
+.session-terminal pre {
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  font-family: var(--sl-font-mono);
+  font-size: clamp(0.72rem, 1.3vw, 0.9rem);
+  line-height: 1.75;
+}
+
+.session-terminal code {
+  color: inherit;
+  font: inherit;
+}
+
+.terminal-prompt,
+.terminal-output {
+  color: #9ceab2;
+}
+
+.launch-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+
+.launch-guides > .sl-link-card {
+  margin-block-start: 0;
+}
