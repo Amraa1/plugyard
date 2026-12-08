@@ -193,11 +193,17 @@ func (s *Simulation) SiblingInUse(k *Connector) bool {
 
 // Advance brings the meter and EV to now and reports whether the limit changed.
 func (s *Simulation) Advance(k *Connector, now time.Time) bool {
+	changed := s.ApplyLimit(k, now)
+	s.AdvanceOffered(k, now)
+	return changed
+}
+
+// AdvanceOffered accumulates energy using the offer in force since the last update.
+func (s *Simulation) AdvanceOffered(k *Connector, now time.Time) {
 	elapsed := now.Sub(k.Advanced)
 	k.Advanced = now
-	changed := s.ApplyLimit(k, now)
 	if !k.Delivering || k.EV == nil || k.HeldByEV {
-		return changed
+		return
 	}
 	// Only charging runs faster with speed. Protocol timers use real time.
 	simulated := time.Duration(float64(elapsed) * s.Speed)
@@ -206,7 +212,6 @@ func (s *Simulation) Advance(k *Connector, now time.Time) bool {
 		k.MeterWh += energy
 		k.PowerW = energy / simulated.Hours()
 	}
-	return changed
 }
 
 // Renewal tracks when a declared EV leaves and its replacement arrives.

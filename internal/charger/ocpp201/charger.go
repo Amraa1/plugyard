@@ -40,6 +40,7 @@ type Charger struct {
 	queue               []*outbound
 	pendingAvailability []model.Place
 	outlets             map[*core.Connector]*outlet
+	profiles            []installedProfile
 	nextRef             int
 	nextSave            time.Time
 	nextAligned         time.Time

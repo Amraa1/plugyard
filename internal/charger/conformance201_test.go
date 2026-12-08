@@ -2,6 +2,7 @@ package charger_test
 
 import (
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
+	wire "github.com/lorenzodonini/ocpp-go/ocpp"
 	ocpp "github.com/lorenzodonini/ocpp-go/ocpp2.0.1"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/authorization"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/availability"
@@ -17,9 +19,14 @@ import (
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/meter"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/provisioning"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/remotecontrol"
+	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/smartcharging"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/transactions"
 	"github.com/lorenzodonini/ocpp-go/ocpp2.0.1/types"
+	independentJSON "github.com/lorenzodonini/ocpp-go/ocppj"
+	independentWS "github.com/lorenzodonini/ocpp-go/ws"
 )
+
+type smartChargingHandler = smartcharging.CSMSHandler
 
 type independent201 struct {
 	boots    chan provisioning.BootNotificationRequest
@@ -30,7 +37,14 @@ type independent201 struct {
 	reports  chan provisioning.NotifyReportRequest
 	meters   chan meter.MeterValuesRequest
 	faults   chan diagnostics.NotifyEventRequest
+	profiles chan smartcharging.ReportChargingProfilesRequest
 	diagnostics.CSMSHandler
+	smartChargingHandler
+}
+
+func (rec *independent201) OnReportChargingProfiles(_ string, req *smartcharging.ReportChargingProfilesRequest) (*smartcharging.ReportChargingProfilesResponse, error) {
+	rec.profiles <- *req
+	return &smartcharging.ReportChargingProfilesResponse{}, nil
 }
 
 func (rec *independent201) OnMeterValues(_ string, req *meter.MeterValuesRequest) (*meter.MeterValuesResponse, error) {
@@ -339,6 +353,295 @@ ocppConfig:
 	}
 	if stopped := receive201(t, rec.events); stopped.EventType != "Ended" || stopped.TransactionInfo.TransactionID != event.TransactionInfo.TransactionID {
 		t.Fatalf("unplug before authorization = %+v", stopped)
+	}
+}
+
+// ocpp-go v0.19.0 models the composite confirmation using an older layout.
+// Register the published 2.0.1 layout while keeping its CSMS and wire encoding.
+type composite201Feature struct {
+	smartcharging.GetCompositeScheduleFeature
+}
+
+func (composite201Feature) GetResponseType() reflect.Type {
+	return reflect.TypeFor[composite201Response]()
+}
+
+type composite201Response struct {
+	Status   string `json:"status"`
+	Schedule *struct {
+		EVSE     int                            `json:"evseId"`
+		Duration int                            `json:"duration"`
+		Start    time.Time                      `json:"scheduleStart"`
+		Unit     string                         `json:"chargingRateUnit"`
+		Periods  []types.ChargingSchedulePeriod `json:"chargingSchedulePeriod"`
+	} `json:"schedule"`
+}
+
+func (*composite201Response) GetFeatureName() string { return "GetCompositeSchedule" }
+
+func TestOCPP201SmartCharging(t *testing.T) {
+	m, err := model.Parse([]byte(`vendor: Acme
+model: SmartOne
+firmware: 1.0
+ocpp: 2.0.1
+startOn: plug
+evses:
+  - id: 1
+    maxPower: 22kW
+    connectors: [{type: Type2}, {type: Type2}]
+  - id: 2
+    maxPower: 22kW
+    connectors: [{type: Type2}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &independent201{
+		boots:    make(chan provisioning.BootNotificationRequest, 4),
+		statuses: make(chan availability.StatusNotificationRequest, 32),
+		profiles: make(chan smartcharging.ReportChargingProfilesRequest, 8),
+		events:   make(chan transactions.TransactionEventRequest, 16),
+	}
+	ws := independentWS.NewServer()
+	endpoint := independentJSON.NewServer(ws, nil, nil,
+		wire.NewProfile("PublishedCompositeSchedule", composite201Feature{}), smartcharging.Profile,
+		provisioning.Profile, availability.Profile, transactions.Profile, remotecontrol.Profile)
+	server := ocpp.NewCSMS(endpoint, ws)
+	server.SetProvisioningHandler(rec)
+	server.SetAvailabilityHandler(rec)
+	server.SetSmartChargingHandler(rec)
+	server.SetTransactionsHandler(rec)
+	port := freePort(t)
+	go server.Start(port, "/{ws}")
+	t.Cleanup(server.Stop)
+	running := powerOn(t, charger.Config{ID: "SMART", Model: m, CSMS: charger.CSMS{URL: fmt.Sprintf("ws://127.0.0.1:%d", port)}})
+	receive201(t, rec.boots)
+	for range 3 {
+		receive201(t, rec.statuses)
+	}
+
+	set := func(evseID int, profile *types.ChargingProfile) {
+		t.Helper()
+		response := response201(t, func(reply func(*smartcharging.SetChargingProfileResponse, error)) error {
+			return server.SetChargingProfile("SMART", reply, evseID, profile)
+		})
+		if response.Status != "Accepted" {
+			t.Fatalf("SetChargingProfile = %+v", response)
+		}
+	}
+	profile := func(id, stack int, purpose types.ChargingProfilePurposeType, watts float64) *types.ChargingProfile {
+		schedule := types.NewChargingSchedule(id, types.ChargingRateUnitWatts, types.NewChargingSchedulePeriod(0, watts))
+		schedule.StartSchedule = types.NewDateTime(time.Now().Add(-time.Minute))
+		return types.NewChargingProfile(id, stack, purpose, types.ChargingProfileKindAbsolute, []types.ChargingSchedule{*schedule})
+	}
+	set(0, profile(10, 0, types.ChargingProfilePurposeChargingStationMaxProfile, 30000))
+	set(1, profile(11, 2, types.ChargingProfilePurposeTxDefaultProfile, 10000))
+	place := model.Place{EVSE: 1, Connector: 2}
+	if _, err := running.Charger.Plug(t.Context(), place, ev.Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	started := receive201(t, rec.events)
+	reading, err := running.Snapshot().At(1, 2)
+	if err != nil || started.EventType != "Started" || reading.PowerW != 10000 {
+		t.Fatalf("transaction = %+v, outlet = %+v, error = %v", started, reading, err)
+	}
+	composite := func(evseID, duration int, unit types.ChargingRateUnitType) *composite201Response {
+		t.Helper()
+		return response201(t, func(reply func(*composite201Response, error)) error {
+			return server.SendRequestAsync("SMART", &smartcharging.GetCompositeScheduleRequest{EvseID: evseID, Duration: duration, ChargingRateUnit: unit}, func(response wire.Response, err error) {
+				schedule, _ := response.(*composite201Response)
+				reply(schedule, err)
+			})
+		})
+	}
+	forecast := composite(0, 3600, "")
+	if forecast.Status != "Accepted" || forecast.Schedule == nil || forecast.Schedule.EVSE != 0 || forecast.Schedule.Duration != 3600 ||
+		forecast.Schedule.Start.IsZero() || forecast.Schedule.Unit != "W" || len(forecast.Schedule.Periods) != 1 || forecast.Schedule.Periods[0].Limit != 25000 {
+		t.Fatalf("composite schedule = %+v, schedule = %+v", forecast, forecast.Schedule)
+	}
+	if response := composite(0, 7*24*3600+1, "W"); response.Status != "Rejected" {
+		t.Fatalf("overlong composite schedule = %+v", response)
+	}
+	get := func(evse *int, requestID int) *smartcharging.GetChargingProfilesResponse {
+		t.Helper()
+		return response201(t, func(reply func(*smartcharging.GetChargingProfilesResponse, error)) error {
+			return server.GetChargingProfiles("SMART", reply, smartcharging.ChargingProfileCriterion{
+				ChargingLimitSource: []types.ChargingLimitSourceType{types.ChargingLimitSourceCSO},
+			}, func(req *smartcharging.GetChargingProfilesRequest) { req.EvseID, req.RequestID = evse, requestID })
+		})
+	}
+	if result := get(nil, 18); result.Status != "Accepted" {
+		t.Fatalf("GetChargingProfiles = %+v", result)
+	}
+	first, last := receive201(t, rec.profiles), receive201(t, rec.profiles)
+	if first.RequestID != 18 || first.EvseID != 0 || !first.Tbc || first.ChargingLimitSource != "CSO" || first.ChargingProfile[0].ID != 10 ||
+		last.RequestID != 18 || last.EvseID != 1 || last.Tbc || last.ChargingProfile[0].ID != 11 {
+		t.Fatalf("ReportChargingProfiles = %+v and %+v", first, last)
+	}
+	clear := response201(t, func(reply func(*smartcharging.ClearChargingProfileResponse, error)) error {
+		return server.ClearChargingProfile("SMART", reply, func(req *smartcharging.ClearChargingProfileRequest) {
+			req.ChargingProfileID = new(11)
+		})
+	})
+	if clear.Status != "Accepted" || get(new(1), 19).Status != "NoProfiles" {
+		t.Fatalf("clear = %+v, want accepted and no remaining EVSE profiles", clear)
+	}
+	updated := receive201(t, rec.events)
+	reading, err = running.Snapshot().At(1, 2)
+	if err != nil || updated.TriggerReason != "ChargingRateChanged" || updated.TransactionInfo.TransactionID != started.TransactionInfo.TransactionID || reading.PowerW != 22000 {
+		t.Fatalf("transaction = %+v, outlet = %+v, error = %v", updated, reading, err)
+	}
+
+	schedule := types.NewChargingSchedule(12, types.ChargingRateUnitAmperes,
+		types.NewChargingSchedulePeriod(0, 0), types.ChargingSchedulePeriod{StartPeriod: 1, Limit: 16, NumberPhases: new(1)})
+	remoteProfile := types.NewChargingProfile(12, 0, types.ChargingProfilePurposeTxProfile, types.ChargingProfileKindRelative, []types.ChargingSchedule{*schedule})
+	remote := response201(t, func(reply func(*remotecontrol.RequestStartTransactionResponse, error)) error {
+		return server.RequestStartTransaction("SMART", reply, 42, types.IdToken{IdToken: "remote", Type: types.IdTokenTypeCentral},
+			func(req *remotecontrol.RequestStartTransactionRequest) {
+				req.EvseID, req.ChargingProfile = new(2), remoteProfile
+			})
+	})
+	if remote.Status != "Accepted" {
+		t.Fatalf("RequestStartTransaction = %+v", remote)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		waiting, err := running.Snapshot().At(2, 1)
+		if err == nil && waiting.TagAccepted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("accepted remote start did not authorize the EVSE")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := running.Charger.Plug(t.Context(), model.Place{EVSE: 2, Connector: 1}, ev.Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	var suspended, resumed transactions.TransactionEventRequest
+	for resumed.EventType == "" {
+		event := receive201(t, rec.events)
+		switch {
+		case event.TransactionInfo.RemoteStartID != nil && *event.TransactionInfo.RemoteStartID == 42:
+			suspended = event
+		case suspended.EventType != "" && event.TransactionInfo.TransactionID == suspended.TransactionInfo.TransactionID:
+			resumed = event
+		}
+	}
+	if suspended.EventType != "Started" || suspended.TransactionInfo.ChargingState != "SuspendedEVSE" ||
+		resumed.EventType != "Updated" || resumed.TriggerReason != "ChargingStateChanged" || resumed.TransactionInfo.ChargingState != "Charging" {
+		t.Fatalf("remote transaction suspended with %+v and resumed with %+v", suspended, resumed)
+	}
+	reading, err = running.Snapshot().At(2, 1)
+	if err != nil || reading.PowerW != 3680 {
+		t.Fatalf("outlet = %+v, error = %v", reading, err)
+	}
+	peer, err := running.Snapshot().At(1, 2)
+	if err != nil || peer.PowerW != 15000 {
+		t.Fatalf("other EVSE = %+v, error = %v, want its 15 kW share", peer, err)
+	}
+	forecast = composite(2, 60, "A")
+	if forecast.Status != "Accepted" || forecast.Schedule == nil || len(forecast.Schedule.Periods) != 1 {
+		t.Fatalf("EVSE 2 current forecast = %+v", forecast)
+	}
+	forecastPeriod := forecast.Schedule.Periods[0]
+	if forecastPeriod.Limit != 16 || forecastPeriod.NumberPhases == nil || *forecastPeriod.NumberPhases != 1 {
+		t.Fatalf("EVSE 2 current forecast = %+v", forecastPeriod)
+	}
+	stationCurrent := profile(10, 0, types.ChargingProfilePurposeChargingStationMaxProfile, 32)
+	stationCurrent.ChargingSchedule[0].ChargingRateUnit = types.ChargingRateUnitAmperes
+	stationCurrent.ChargingSchedule[0].ChargingSchedulePeriod[0].NumberPhases = new(1)
+	set(0, stationCurrent)
+	transactionCurrent := profile(12, 0, types.ChargingProfilePurposeTxProfile, 8)
+	transactionCurrent.TransactionID = suspended.TransactionInfo.TransactionID
+	transactionCurrent.ChargingSchedule[0].ChargingRateUnit = types.ChargingRateUnitAmperes
+	set(2, transactionCurrent)
+	reading, err = running.Snapshot().At(2, 1)
+	if err != nil || reading.PowerW != 1840 {
+		t.Fatalf("shared one-phase outlet = %+v, error = %v, want 8 A at 230 V", reading, err)
+	}
+	forecast = composite(2, 60, "A")
+	if forecast.Schedule == nil || len(forecast.Schedule.Periods) != 1 || forecast.Schedule.Periods[0].Limit != 8 {
+		t.Fatalf("shared one-phase forecast = %+v", forecast)
+	}
+	set(0, profile(10, 0, types.ChargingProfilePurposeChargingStationMaxProfile, 30000))
+
+	checkpoint := running.State()
+	running.Kill()
+	running.stop()
+	restored := powerOn(t, charger.Config{
+		ID: "SMART", Model: m, Restore: &checkpoint,
+		CSMS: charger.CSMS{URL: fmt.Sprintf("ws://127.0.0.1:%d", port)},
+	})
+	receive201(t, rec.boots)
+	if result := get(nil, 20); result.Status != "Accepted" {
+		t.Fatalf("GetChargingProfiles after power loss = %+v", result)
+	}
+	recovered := receive201(t, rec.profiles)
+	if recovered.RequestID != 20 || recovered.Tbc || len(recovered.ChargingProfile) != 1 || recovered.ChargingProfile[0].ID != 10 {
+		t.Fatalf("profiles after power loss = %+v, want only the station maximum", recovered)
+	}
+	controller := types.Component{Name: "SmartChargingCtrlr"}
+	entries := types.Variable{Name: "Entries", Instance: "ChargingProfiles"}
+	threshold := types.Variable{Name: "LimitChangeSignificance"}
+	configured := response201(t, func(reply func(*provisioning.SetVariablesResponse, error)) error {
+		return server.SetVariables("SMART", reply, []provisioning.SetVariableData{
+			{Component: controller, Variable: threshold, AttributeValue: "12.5"},
+			{Component: controller, Variable: threshold, AttributeValue: "NaN"},
+		})
+	})
+	if configured.SetVariableResult[0].AttributeStatus != "Accepted" || configured.SetVariableResult[1].AttributeStatus != "Rejected" {
+		t.Fatalf("SetVariables = %+v", configured)
+	}
+	settings := response201(t, func(reply func(*provisioning.GetVariablesResponse, error)) error {
+		return server.GetVariables("SMART", reply, []provisioning.GetVariableData{
+			{Component: controller, Variable: entries}, {Component: controller, Variable: threshold},
+		})
+	})
+	if settings.GetVariableResult[0].AttributeValue != "1" || settings.GetVariableResult[1].AttributeValue != "12.5" {
+		t.Fatalf("GetVariables = %+v", settings)
+	}
+	reading, err = restored.Snapshot().At(2, 1)
+	if err != nil || reading.TransactionRunning || !reading.CablePlugged {
+		t.Fatalf("restored outlet = %+v, error = %v", reading, err)
+	}
+	boundary := response201(t, func(reply func(*provisioning.SetVariablesResponse, error)) error {
+		component := types.Component{Name: "TxCtrlr"}
+		return server.SetVariables("SMART", reply, []provisioning.SetVariableData{
+			{Component: component, Variable: types.Variable{Name: "TxStartPoint"}, AttributeValue: "EnergyTransfer"},
+			{Component: component, Variable: types.Variable{Name: "TxStopPoint"}, AttributeValue: "EnergyTransfer"},
+		})
+	})
+	for _, setting := range boundary.SetVariableResult {
+		if setting.AttributeStatus != "Accepted" {
+			t.Fatalf("SetVariables = %+v", boundary)
+		}
+	}
+	set(2, types.NewChargingProfile(13, 1, types.ChargingProfilePurposeTxDefaultProfile, types.ChargingProfileKindRelative,
+		[]types.ChargingSchedule{*types.NewChargingSchedule(13, types.ChargingRateUnitWatts,
+			types.NewChargingSchedulePeriod(0, 0), types.NewChargingSchedulePeriod(1, 4000), types.NewChargingSchedulePeriod(2, 0))}))
+	secondPlace := model.Place{EVSE: 2, Connector: 1}
+	if _, err := restored.Charger.Unplug(secondPlace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.Charger.Plug(t.Context(), secondPlace, ev.Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := restored.Snapshot().At(2, 1)
+	if err != nil || waiting.TransactionRunning || waiting.PowerW != 0 {
+		t.Fatalf("outlet during the first zero period = %+v, error = %v", waiting, err)
+	}
+	var energyTxID string
+	for {
+		event := receive201(t, rec.events)
+		if event.EventType == "Started" && event.Evse != nil && event.Evse.ID == 2 && !event.Offline {
+			energyTxID = event.TransactionInfo.TransactionID
+			if event.TransactionInfo.ChargingState != "Charging" {
+				t.Fatalf("energy transfer start = %+v", event)
+			}
+		}
+		if energyTxID != "" && event.EventType == "Ended" && event.TransactionInfo.TransactionID == energyTxID {
+			break
+		}
 	}
 }
 

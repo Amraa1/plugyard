@@ -391,6 +391,8 @@ func writeInspection(w io.Writer, v inspection) {
 		where := "whole charger"
 		if ip.OCPP != nil {
 			where = "connector " + strconv.Itoa(ip.OCPP.ConnectorID)
+		} else if ip.Place.EVSE != 0 {
+			where = "EVSE " + strconv.Itoa(ip.Place.EVSE)
 		}
 		fmt.Fprintf(w, "  %d  %s, %s, stack level %d, %s: %s\n", ip.ID, where, ip.Purpose, ip.Priority, ip.Kind, ip.Periods)
 	}

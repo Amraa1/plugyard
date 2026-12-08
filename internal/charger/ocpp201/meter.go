@@ -34,6 +34,9 @@ type meterValue struct {
 func (c *Charger) sample(k *outlet, now time.Time, context, list string) []meterValue {
 	var samples []sampledValue
 	voltage, phases := c.cfg.Model.Supply()
+	if k.offerPhases > 0 {
+		phases = k.offerPhases
+	}
 	for name := range strings.SplitSeq(list, ",") {
 		s := sampledValue{Context: context, Measurand: strings.TrimSpace(name), Location: "Outlet"}
 		switch s.Measurand {
@@ -44,9 +47,9 @@ func (c *Charger) sample(k *outlet, now time.Time, context, list string) []meter
 		case "Power.Offered":
 			s.Value, s.Unit.Unit = k.OfferedW, "W"
 		case "Current.Import":
-			s.Value, s.Unit.Unit = k.PowerW/(voltage*float64(phases)), "A"
+			s.Value, s.Unit.Unit = k.PowerW/voltage/float64(phases), "A"
 		case "Current.Offered":
-			s.Value, s.Unit.Unit = k.OfferedW/(voltage*float64(phases)), "A"
+			s.Value, s.Unit.Unit = k.OfferedW/voltage/float64(phases), "A"
 		case "Voltage":
 			s.Value, s.Unit.Unit = voltage, "V"
 		case "SoC":
