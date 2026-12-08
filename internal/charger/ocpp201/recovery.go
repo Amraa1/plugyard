@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger/core"
@@ -28,6 +29,7 @@ type recovery struct {
 	Security     []securityEvent     `json:"security,omitempty"`
 	FaultEvents  []notifyEvent       `json:"faultEvents,omitempty"`
 	NextEventID  int                 `json:"nextEventId,omitempty"`
+	Profiles     []installedProfile  `json:"profiles,omitempty"`
 }
 
 func (c *Charger) queueCall(action string, body any) {
@@ -47,8 +49,12 @@ func signal(ch chan struct{}) {
 }
 
 func (c *Charger) disconnect() {
+	now := time.Now()
 	for _, k := range c.outlets {
-		k.remotePending = nil
+		if k.remotePending != nil {
+			k.remotePending = nil
+			c.resumePlugStart(k, now)
+		}
 	}
 	c.queue = slices.DeleteFunc(c.queue, func(msg *outbound) bool {
 		event, ok := msg.Body.(*transactionEvent)
@@ -57,7 +63,7 @@ func (c *Charger) disconnect() {
 		}
 		return !ok && msg.Action != "SecurityEventNotification" && msg.Action != "NotifyEvent"
 	})
-	c.save(time.Now())
+	c.save(now)
 }
 
 func (c *Charger) sendNext(ctx context.Context, conn *ocppj.Conn) (time.Duration, error) {
@@ -111,7 +117,7 @@ func (c *Charger) sendNext(ctx context.Context, conn *ocppj.Conn) (time.Duration
 func (c *Charger) checkpoint(now time.Time) core.State {
 	state := c.sim.Checkpoint(now)
 	record := recovery{
-		Transactions: make(map[int]transaction), Scheduled: c.pendingAvailability, NextEventID: c.nextEventID,
+		Transactions: make(map[int]transaction), Scheduled: c.pendingAvailability, NextEventID: c.nextEventID, Profiles: c.profiles,
 	}
 	for _, k := range c.outlets {
 		if k.tx != nil {
@@ -186,6 +192,16 @@ func (c *Charger) restore(s *core.State) error {
 	c.pendingAvailability = r.Scheduled
 	c.nextEventID = r.NextEventID
 	restoreFacts(&c.sim, c.cfg.Model, s)
+	for _, p := range r.Profiles {
+		if p.Profile.Purpose == txProfile || (p.EVSE != 0 && c.sim.EVSEs[p.EVSE] == nil) {
+			continue
+		}
+		if reason := c.checkProfile(p); reason != "" {
+			return fmt.Errorf("could not restore OCPP 2.0.1 charging profile: %s", reason)
+		}
+		c.profiles = append(c.profiles, p)
+	}
+	c.rebuildProfiles()
 	for _, event := range r.Events {
 		event.Offline = true
 		c.queueCall("TransactionEvent", &event)
@@ -239,6 +255,26 @@ func ReadProtocol(_ *model.Model, s *core.State) core.ProtocolReadings {
 	}
 	for range r.Events {
 		result.Queued = append(result.Queued, core.QueuedReading{Action: "TransactionEvent"})
+	}
+	for _, installed := range r.Profiles {
+		p := installed.Profile
+		if p.validate() != "" {
+			continue
+		}
+		schedule := p.Schedules[0]
+		periods := make([]string, 0, len(schedule.Periods))
+		for _, period := range schedule.Periods {
+			periods = append(periods, fmt.Sprintf("%g %s from %ds", *period.Limit, schedule.Unit, *period.Start))
+		}
+		kind := p.Kind
+		if p.Recurrency != "" {
+			kind += " " + p.Recurrency
+		}
+		body, _ := json.Marshal(p)
+		result.Profiles = append(result.Profiles, core.ProfileReading{
+			Place: model.Place{EVSE: installed.EVSE}, Profile: body, ID: *p.ID,
+			Purpose: p.Purpose, Kind: kind, Priority: *p.Stack, Periods: strings.Join(periods, ", "),
+		})
 	}
 	return result
 }

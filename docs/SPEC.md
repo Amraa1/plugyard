@@ -20,7 +20,7 @@ Terms in **bold** on first use are defined in [CONTEXT.md](../CONTEXT.md).
 
 ### Scale
 
-One site must run hundreds to a few thousand chargers comfortably on a developer laptop.
+One site must run 2,000 simulated chargers on a developer laptop with low CPU and memory use. See [section 9](#9-running-and-saved-state) for the measured OCPP 1.6 workload.
 
 ## 2. Scope
 
@@ -521,7 +521,7 @@ Handled automatically with no user action:
 
 ### Charging profiles
 
-A charging profile is a limit over time that the CSMS puts on charging. The charger follows OCPP 1.6 Smart Charging.
+A charging profile is a limit over time that the CSMS puts on charging. This section describes OCPP 1.6. See [Smart Charging in OCPP 2.0.1](#smart-charging-in-ocpp-201) for 2.0.1 behavior.
 
 | Request | What the charger does |
 |---|---|
@@ -558,6 +558,16 @@ Limits, readable by the CSMS as read-only configuration keys:
 A profile outside these limits, or one that is malformed (no periods, a first period that does not start at 0, periods out of order, a negative limit, an unknown purpose, kind or unit, a `Recurring` profile with no `recurrencyKind`), is answered `Rejected`, and the log says why.
 
 Each time the limit on a transaction changes, the charger's log says so, for example `connector 1: a charging profile limits charging to 11.04kW`.
+
+#### Smart Charging in OCPP 2.0.1
+
+- `SetChargingProfile` installs one schedule in W or A for the charger maximum, a default, or a transaction. `RequestStartTransaction` can supply a transaction profile before the EV plugs in. Absolute and recurring schedules use the real clock. Relative schedules start when the EV is both connected and authorized.
+- `GetChargingProfiles` returns the installed profiles in `ReportChargingProfiles` messages, grouped by EVSE and source. An omitted EVSE searches every scope. EVSE 0 searches charger-wide profiles. `ClearChargingProfile` removes matching profiles immediately.
+- The charger uses the highest active stack within each purpose. A transaction profile takes precedence over a default, and the charger-wide maximum is shared equally across charging EVSEs. The charger evaluates power in the same core as 1.6. An amp limit uses the Chargerfile supply, with `numberPhases` able to reduce the modeled phase count.
+- `GetCompositeSchedule` looks ahead for an EVSE or the whole charger (EVSE 0), up to seven days in W or A. The forecast treats an available idle EVSE as starting a transaction on its default profile. An EVSE with alternate connectors contributes one share.
+- With the default transaction boundaries, a zero limit suspends charging and the EV can resume on the same transaction. The chosen `EnergyTransfer` boundaries can delay the start or end the transaction at a zero limit. A significant change during ongoing charging is reported as `ChargingRateChanged`. The CSMS can change the threshold through `SmartChargingCtrlr.LimitChangeSignificance`, which defaults to 10 percent.
+- Charger-wide and default profiles survive a restart or power loss on the same OCPP version. Transaction profiles end with their transaction. Start with a fresh collection of profiles when the model switches OCPP versions.
+- The Device Model exposes the installed count and capacity of 20 profiles, up to 24 periods per schedule and stack levels 0 through 10. ISO 15118 negotiation and `NotifyChargingLimit` for externally imposed limits have their own scope. [ADR 0013](adr/0013-share-smart-charging-across-ocpp-versions.md)
 
 ### Firmware and diagnostics
 

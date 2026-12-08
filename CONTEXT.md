@@ -106,6 +106,12 @@ A native Device Model value that the CSMS can read and write and that has no eff
 A limit over time that the CSMS puts on charging, for one transaction, for every transaction, or for the charger as a whole.
 _Avoid_: Schedule (a schedule is the part of a profile that holds the limits), power limit, throttle
 
+**Charging schedule**:
+The timed periods of a charging profile. Each period gives the maximum power or current the EV may draw until the next period or the end of the schedule.
+
+**Composite schedule**:
+The forecast of how much power or current an EVSE or an entire charger can draw over a requested period, given its charging profiles and limits.
+
 **Charge curve**:
 The share of its maximum power that an EV accepts at each state of charge.
 _Avoid_: Power curve, charging profile (an OCPP term for a limit the CSMS sets)

@@ -14,14 +14,17 @@ import (
 
 type outlet struct {
 	*core.Connector
-	token         *idToken
-	waitUntil     time.Time
-	remoteStart   *int
-	autoAuth      *ev.EV
-	remotePending *remoteReservation
-	remoteWaiting bool
-	lastStatus    string
-	tx            *transaction
+	token          *idToken
+	waitUntil      time.Time
+	remoteStart    *int
+	autoAuth       *ev.EV
+	remotePending  *remoteReservation
+	pendingProfile *remoteProfile
+	remoteWaiting  bool
+	lastStatus     string
+	tx             *transaction
+	readyAt        time.Time
+	offerPhases    int
 }
 
 type transaction struct {
@@ -136,6 +139,8 @@ func (c *Charger) setToken(k *outlet, token *idToken, remoteID *int, now time.Ti
 	}
 	if token == nil {
 		k.CableLocked = false
+		k.readyAt = time.Time{}
+		k.pendingProfile = nil
 	} else if k.Tx != nil {
 		k.Tx.IDTag, k.Tx.TagType = token.ID, token.Type
 		k.tx.StopReason = ""
@@ -151,6 +156,7 @@ func (c *Charger) attachRemoteStart(k *outlet, now time.Time) {
 		}
 		k.token, k.AcceptedTag = pending.token, pending.AcceptedTag
 		k.remoteStart, k.waitUntil = pending.remoteStart, pending.waitUntil
+		k.pendingProfile = pending.pendingProfile
 		k.tx, k.Tx = pending.tx, pending.Tx
 		pending.tx, pending.Tx = nil, nil
 		c.setToken(pending, nil, nil, now)
@@ -171,14 +177,31 @@ func (c *Charger) deauthorize(k *outlet, now time.Time, trigger, reason string) 
 }
 
 func (c *Charger) transition(k *outlet, before chargingFacts, now time.Time, trigger, stop string, token *idToken, report bool) {
-	k.HeldByEV = k.EV != nil && k.AcceptedTag && k.EV.Full()
-	k.HeldByEVSE = k.EV != nil && k.AcceptedTag && !c.available(k)
-	k.Delivering = k.EV != nil && k.AcceptedTag && !k.HeldByEV && !k.HeldByEVSE
-	if k.Delivering && !before.delivering {
-		k.Advanced = now
-		k.PowerW = k.EV.PowerWithin(k.MaxPower, k.OfferedW)
+	c.changeCharging(k, before, now, trigger, stop, token, report)
+	if before.delivering != k.Delivering && len(c.sim.Profiles) != 0 {
+		c.refreshOffers(now)
 	}
-	if !k.Delivering {
+}
+
+func (c *Charger) changeCharging(k *outlet, before chargingFacts, now time.Time, trigger, stop string, token *idToken, report bool) {
+	if k.EV != nil && k.AcceptedTag && k.readyAt.IsZero() {
+		k.readyAt = now
+	}
+	if k.EV == nil || !k.AcceptedTag {
+		k.readyAt = time.Time{}
+	}
+	previousOffer := k.OfferedW
+	offer, limit := c.offer(k, now)
+	k.OfferedW, k.LimitW, k.offerPhases = offer.Watts, limit, offer.Phases
+	k.HeldByEV = k.EV != nil && k.AcceptedTag && k.EV.Full()
+	k.HeldByEVSE = k.EV != nil && k.AcceptedTag && (!c.available(k) || k.OfferedW == 0)
+	k.Delivering = k.EV != nil && k.AcceptedTag && !k.HeldByEV && !k.HeldByEVSE
+	if k.Delivering {
+		if !before.delivering {
+			k.Advanced = now
+		}
+		k.PowerW = k.EV.PowerWithin(k.MaxPower, k.OfferedW)
+	} else {
 		k.PowerW = 0
 	}
 	after := facts(k)
@@ -191,6 +214,10 @@ func (c *Charger) transition(k *outlet, before chargingFacts, now time.Time, tri
 		}
 		k.BeginTransaction(portable)
 		k.tx = &transaction{ID: rand.Text(), NextMeter: now.Add(c.seconds("meterValueSampleInterval"))}
+		c.bindRemoteProfile(k)
+		if k.remoteStart != nil {
+			trigger = "RemoteStart"
+		}
 		c.record(k, now, "Started", trigger, "", k.token)
 	case k.tx != nil && stopsAt(c.values["txStopPoints"], before, after):
 		c.setToken(k, nil, nil, now)
@@ -200,6 +227,8 @@ func (c *Charger) transition(k *outlet, before chargingFacts, now time.Time, tri
 			k.tx.StopReason = stop
 		}
 		c.record(k, now, "Updated", trigger, "", token)
+	case k.tx != nil && k.Delivering && c.significantRateChange(previousOffer, k.OfferedW):
+		c.record(k, now, "Updated", "ChargingRateChanged", "", nil)
 	}
 	c.reportStatuses(now)
 }
@@ -224,6 +253,7 @@ func (c *Charger) end(k *outlet, now time.Time, trigger, stop string, token *idT
 	}
 	k.Delivering, k.HeldByEV, k.HeldByEVSE, k.PowerW = false, false, false, 0
 	c.record(k, now, "Ended", trigger, stop, token)
+	c.dropTransactionProfiles(k.tx.ID)
 	k.tx = nil
 	k.EndTransaction()
 	c.applyScheduled(now)
@@ -250,7 +280,7 @@ func (c *Charger) record(k *outlet, now time.Time, kind, trigger, stop string, t
 		event.Samples = c.sample(k, now, "Transaction.Begin", c.values["startMeterValues"])
 	case kind == "Ended":
 		event.Samples = c.sample(k, now, "Transaction.End", c.values["stopMeterValues"])
-	case trigger == "MeterValuePeriodic":
+	case trigger == "MeterValuePeriodic" || trigger == "ChargingRateChanged":
 		event.Samples = c.sample(k, now, "Sample.Periodic", c.values["meterValues"])
 	case trigger == "MeterValueClock":
 		event.Samples = c.sample(k, now, "Sample.Clock", c.values["alignedMeterValues"])
@@ -279,8 +309,11 @@ func (c *Charger) simulate(ctx context.Context) {
 
 func (c *Charger) tick(now time.Time) {
 	for _, connector := range c.sim.Connectors {
+		c.advance(c.outlets[connector], now)
+	}
+	offerChanged := false
+	for _, connector := range c.sim.Connectors {
 		k := c.outlets[connector]
-		c.advance(k, now)
 		switch {
 		case !k.waitUntil.IsZero() && !now.Before(k.waitUntil) && k.EV == nil:
 			c.deauthorize(k, now, "EVConnectTimeout", "Timeout")
@@ -291,6 +324,9 @@ func (c *Charger) tick(now time.Time) {
 			} else {
 				c.deauthorize(k, now, "ChargingStateChanged", "StoppedByEV")
 			}
+		}
+		if len(c.sim.Profiles) != 0 || k.pendingProfile != nil || k.LimitW != core.NoLimit {
+			offerChanged = c.refreshOffer(k, now) || offerChanged
 		}
 		if k.tx != nil && c.seconds("meterValueSampleInterval") > 0 && !now.Before(k.tx.NextMeter) {
 			k.tx.NextMeter = now.Add(c.seconds("meterValueSampleInterval"))
@@ -315,14 +351,13 @@ func (c *Charger) tick(now time.Time) {
 			c.reset(evse, "RemoteReset")
 		}
 	}
-	if !c.nextSave.IsZero() && !now.Before(c.nextSave) {
+	if offerChanged || (!c.nextSave.IsZero() && !now.Before(c.nextSave)) {
 		c.save(now)
 	}
 }
 
 func (c *Charger) advance(k *outlet, now time.Time) {
-	c.sim.Advance(k.Connector, now)
-	k.HeldByEVSE = k.EV != nil && k.AcceptedTag && !c.available(k)
+	c.sim.AdvanceOffered(k.Connector, now)
 }
 
 func (c *Charger) seconds(setting string) time.Duration {
@@ -332,14 +367,7 @@ func (c *Charger) seconds(setting string) time.Duration {
 
 func (c *Charger) freshArrival(k *outlet, before chargingFacts, now time.Time) {
 	k.CableLocked = true
-	if c.cfg.Model.StartOn == model.StartOnPlug && k.token == nil && c.admits(k) {
-		if c.cfg.Model.StartTag == "" {
-			c.setToken(k, &idToken{Type: "NoAuthorization"}, nil, now)
-		} else {
-			k.autoAuth = k.EV
-			signal(c.wake)
-		}
-	}
+	c.authorizeOnPlug(k, now)
 	trigger := "CablePluggedIn"
 	if k.remoteStart != nil {
 		trigger = "RemoteStart"
@@ -349,4 +377,16 @@ func (c *Charger) freshArrival(k *outlet, before chargingFacts, now time.Time) {
 		token = k.token
 	}
 	c.transition(k, before, now, trigger, "", token, false)
+}
+
+func (c *Charger) authorizeOnPlug(k *outlet, now time.Time) {
+	if c.cfg.Model.StartOn != model.StartOnPlug || k.EV == nil || k.token != nil || !c.admits(k) || c.hasRemoteReservation(k) {
+		return
+	}
+	if c.cfg.Model.StartTag == "" {
+		c.setToken(k, &idToken{Type: "NoAuthorization"}, nil, now)
+	} else {
+		k.autoAuth = k.EV
+		signal(c.wake)
+	}
 }

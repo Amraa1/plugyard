@@ -31,6 +31,36 @@ func decode[T any](payload json.RawMessage) (T, *ocppj.CallError) {
 
 func (c *Charger) handle(ctx context.Context, action string, payload json.RawMessage) (any, *ocppj.CallError) {
 	switch action {
+	case "SetChargingProfile":
+		req, err := decode[struct {
+			EVSE    *int             `json:"evseId"`
+			Profile *chargingProfile `json:"chargingProfile"`
+		}](payload)
+		if err != nil {
+			return nil, err
+		}
+		if req.EVSE == nil || req.Profile == nil {
+			return nil, constraint("evseId and chargingProfile are required")
+		}
+		return c.setChargingProfile(*req.EVSE, *req.Profile), nil
+	case "GetChargingProfiles":
+		req, err := decode[getProfilesRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return c.getChargingProfiles(ctx, req)
+	case "ClearChargingProfile":
+		req, err := decode[clearProfilesRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return c.clearChargingProfiles(req), nil
+	case "GetCompositeSchedule":
+		req, err := decode[compositeRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return c.composite(req), nil
 	case "GetVariables":
 		req, err := decode[struct {
 			Data []variableRequest `json:"getVariableData"`
@@ -163,10 +193,10 @@ func placeOf(evse *evseAddress) model.Place {
 }
 
 type remoteStartRequest struct {
-	EVSE            *int            `json:"evseId"`
-	ID              *int            `json:"remoteStartId"`
-	Token           *idToken        `json:"idToken"`
-	ChargingProfile json.RawMessage `json:"chargingProfile"`
+	EVSE            *int             `json:"evseId"`
+	ID              *int             `json:"remoteStartId"`
+	Token           *idToken         `json:"idToken"`
+	ChargingProfile *chargingProfile `json:"chargingProfile"`
 }
 
 type remoteStartAnswer struct {
@@ -176,6 +206,7 @@ type remoteStartAnswer struct {
 
 type remoteReservation struct {
 	connection *ocppj.Conn
+	profile    *remoteProfile
 }
 
 func (c *Charger) remoteStart(ctx context.Context, req remoteStartRequest) (any, *ocppj.CallError) {
@@ -185,7 +216,7 @@ func (c *Charger) remoteStart(ctx context.Context, req remoteStartRequest) (any,
 	if err := checkToken(*req.Token); err != nil {
 		return nil, constraint(err.Error())
 	}
-	if len(req.ChargingProfile) != 0 || (req.EVSE != nil && *req.EVSE <= 0) {
+	if req.EVSE != nil && *req.EVSE <= 0 {
 		return answerStatus("Rejected"), nil
 	}
 	c.mu.Lock()
@@ -204,6 +235,18 @@ func (c *Charger) remoteStart(ctx context.Context, req remoteStartRequest) (any,
 	}
 	conn := c.conn
 	reservation := &remoteReservation{connection: conn}
+	if p := req.ChargingProfile; p != nil {
+		if p.Purpose != txProfile || p.Transaction != nil {
+			c.mu.Unlock()
+			return rejectProfile("InvalidProfile"), nil
+		}
+		installed := installedProfile{EVSE: selected.EVSE, Profile: *p}
+		if reason := c.checkProfile(installed); reason != "" {
+			c.mu.Unlock()
+			return rejectProfile(reason), nil
+		}
+		reservation.profile = &remoteProfile{installedProfile: installed, limit: installed.normalize(c.cfg.Model)}
+	}
 	selected.remotePending = reservation
 	token := *req.Token
 	authorize := c.values["authorizeRemoteStart"] == "true" && token.Type != "Central" && token.Type != "NoAuthorization"
@@ -226,6 +269,9 @@ func (c *Charger) remoteStart(ctx context.Context, req remoteStartRequest) (any,
 		selected.remotePending = nil
 		if err != nil {
 			c.event("remote start %d: %v", *req.ID, err)
+			now := time.Now()
+			c.resumePlugStart(selected, now)
+			c.save(now)
 			return
 		}
 		if current == nil {
@@ -237,14 +283,33 @@ func (c *Charger) remoteStart(ctx context.Context, req remoteStartRequest) (any,
 			}
 		}
 		if c.conn != conn || selected.token != nil || (current != nil && selected.EV != current) || !c.admits(selected) {
+			now := time.Now()
+			c.resumePlugStart(selected, now)
+			c.save(now)
 			return
 		}
 		now := time.Now()
+		c.advance(selected, now)
 		before := facts(selected)
 		c.setToken(selected, &token, req.ID, now)
+		selected.pendingProfile = reservation.profile
+		c.bindRemoteProfile(selected)
 		c.transition(selected, before, now, "RemoteStart", "", &token, true)
 		c.save(now)
 	}}, nil
+}
+
+// A plug-in may have deferred its configured authorization while a remote
+// start held an EVSE reservation.
+func (c *Charger) resumePlugStart(reserved *outlet, now time.Time) {
+	for _, connector := range reserved.Parent.Connectors {
+		k := c.outlets[connector]
+		before := facts(k)
+		c.authorizeOnPlug(k, now)
+		if !before.authorized && k.AcceptedTag {
+			c.transition(k, before, now, "Authorized", "", k.token, false)
+		}
+	}
 }
 
 func (c *Charger) hasRemoteReservation(k *outlet) bool {

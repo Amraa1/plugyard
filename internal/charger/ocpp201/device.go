@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ var settings = map[string]setting{
 	"authorizeRemoteStart":            {"AuthCtrlr", "AuthorizeRemoteStart", "boolean", "false", nil},
 	"transactionMessageRetryInterval": {"OCPPCommCtrlr", "MessageAttemptInterval", "integer", "60", nil},
 	"transactionMessageAttempts":      {"OCPPCommCtrlr", "MessageAttempts", "count", "3", nil},
+	"limitChangeSignificance":         {"SmartChargingCtrlr", "LimitChangeSignificance", "decimal", "10", nil},
 }
 
 func NativeKey(name string) string {
@@ -90,6 +92,11 @@ func baseValues(m *model.Model) map[string]string {
 func CheckSetting(name, value string) error {
 	s := settings[name]
 	switch s.kind {
+	case "decimal":
+		n, err := strconv.ParseFloat(value, 64)
+		if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+			return fmt.Errorf("use a finite non-negative percentage")
+		}
 	case "integer", "count":
 		n, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || n < 0 || ((s.kind == "count" || name == "heartbeatInterval") && n == 0) {
@@ -145,6 +152,7 @@ func CheckDeviceVariable(m *model.Model, v model.DeviceVariable) error {
 type variableEntry struct {
 	address                        model.VariableAddress
 	key, value, kind, unit, values string
+	max                            *float64
 }
 
 func deviceEntries(m *model.Model, sim *core.Simulation, values map[string]string, passthrough bool) []variableEntry {
@@ -168,6 +176,14 @@ func deviceEntries(m *model.Model, sim *core.Simulation, values map[string]strin
 		add(name, place, "Active", strconv.FormatBool(status == "Occupied"), "boolean")
 	}
 	physical("ChargingStation", model.Place{}, sim.Device.Inoperative, sim.Device.Fault)
+	add("SmartChargingCtrlr", model.Place{}, "Available", "true", "boolean")
+	add("SmartChargingCtrlr", model.Place{}, "ProfileStackLevel", strconv.Itoa(maxStack), "integer")
+	add("SmartChargingCtrlr", model.Place{}, "RateUnit", "A,W", "MemberList")
+	entries[len(entries)-1].values = "A,W"
+	add("SmartChargingCtrlr", model.Place{}, "PeriodsPerSchedule", strconv.Itoa(maxPeriods), "integer")
+	add("SmartChargingCtrlr", model.Place{}, "Entries", strconv.Itoa(len(sim.Profiles)), "integer")
+	entries[len(entries)-1].address.VariableInstance = "ChargingProfiles"
+	entries[len(entries)-1].max = new(float64(maxProfiles))
 	_, phases := m.Supply()
 	for _, id := range slices.Sorted(maps.Keys(sim.EVSEs)) {
 		group := sim.EVSEs[id]
@@ -193,6 +209,8 @@ func deviceEntries(m *model.Model, sim *core.Simulation, values map[string]strin
 			e.unit = "s"
 		case "count":
 			e.kind = "integer"
+		case "decimal":
+			e.unit = "Percent"
 		}
 		entries = append(entries, e)
 	}
@@ -240,6 +258,9 @@ func Configuration(m *model.Model, s *core.State) []core.ConfigKey {
 	sim := core.NewSimulation(m, 1)
 	if s != nil {
 		restoreFacts(&sim, m, s)
+		if s.Adapter != nil && s.Adapter.Version == Protocol.Version {
+			sim.Profiles = s.Profiles
+		}
 	}
 	var result []core.ConfigKey
 	for _, v := range deviceEntries(m, &sim, values, true) {
@@ -372,10 +393,11 @@ type reportAttribute struct {
 }
 
 type characteristics struct {
-	Kind               string `json:"dataType"`
-	Unit               string `json:"unit,omitempty"`
-	Values             string `json:"valuesList,omitempty"`
-	SupportsMonitoring bool   `json:"supportsMonitoring"`
+	Kind               string   `json:"dataType"`
+	Unit               string   `json:"unit,omitempty"`
+	Values             string   `json:"valuesList,omitempty"`
+	Max                *float64 `json:"maxLimit,omitempty"`
+	SupportsMonitoring bool     `json:"supportsMonitoring"`
 }
 
 type reportData struct {
@@ -430,7 +452,7 @@ func (c *Charger) report(ctx context.Context, req reportRequest, base bool) (any
 			attr.Mutability, attr.Persistent = "ReadWrite", true
 		}
 		rows = append(rows, reportData{nativeAddress(entry.address), []reportAttribute{attr},
-			characteristics{Kind: entry.kind, Unit: entry.unit, Values: entry.values}})
+			characteristics{Kind: entry.kind, Unit: entry.unit, Values: entry.values, Max: entry.max}})
 	}
 	if len(rows) == 0 {
 		return answerStatus("EmptyResultSet"), nil

@@ -142,7 +142,7 @@ func (c *Charger) restore(st *State) error {
 		// Saved 1.6 profiles are scoped by native ID. Map them onto the
 		// current topology, which may have been edited while powered off.
 		c.rebuildProfiles()
-	} else {
+	} else if st.Adapter == nil {
 		for _, p := range st.Profiles {
 			if p.Scope != core.TransactionLimit {
 				c.simulation.Profiles = append(c.simulation.Profiles, p)

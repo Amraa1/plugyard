@@ -88,6 +88,9 @@ func (c *Charger) reset(evse int, reason string) {
 		c.bootReason = reason
 		signal(c.reboot)
 	}
+	if len(c.sim.Profiles) != 0 {
+		c.refreshOffers(now)
+	}
 	c.reportStatuses(now)
 	c.save(now)
 }
