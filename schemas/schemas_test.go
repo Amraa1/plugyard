@@ -172,7 +172,7 @@ func TestSchemasCatchMistakes(t *testing.T) {
 		"a misspelled Chargerfile setting":        {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: [{ id: 1, type: CCS2, maxPower: 50kW }]\nonEVFull: stop\n"},
 		"a Chargerfile with no connectors":        {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: []\n"},
 		"a power with no unit":                    {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: [{ id: 1, type: CCS2, maxPower: \"50\" }]\n"},
-		"an OCPP version plugyard does not speak": {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: [{ id: 1, type: CCS2, maxPower: 50kW }]\nocpp: 2.0.1\n"},
+		"an OCPP version plugyard does not speak": {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: [{ id: 1, type: CCS2, maxPower: 50kW }]\nocpp: 2.1\n"},
 		"four phases":                             {"chargerfile", "vendor: A\nmodel: B\nfirmware: C\nconnectors: [{ id: 1, type: CCS2, maxPower: 50kW }]\nphases: 4\n"},
 		"a site with no chargers":                 {"site", "name: x\nchargers: {}\n"},
 		"a site with no name":                     {"site", "chargers: { a: { model: ./Chargerfile } }\n"},

@@ -439,7 +439,7 @@ func TestInfo(t *testing.T) {
 	dataDir := useTempDataDir(t)
 
 	out := mustRun(t, "info")
-	if want := "Version:         dev\nOCPP:            1.6J\nBuilt with:      " + runtime.Version() + ", for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"; !strings.HasPrefix(out, want) {
+	if want := "Version:         dev\nOCPP:            1.6J, 2.0.1\nBuilt with:      " + runtime.Version() + ", for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"; !strings.HasPrefix(out, want) {
 		t.Errorf("info starts with:\n%s\nwant:\n%s", out, want)
 	}
 	if !strings.Contains(out, "Data directory:  "+dataDir+"\n") || !strings.Contains(out, "Sites:           0 running, 0 stopped, 0 down\n") || strings.Contains(out, "SITE") {

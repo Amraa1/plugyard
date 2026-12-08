@@ -42,6 +42,7 @@ type ConnectorSnapshot struct {
 	OCPP               ConnectorOCPP `json:"ocpp"`
 	State              string        `json:"state"`
 	CablePlugged       bool          `json:"cablePlugged,omitempty"`
+	CableLocked        bool          `json:"cableLocked,omitempty"`
 	TagAccepted        bool          `json:"tagAccepted,omitempty"`
 	TransactionRunning bool          `json:"transactionRunning,omitempty"`
 	Fault              *Fault        `json:"fault,omitempty"`

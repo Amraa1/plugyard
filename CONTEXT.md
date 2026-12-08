@@ -77,7 +77,7 @@ The backend system under test that chargers connect to and exchange OCPP message
 _Avoid_: Central system, backend, server
 
 **Transaction**:
-One period of charging on an EVSE, from the moment the CSMS is told it started to the moment it is told it stopped. When those moments fall depends on the OCPP version the charger speaks and, in 2.0.1, on its settings: a transaction can begin before a tag is presented, or end after the EV has stopped charging.
+One period on an EVSE whose start and end the charger reports to the CSMS. The charger may report these events after a disconnect, and the period can begin before a tag is presented or end after energy stops flowing.
 _Avoid_: Session, charging session, charge
 
 **Tag**:
@@ -95,6 +95,12 @@ _Avoid_: Error (an error is an answer to a message), failure, alarm
 **Setting**:
 A value of a charger that changes how plugyard simulates it, such as the heartbeat interval or which meter values are sent, known by one name whichever OCPP version the charger speaks. A value the CSMS can read and write but plugyard does not act on is not a setting: it is kept under its OCPP name.
 _Avoid_: Config key, configuration key, variable (the names OCPP 1.6 and 2.0.1 use), parameter
+
+**Device Model**:
+The OCPP 2.0.1 view of a charger as components and variables, including its EVSEs, connectors, settings and passthrough variables.
+
+**Passthrough variable**:
+A native Device Model value that the CSMS can read and write and that has no effect on the simulation.
 
 **Charging profile**:
 A limit over time that the CSMS puts on charging, for one transaction, for every transaction, or for the charger as a whole.

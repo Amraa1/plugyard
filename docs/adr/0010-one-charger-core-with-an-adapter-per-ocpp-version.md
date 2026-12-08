@@ -1,8 +1,10 @@
 # One charger core, with an adapter per OCPP version
 
-A charger is simulated by one core that knows nothing of OCPP versions: its EVSEs and connectors, the EV, transactions, tags, faults, settings, charging profiles and saved state. Each OCPP version the charger can speak, 1.6 now and 2.0.1 next (issue #46), is an adapter that turns what happens in the core into that version's messages and turns the CSMS's messages into changes to the core. The command line, the API, the MCP tools, scenarios, Chargerfiles and site files speak only to the core, in plugyard's own terms.
+A charger is simulated by one core that knows nothing of OCPP versions: its EVSEs and connectors, the EV, transactions, tags, faults, settings, charging profiles and saved state. Each OCPP version the charger speaks has an adapter that turns what happens in the core into that version's messages and turns the CSMS's messages into changes to the core. The command line, the API, the MCP tools, scenarios, Chargerfiles and site files speak only to the core, in plugyard's own terms.
 
 [ADR 0011](0011-sequence-and-save-the-core-and-adapter-together.md) records how issue #48 applies this design while preserving OCPP 1.6 behavior.
+
+[ADR 0012](0012-recover-ocpp-201-transactions-after-power-loss.md) records the recovery and Device Model decisions for issue #49.
 
 We chose this to keep what a user writes and types the same whichever version a charger speaks, and to keep it stable once v1.0.0 is released. A Chargerfile, a site file, a scenario, a script calling the API or an agent using the tools should not change when a model moves from 1.6 to 2.0.1, and should not change again when 2.1 arrives. Before v1.0.0, while plugyard is in beta, the existing interface may change once to get there; afterwards it should not have to.
 

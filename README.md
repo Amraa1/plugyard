@@ -55,7 +55,7 @@ Sites and the API that are running are stopped first, and the question names the
 
 ## Quick start
 
-You need a CSMS that accepts OCPP 1.6J over WebSocket. The examples assume it listens at `ws://localhost:9000/ocpp`.
+The examples use OCPP 1.6J and assume a CSMS listening at `ws://localhost:9000/ocpp`. For a 2.0.1 charger, set `ocpp: 2.0.1` in its Chargerfile. A site can run models of both versions, and scenarios can use the same `evse:` address for either. [OCPP 2.0.1 reference](docs/SPEC.md#ocpp-201)
 
 ```sh
 plugyard init my-site --csms ws://localhost:9000/ocpp   # writes site.yaml, Chargerfile and scenario.yaml
@@ -499,7 +499,7 @@ Your CSMS may want them to arrive more gently: `plugyard site up --connect-rate 
 
 ## What plugyard does not do
 
-- OCPP 2.0.1; only OCPP 1.6J
+- Smart charging, firmware and diagnostics for OCPP 2.0.1
 - Local authorization lists and reservations; the charger answers these `NotSupported`
 - Real firmware downloads; the charger reports the statuses and fetches no file
 - SFTP uploads that log in with a key; a password in the location is the only way

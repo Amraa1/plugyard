@@ -10,6 +10,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger/core"
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp201"
 	model "github.com/Amraa1/plugyard/internal/model/definition"
 )
 
@@ -114,6 +115,9 @@ func UpgradeRecovery(m *model.Model, data []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported saved OCPP version %q", m.OCPPVersion())
 	}
+	if a.upgradeRecovery == nil {
+		return nil, fmt.Errorf("saved OCPP version %q predates its supported storage format", m.OCPPVersion())
+	}
 	return a.upgradeRecovery(m, data)
 }
 
@@ -129,9 +133,17 @@ func NativeStatus(arg string) string {
 func NativeStatuses() []string {
 	var statuses []string
 	for _, version := range slices.Sorted(maps.Keys(adapters)) {
-		statuses = append(statuses, adapters[version].statuses...)
+		for _, status := range adapters[version].statuses {
+			if !slices.Contains(statuses, status) {
+				statuses = append(statuses, status)
+			}
+		}
 	}
 	return statuses
+}
+
+func SupportsNativeStatus(version, status string) bool {
+	return slices.Contains(adapters[version].statuses, status)
 }
 
 func StateForNativeStatus(status string) string {
@@ -170,6 +182,17 @@ func NativeKey(m *model.Model, setting string) string {
 	return adapters[m.OCPPVersion()].nativeKey(setting)
 }
 
+func CheckSetting(m *model.Model, name, value string) error {
+	if m.OCPPVersion() == model.OCPP201 {
+		return ocpp201.CheckSetting(name, value)
+	}
+	return nil
+}
+
+func CheckDeviceVariable(m *model.Model, v model.DeviceVariable) error {
+	return ocpp201.CheckDeviceVariable(m, v)
+}
+
 func SettingName(m *model.Model, key string) string {
 	return adapters[m.OCPPVersion()].settingName(key)
 }
@@ -200,6 +223,21 @@ type adapter struct {
 }
 
 var adapters = map[string]adapter{
+	model.OCPP201: {
+		protocol:           ocpp201.Protocol,
+		new:                ocpp201.New,
+		snapshot:           ocpp201.SavedSnapshot,
+		nativeReading:      ocpp201.NativeReading,
+		configuration:      ocpp201.Configuration,
+		readProtocol:       ocpp201.ReadProtocol,
+		statuses:           ocpp201.Statuses,
+		stateForStatus:     ocpp201.StateForStatus,
+		nativeKey:          ocpp201.NativeKey,
+		settingName:        ocpp201.SettingName,
+		readOnlyConfig:     ocpp201.ReadOnlyConfig,
+		splitConfiguration: ocpp201.SplitConfiguration,
+		normalizeFault:     ocpp201.NormalizeFault,
+	},
 	model.OCPP16: {
 		protocol:           ocpp16.Protocol,
 		new:                ocpp16.New,

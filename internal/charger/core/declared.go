@@ -120,11 +120,11 @@ func (d *Declared) Over(s *State, m *model.Model) *State {
 				sibling := &out.Connectors[j]
 				mc := m.Connector(sibling.NativeID(m))
 				if mc != nil && mc.Place().EVSE == dk.EVSE {
-					sibling.EV, sibling.Finishing, sibling.Tx = nil, false, nil
+					sibling.EV, sibling.Finishing, sibling.Tx, sibling.CableLocked = nil, false, nil, false
 				}
 			}
 		} else {
-			ks.Fault, ks.EV, ks.Finishing, ks.Tx = dk.Fault, nil, false, nil
+			ks.Fault, ks.EV, ks.Finishing, ks.Tx, ks.CableLocked = dk.Fault, nil, false, nil, false
 		}
 		if dk.EV != nil {
 			ks.EV = &ev.State{Params: dk.EV.Params, SoC: dk.EV.Params.SoC}

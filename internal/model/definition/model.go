@@ -3,6 +3,7 @@ package definition
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -50,6 +51,7 @@ type Model struct {
 	Config     map[string]string `json:",omitempty"`
 	Settings   map[string]string `json:"settings,omitempty"`
 	OCPPConfig map[string]string `json:"ocppConfig,omitempty"`
+	Variables  []DeviceVariable  `json:"ocppVariables,omitempty"`
 	OnEvFull   string            // OnEvFullStop or OnEvFullSuspend
 	StartOn    string            // StartOnTap or StartOnPlug
 	StartTag   string            // tag used when StartOn is StartOnPlug
@@ -62,9 +64,24 @@ type Model struct {
 	Phases  int
 }
 
-// OCPP16 is the one OCPP version a charger can speak for now, and the
-// default. It is OCPP 1.6 with JSON over WebSocket, also written 1.6J.
-const OCPP16 = "1.6"
+type VariableAddress struct {
+	Component         string `json:"component" yaml:"component"`
+	Variable          string `json:"variable" yaml:"variable"`
+	EVSE              int    `json:"evse,omitempty" yaml:"evse"`
+	Connector         int    `json:"connector,omitempty" yaml:"connector"`
+	ComponentInstance string `json:"componentInstance,omitempty" yaml:"componentInstance"`
+	VariableInstance  string `json:"variableInstance,omitempty" yaml:"variableInstance"`
+}
+
+type DeviceVariable struct {
+	VariableAddress
+	Value string `json:"value"`
+}
+
+const (
+	OCPP16  = "1.6" // default, also written 1.6J
+	OCPP201 = "2.0.1"
+)
 
 // OCPPVersion returns the OCPP version the charger speaks.
 func (m *Model) OCPPVersion() string {
@@ -215,10 +232,11 @@ func ParsePower(s string) (Power, error) {
 			continue
 		}
 		value, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
-		if err != nil || value <= 0 {
+		watts := value * u.factor
+		if err != nil || watts <= 0 || math.IsNaN(watts) || math.IsInf(watts, 0) {
 			break
 		}
-		return Power(value * u.factor), nil
+		return Power(watts), nil
 	}
 	return 0, fmt.Errorf("invalid power %q: want a positive number with a unit, such as 50kW", s)
 }

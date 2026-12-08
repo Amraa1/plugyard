@@ -232,9 +232,12 @@ func TestOCPPVersion(t *testing.T) {
 	if got := (&Model{}).OCPPVersion(); got != "1.6" {
 		t.Errorf("OCPPVersion of a model with none = %q", got)
 	}
-	for _, line := range []string{"ocpp: 2.0.1\n", "ocpp: \"1.5\"\n", "ocpp: latest\n"} {
+	if m, err := Parse([]byte(minimal + "ocpp: 2.0.1\nstartOn: plug\n")); err != nil || m.OCPPVersion() != "2.0.1" {
+		t.Fatalf("2.0.1 model with tagless start on plug: %+v, %v", m, err)
+	}
+	for _, line := range []string{"ocpp: \"1.5\"\n", "ocpp: latest\n"} {
 		_, err := Parse([]byte(minimal + line))
-		if err == nil || !strings.Contains(err.Error(), "want 1.6: it is the only OCPP version plugyard speaks for now") {
+		if err == nil || !strings.Contains(err.Error(), "want one of 1.6, 2.0.1") {
 			t.Errorf("%q: error = %v", line, err)
 		}
 	}

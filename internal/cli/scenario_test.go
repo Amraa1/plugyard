@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +13,82 @@ import (
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
+	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
+	"github.com/coder/websocket"
 )
+
+func TestScenarioAcrossOCPPVersions(t *testing.T) {
+	useTempDataDir(t)
+	legacy := csmstest.Start(t)
+	events := make(chan json.RawMessage, 8)
+	modern := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		name, password, ok := req.BasicAuth()
+		if !ok || name != "CP-201" || password != "test-password" {
+			http.Error(w, "Basic authentication required", http.StatusUnauthorized)
+			return
+		}
+		ws, err := websocket.Accept(w, req, &websocket.AcceptOptions{Subprotocols: []string{"ocpp2.0.1"}})
+		if err != nil {
+			return
+		}
+		conn := ocppj.NewConn(ws, ocppj.Options{Handler: func(_ context.Context, action string, data json.RawMessage) (any, *ocppj.CallError) {
+			switch action {
+			case "BootNotification":
+				return map[string]any{"status": "Accepted", "currentTime": time.Now().UTC(), "interval": 60}, nil
+			case "Authorize":
+				return map[string]any{"idTokenInfo": map[string]string{"status": "Accepted"}}, nil
+			case "TransactionEvent":
+				events <- data
+			}
+			return nil, nil
+		}})
+		<-conn.Done()
+	}))
+	t.Cleanup(modern.Close)
+
+	path := writeSite(t, legacy.URL(), fmt.Sprintf(`
+name: mixed
+chargers:
+  old: { model: ./Chargerfile, id: CP-16 }
+  new:
+    model: ./Chargerfile201
+    id: CP-201
+    csms: { url: %s, password: test-password, insecureSkipVerify: true }
+`, "wss"+strings.TrimPrefix(modern.URL, "https")))
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "Chargerfile201"), []byte(testChargerfile+"ocpp: 2.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	startSiteUp(t, legacy, path, []string{"CP-16"})
+	mustRun(t, "wait", "CP-*", "online", "--timeout", "5s")
+	out := mustRun(t, "scenario", "run", writeScenario(t, `
+name: mixed-charge
+steps:
+  - { at: 0s, charger: "CP-*", evse: 1, do: plug }
+  - { at: 0s, charger: "CP-*", evse: 1, do: tap, tag: DRIVER }
+  - { at: 0s, charger: "CP-*", evse: 1, do: unplug }
+`))
+	if !strings.Contains(out, "all 6 actions succeeded") {
+		t.Fatal(out)
+	}
+	legacy.WaitForCalls(t, "CP-16", v16.ActionStartTransaction, 1)
+	legacy.WaitForCalls(t, "CP-16", v16.ActionStopTransaction, 1)
+	for _, want := range []string{"Started", "Ended"} {
+		select {
+		case data := <-events:
+			var event struct {
+				EventType string `json:"eventType"`
+			}
+			if err := json.Unmarshal(data, &event); err != nil || event.EventType != want {
+				t.Fatalf("transaction event = %s, want %s", data, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no OCPP 2.0.1 %s event", want)
+		}
+	}
+	mustRun(t, "exec", "CP-201", "plug", "--evse", "1")
+	mustRun(t, "wait", "CP-201", "Occupied", "--evse", "1", "--timeout", "2s")
+}
 
 // writeScenario writes a scenario file and returns its path.
 func writeScenario(t *testing.T, content string) string {
