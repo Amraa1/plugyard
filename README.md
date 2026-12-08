@@ -1,3 +1,5 @@
+<img src="./logo.png" alt="Plugyard logo, a charging plug with a terminal prompt" width="96" height="96">
+
 # plugyard
 
 A terminal tool that simulates EV chargers, so you can develop and test a CSMS (charging station management system) without hardware. Its command line follows Docker's conventions: a file describes a kind of charger, a YAML file starts many of them together, and `ps` and `exec` operate on the running ones.
