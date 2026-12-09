@@ -76,7 +76,7 @@ One line of each of the other commands, shortened. Fields are only ever added, n
 | A lost connection, with messages queued and sent later | `plugyard exec CP-1 offline --for 30s` |
 | A reboot | `plugyard exec CP-1 reboot` |
 | A power cut and return | `plugyard kill CP-1`, then `plugyard start CP-1` |
-| A firmware update or diagnostics upload that fails | `plugyard exec CP-1 fail download` (or `install`, `upload`) before the CSMS asks for it |
+| A firmware update or diagnostics upload that fails | `plugyard exec CP-1 fail download` (or `install`, `upload`, or `signature` for 2.0.1) before the CSMS asks for it |
 | Many chargers at once | a pattern in place of the ID: `plugyard exec 'CP-*' plug` |
 | Charging that goes faster than real time | `plugyard site up -d --speed 60` |
 | A scripted sequence of timed steps | `plugyard scenario run scenario.yaml` |
@@ -156,7 +156,6 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 
 Do not look for these; tell the user that plugyard does not have them.
 
-- Smart charging, firmware and diagnostics for OCPP 2.0.1. For the 2.0.1 messages and Chargerfile settings available today, see [the protocol reference](docs/SPEC.md#ocpp-201).
 - Local authorization lists and reservations.
 - A real firmware download. An update reports its statuses and fetches no file.
 - Client certificates (security profile 3), and SFTP uploads that log in with a key.

@@ -1,12 +1,12 @@
 ---
 name: plugyard
-description: Simulate EV chargers that speak OCPP 1.6J from the terminal with plugyard, to test a CSMS without hardware. Use when the task is to test or debug a CSMS or OCPP backend, to simulate a charge point, a charging session, an RFID tap, a charger fault, a firmware update or a diagnostics upload, or when the project has a plugyard site.yaml, Chargerfile or scenario.yaml.
+description: Simulate OCPP 1.6J and 2.0.1 EV chargers with Plugyard. Use when testing a CSMS, simulating a charging transaction or charger fault, exercising firmware or diagnostics, or working with a Plugyard site.yaml, Chargerfile or scenario.yaml.
 license: Apache-2.0
 ---
 
 # plugyard
 
-plugyard is a command-line program that simulates EV chargers speaking OCPP 1.6J. It connects them to a CSMS, and you drive them with commands like Docker's: `plugyard site up`, `plugyard ps`, `plugyard exec`, `plugyard logs`.
+Plugyard connects virtual EV chargers to a CSMS. Use `plugyard site up`, `plugyard ps`, `plugyard exec` and `plugyard logs` to run and inspect them.
 
 ## Start here
 

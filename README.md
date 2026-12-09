@@ -2,11 +2,11 @@
 
 # plugyard
 
-A terminal tool that simulates EV chargers, so you can develop and test a CSMS (charging station management system) without hardware. Its command line follows Docker's conventions: a file describes a kind of charger, a YAML file starts many of them together, and `ps` and `exec` operate on the running ones.
+A terminal tool that simulates OCPP 1.6J and 2.0.1 EV chargers so you can develop and test a charging station management system (CSMS) without hardware. Define chargers in a `Chargerfile`, run them together from a site file, and drive them with commands such as `ps` and `exec`.
 
 [Documentation](https://amraa1.github.io/plugyard/) · [Quickstart](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
 
-> **Beta.** plugyard does everything its [V1 specification](docs/SPEC.md) lists, and is tested against a fake CSMS and an independent OCPP library. It has not yet been used with many real CSMS products, so file formats and JSON output may still change before 1.0. Please [report](https://github.com/Amraa1/plugyard/issues) what does not work with yours.
+Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/). See the [protocol reference](docs/SPEC.md#ocpp-201) for the supported OCPP 2.0.1 behavior.
 
 ## Install
 
@@ -33,6 +33,8 @@ Other ways:
 The programs are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
 
 ### Update
+
+If you're upgrading from 0.3.x, review the [upgrade notes](CHANGELOG.md) and stop running sites before updating. Update their Chargerfiles and site files before starting them again.
 
 ```sh
 plugyard update --check     # is there a newer release?
@@ -304,6 +306,8 @@ The charger answers the requests a CSMS sends, with no action from you: `RemoteS
 
 ### Smart charging
 
+The examples below use OCPP 1.6. [Smart charging in OCPP 2.0.1](docs/SPEC.md#smart-charging-in-ocpp-201)
+
 Send your CSMS's charging profiles and watch the charger obey them:
 
 | Your CSMS sends | The charger |
@@ -321,6 +325,8 @@ Send your CSMS's charging profiles and watch the charger obey them:
 Profiles are saved with the charger. The rules are in [docs/SPEC.md](docs/SPEC.md), section 8.
 
 ### Firmware updates and diagnostics
+
+The examples below use OCPP 1.6. [Firmware and diagnostics in OCPP 2.0.1](docs/SPEC.md#firmware-and-diagnostics-in-ocpp-201)
 
 Press "update firmware" in your CSMS and watch the charger go through it. No firmware file is needed: the charger fetches nothing, it reports what a real charger reports. Diagnostics are real: the charger uploads its own log to the place your CSMS names.
 
@@ -493,7 +499,7 @@ docker compose exec plugyard plugyard ps
 - **A CSMS on the same server is at `host.docker.internal`**, not at `localhost`, which inside a container is the container itself.
 - **The image has no shell and does not run as root.** `docker compose exec plugyard plugyard <command>` runs any plugyard command in it.
 - **It comes back by itself** after a crash or a reboot of the server, with `restart: unless-stopped` in the compose file.
-- **To update, change the version of the image** in the compose file and run `docker compose up -d`. Pin a full version such as `0.2.0`; `latest` changes under you.
+- **To update, change the image tag** in the Compose file and run `docker compose up -d`. A full version such as `1.0.0` pins it to a specific release.
 
 ## How many chargers
 
@@ -503,7 +509,6 @@ Your CSMS may want them to arrive more gently: `plugyard site up --connect-rate 
 
 ## What plugyard does not do
 
-- Smart charging, firmware and diagnostics for OCPP 2.0.1
 - Local authorization lists and reservations; the charger answers these `NotSupported`
 - Real firmware downloads; the charger reports the statuses and fetches no file
 - SFTP uploads that log in with a key; a password in the location is the only way

@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## v1.0.0
+
+Plugyard now simulates OCPP 1.6J and 2.0.1 chargers in the same site. The starter site uses OCPP 1.6J. Set `ocpp: 2.0.1` in a Chargerfile to use the other protocol. Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/).
+
+### OCPP 2.0.1
+
+- Simulate boot, authorization, charging, metering, and remote control. Exercise the Device Model, scheduled availability, and transaction recovery after a disconnect or power cut.
+- Apply and inspect smart charging profiles, including limits that pause and resume charging.
+- Simulate firmware updates and signature outcomes. Upload charger diagnostics with `GetLog`.
+
+See the [protocol reference](docs/SPEC.md#ocpp-201) for supported messages and behavior.
+
+### Upgrading from 0.3.x
+
+Stop running sites before replacing the executable or image. Review the configuration and output changes below, then start your sites again. The [release example](examples/docker) includes a compatible Chargerfile and Compose file.
 
 - Actions without an address use the whole charger for `fault`, `clear`, `offline`, `online`, `reboot` and `fail`. Previously, an unaddressed `fault` or `clear` selected connector 1. Driver actions use the sole EVSE or require an address. OCPP 1.6 still accepts native connector numbers, including connector 0 for charger-wide faults.
 - Chargerfiles can group several connectors under one EVSE. OCPP 1.6 sees those connectors numbered across the charger. One connector per EVSE can charge at a time.
