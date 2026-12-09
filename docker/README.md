@@ -1,10 +1,11 @@
 # plugyard
 
-plugyard simulates EV chargers that speak OCPP 1.6J, so that you can develop and test a CSMS (charging station management system) without hardware. This image is the whole program: one container runs as many chargers as your site file declares.
+Plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so you can test a charging station management system (CSMS) without hardware. One container runs the chargers your site file declares. The starter site uses OCPP 1.6J.
 
 - **Source, documentation and issues**: [github.com/Amraa1/plugyard](https://github.com/Amraa1/plugyard)
 - **Guides**: [Docker and Compose](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
-- **Beta.** File formats and JSON output may still change before 1.0.
+
+Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/).
 
 ## Try it
 
@@ -58,7 +59,7 @@ Others, and AI agents, can act on the chargers without a shell on the server: ov
 ```yaml
 services:
   plugyard:
-    image: amraa1/plugyard:0.3.0
+    image: amraa1/plugyard:1.0.0
     command: ["site", "up", "--api", "0.0.0.0:7070"]
     environment:
       CSMS_URL: ws://host.docker.internal:9000/ocpp
@@ -84,7 +85,7 @@ docker compose exec plugyard plugyard ps
 
 - **Make the token first.** The API refuses to listen beyond the container's own machine until one exists.
 - **Put HTTPS in front** before the port leaves the server's network. A token travels unencrypted otherwise.
-- **`stop_grace_period`** gives the chargers time to end their transactions with `StopTransaction` when the container stops.
+- **`stop_grace_period`** gives the chargers time to end their transactions when the container stops.
 
 The same file, with comments, is [examples/docker/compose.yaml](https://github.com/Amraa1/plugyard/blob/main/examples/docker/compose.yaml).
 
@@ -92,13 +93,15 @@ The same file, with comments, is [examples/docker/compose.yaml](https://github.c
 
 | Tag | Is |
 |---|---|
-| A full version, such as `0.3.0` | One release. Use this: it never changes |
-| Its first two numbers, such as `0.3` | The newest release of that line |
+| A full version, such as `1.0.0` | One release. Use this: it never changes |
+| Its first two numbers, such as `1.0` | The newest release of that line |
 | `latest` | The newest release |
 
 Every release is listed with what it changes at [github.com/Amraa1/plugyard/releases](https://github.com/Amraa1/plugyard/releases).
 
 Each is built for `linux/amd64` and `linux/arm64`. To update, change the tag and start the container again. A container is replaced by a newer image, not by `plugyard update`.
+
+Read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/main/CHANGELOG.md) before moving a 0.3.x site to 1.0.0.
 
 ## About the image
 

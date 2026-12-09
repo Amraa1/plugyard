@@ -111,5 +111,5 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: amraa1/plugyard
-          short-description: Simulates OCPP 1.6J EV chargers, to develop and test a CSMS without hardware.
+          short-description: Simulates OCPP 1.6J and 2.0.1 EV chargers for CSMS testing without hardware.
           readme-filepath: ./docker/README.md
