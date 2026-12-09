@@ -13,16 +13,17 @@ const Stopped = "stopped"
 
 // State is one checkpoint of the charger's durable facts and adapter recovery.
 type State struct {
-	SavedAt         time.Time         `json:"savedAt"`
-	Settings        map[string]string `json:"settings,omitempty"`
-	Connectors      []ConnectorState  `json:"connectors"`
-	Fault           *Fault            `json:"fault,omitempty"`
-	EVSEFaults      map[int]*Fault    `json:"evseFaults,omitempty"`
-	EVSEUnavailable map[int]bool      `json:"evseUnavailable,omitempty"`
-	Inoperative     bool              `json:"inoperative,omitempty"`
-	Firmware        string            `json:"firmware,omitempty"`
-	Profiles        []ChargingProfile `json:"chargingProfiles,omitempty"`
-	Adapter         *AdapterState     `json:"adapter,omitempty"`
+	SavedAt           time.Time         `json:"savedAt"`
+	Settings          map[string]string `json:"settings,omitempty"`
+	Connectors        []ConnectorState  `json:"connectors"`
+	Fault             *Fault            `json:"fault,omitempty"`
+	EVSEFaults        map[int]*Fault    `json:"evseFaults,omitempty"`
+	EVSEUnavailable   map[int]bool      `json:"evseUnavailable,omitempty"`
+	Inoperative       bool              `json:"inoperative,omitempty"`
+	Firmware          string            `json:"firmware,omitempty"`
+	FirmwareInstalled bool              `json:"firmwareInstalled,omitempty"`
+	Profiles          []ChargingProfile `json:"chargingProfiles,omitempty"`
+	Adapter           *AdapterState     `json:"adapter,omitempty"`
 }
 
 // AdapterState is saved atomically with the core. Only the matching adapter
@@ -67,7 +68,7 @@ type TxState struct {
 func (s *Simulation) Checkpoint(now time.Time) State {
 	st := State{
 		SavedAt: now, Fault: s.Device.Fault, Inoperative: s.Device.Inoperative,
-		Firmware: s.Firmware, Profiles: slices.Clone(s.Profiles),
+		Firmware: s.Firmware, FirmwareInstalled: s.Firmware != "", Profiles: slices.Clone(s.Profiles),
 		Connectors: make([]ConnectorState, 0, len(s.Connectors)),
 	}
 	for id, e := range s.EVSEs {

@@ -1,4 +1,4 @@
-// Package upload sends a file to the place a CSMS names in GetDiagnostics.
+// Package upload sends a diagnostics log to a location chosen by the CSMS.
 package upload
 
 import (
@@ -41,6 +41,16 @@ func Redact(location string) string {
 // policy says which machines may be connected to; an upload it stops fails
 // with a *RefusedError.
 func Send(ctx context.Context, policy Policy, location, name string, data []byte) error {
+	return send(ctx, policy, location, name, data, true)
+}
+
+// SendLog uses GetLog's HTTP URL semantics. A trailing path slash marks a
+// directory. A complete URL, such as a presigned object URL, is used as given.
+func SendLog(ctx context.Context, policy Policy, location, name string, data []byte) error {
+	return send(ctx, policy, location, name, data, false)
+}
+
+func send(ctx context.Context, policy Policy, location, name string, data []byte, alwaysDirectory bool) error {
 	g := newGuard(policy)
 	u, err := url.Parse(location)
 	if err != nil {
@@ -48,7 +58,15 @@ func Send(ctx context.Context, policy Policy, location, name string, data []byte
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
-		return put(ctx, g, u, name, data)
+		if alwaysDirectory {
+			u = u.JoinPath(name)
+		} else if strings.HasSuffix(u.EscapedPath(), "/") {
+			u.Path += name
+			if u.RawPath != "" {
+				u.RawPath += url.PathEscape(name)
+			}
+		}
+		return put(ctx, g, u, data, alwaysDirectory)
 	case "ftp":
 		return stor(ctx, g, u, name, data, false)
 	case "ftps":
@@ -82,8 +100,7 @@ func certificateHint(err error) error {
 	return err
 }
 
-func put(ctx context.Context, g *guard, dir *url.URL, name string, data []byte) error {
-	target := dir.JoinPath(name)
+func put(ctx context.Context, g *guard, target *url.URL, data []byte, legacyRedirects bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -98,7 +115,19 @@ func put(ctx context.Context, g *guard, dir *url.URL, name string, data []byte) 
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: g.policy.InsecureSkipVerify},
 	}
 	defer transport.CloseIdleConnections()
-	resp, err := (&http.Client{Transport: transport}).Do(req)
+	client := &http.Client{Transport: transport}
+	if !legacyRedirects {
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if req.Method != http.MethodPut {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if refused := asRefused(err); refused != nil {
 			return refused
@@ -110,6 +139,22 @@ func put(ctx context.Context, g *guard, dir *url.URL, name string, data []byte) 
 		return fmt.Errorf("the server answered PUT %s with %s", target.Redacted(), resp.Status)
 	}
 	return nil
+}
+
+// The FTP and SFTP libraries operate on established connections without a
+// context. Close those connections when a transfer is canceled or times out.
+type transferConn struct {
+	net.Conn
+	stop func() bool
+}
+
+func (c transferConn) Close() error {
+	c.stop()
+	return c.Conn.Close()
+}
+
+func closeOnCancel(ctx context.Context, conn net.Conn) net.Conn {
+	return transferConn{Conn: conn, stop: context.AfterFunc(ctx, func() { _ = conn.Close() })}
 }
 
 // login returns the user name and password of a location, or what FTP
@@ -153,6 +198,7 @@ func stor(ctx context.Context, g *guard, dir *url.URL, name string, data []byte,
 		if deadline, ok := ctx.Deadline(); ok {
 			_ = conn.SetDeadline(deadline)
 		}
+		conn = closeOnCancel(ctx, conn)
 		connections++
 		if secure && (implicit || connections > 1) {
 			return tls.Client(conn, config), nil
@@ -207,6 +253,7 @@ func overSSH(ctx context.Context, g *guard, dir *url.URL, name string, data []by
 		}
 		return fmt.Errorf("cannot reach the SFTP server at %s: %w", host, err)
 	}
+	conn = closeOnCancel(ctx, conn)
 	defer conn.Close()
 	deadline, bounded := ctx.Deadline()
 	if bounded {

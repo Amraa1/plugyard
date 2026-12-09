@@ -34,6 +34,8 @@ type Handler func(ctx context.Context, action string, payload json.RawMessage) (
 type Reply struct {
 	Payload any
 	After   func()
+	// Complete runs after the reply attempt, including when it could not be sent.
+	Complete func(sent bool)
 }
 
 // Options configure a Conn.
@@ -296,15 +298,20 @@ func (c *Conn) handle(ctx context.Context, call Message) {
 		return
 	}
 	var after func()
+	var sent bool
 	if reply, ok := result.(Reply); ok {
 		result, after = reply.Payload, reply.After
+		if reply.Complete != nil {
+			defer func() { reply.Complete(sent) }()
+		}
 	}
 	body, err := marshalPayload(result)
 	if err != nil {
 		c.answerError(ctx, call.ID, &CallError{Code: ErrInternalError, Description: err.Error()})
 		return
 	}
-	if err := c.write(ctx, Message{Type: TypeCallResult, ID: call.ID, Payload: body}); err == nil && after != nil {
+	sent = c.write(ctx, Message{Type: TypeCallResult, ID: call.ID, Payload: body}) == nil
+	if sent && after != nil {
 		after()
 	}
 }

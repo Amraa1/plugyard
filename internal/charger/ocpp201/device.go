@@ -15,6 +15,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger/core"
 	model "github.com/Amraa1/plugyard/internal/model/definition"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
+	"github.com/Amraa1/plugyard/internal/upload"
 )
 
 type setting struct {
@@ -176,6 +177,9 @@ func deviceEntries(m *model.Model, sim *core.Simulation, values map[string]strin
 		add(name, place, "Active", strconv.FormatBool(status == "Occupied"), "boolean")
 	}
 	physical("ChargingStation", model.Place{}, sim.Device.Inoperative, sim.Device.Fault)
+	protocols := strings.ToUpper(strings.Join(upload.Schemes, ","))
+	add("OCPPCommCtrlr", model.Place{}, "FileTransferProtocols", protocols, "MemberList")
+	entries[len(entries)-1].values = protocols
 	add("SmartChargingCtrlr", model.Place{}, "Available", "true", "boolean")
 	add("SmartChargingCtrlr", model.Place{}, "ProfileStackLevel", strconv.Itoa(maxStack), "integer")
 	add("SmartChargingCtrlr", model.Place{}, "RateUnit", "A,W", "MemberList")

@@ -134,7 +134,7 @@ func TestParseFail(t *testing.T) {
 		t.Fatal("Parse succeeded")
 	}
 	for _, want := range []string{
-		"step 1: step is required for fail: one of download, install, upload",
+		"step 1: step is required for fail: one of download, install, upload, signature",
 		`step 2: step "coffee" is unknown`,
 		"step 2: connector does not apply to fail",
 		"step 3: step does not apply to plug",

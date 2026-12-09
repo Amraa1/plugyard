@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
-	"path"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/Amraa1/plugyard/internal/charger/core"
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
@@ -95,38 +92,7 @@ func (c *Charger) notify(action, status string) {
 // model until an update has installed another. The caller holds c.mu, or the
 // charger is not running yet.
 func (c *Charger) firmwareVersion() string {
-	if c.simulation.Firmware != "" {
-		return c.simulation.Firmware
-	}
-	return c.cfg.Model.Firmware
-}
-
-// versionFrom names the firmware at a location after its file:
-// ".../fw-2.4.1.bin" is "fw-2.4.1". It returns "" for a location with no
-// file name.
-func versionFrom(location string) string {
-	name := location
-	if u, err := url.Parse(location); err == nil && u.Host != "" {
-		name = u.Path
-	}
-	name = path.Base(strings.TrimRight(name, "/"))
-	if name == "." || name == "/" || name == "" {
-		return ""
-	}
-	// Extensions such as .bin and .tar.gz go; the ".1" of "2.4.1" stays.
-	for {
-		ext := path.Ext(name)
-		if len(ext) < 2 || len(ext) > 5 || ext == name || !unicode.IsLetter(rune(ext[1])) || strings.ContainsFunc(ext[1:], func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		}) {
-			break
-		}
-		name = strings.TrimSuffix(name, ext)
-	}
-	if len(name) > 50 {
-		name = name[:50]
-	}
-	return name
+	return c.simulation.FirmwareVersion(c.cfg.Model.Firmware)
 }
 
 // updateFirmware answers UpdateFirmware.
@@ -260,7 +226,7 @@ func (c *Charger) stepFirmware(now time.Time) {
 			status(v16.FirmwareInstallationFailed)
 			return
 		}
-		if version := versionFrom(t.location); version != "" {
+		if version := core.FirmwareVersionFromLocation(t.location); version != "" {
 			c.simulation.Firmware = version
 			c.dirty = true
 		}
@@ -318,7 +284,7 @@ func (c *Charger) stepDiagnostics(now time.Time) {
 // upload makes one attempt to send the diagnostics file, and leaves the
 // outcome for stepDiagnostics.
 func (c *Charger) upload(ctx context.Context, t *transfer) {
-	data, err := c.diagnosticsFile(t)
+	data, err := c.cfg.DiagnosticsLog(t.from, t.to)
 	if err == nil {
 		c.mu.Lock()
 		policy := upload.Policy{
@@ -341,22 +307,6 @@ func (c *Charger) upload(ctx context.Context, t *transfer) {
 		// Report it now, not at the next tick.
 		c.stepDiagnostics(time.Now())
 	}
-}
-
-// diagnosticsFile returns what a diagnostics upload sends: the charger's
-// log for the time asked for.
-func (c *Charger) diagnosticsFile(t *transfer) ([]byte, error) {
-	var data []byte
-	if c.cfg.Diagnostics != nil {
-		var err error
-		if data, err = c.cfg.Diagnostics(t.from, t.to); err != nil {
-			return nil, fmt.Errorf("the log could not be read: %w", err)
-		}
-	}
-	if len(data) == 0 {
-		data = []byte("plugyard has no log lines of charger " + c.cfg.ID + " for the time asked for\n")
-	}
-	return data, nil
 }
 
 // transactions counts the transactions running. The caller holds c.mu.

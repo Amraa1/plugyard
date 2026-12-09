@@ -108,8 +108,8 @@ func TestFailureActionUsageErrors(t *testing.T) {
 		{[]string{"exec", "CP-1", "offline", "--for", "0s"}, "--for must be a time above zero"},
 		{[]string{"exec", "CP-1", "clear", "--info", "x"}, "--info and --vendor-code only apply to fault"},
 		{[]string{"exec", "CP-1", "explode"}, `unknown action "explode": want plug, unplug, tap, stop, unlock, fault, clear, offline, online, reboot or fail`},
-		{[]string{"exec", "CP-1", "fail"}, "fail takes exactly one argument, the step that fails: download, install, upload"},
-		{[]string{"exec", "CP-1", "fail", "coffee"}, `unknown step "coffee": want download, install, upload`},
+		{[]string{"exec", "CP-1", "fail"}, "fail takes exactly one argument, the step that fails: download, install, upload, signature"},
+		{[]string{"exec", "CP-1", "fail", "coffee"}, `unknown step "coffee": want download, install, upload, signature`},
 		{[]string{"exec", "CP-1", "fail", "upload", "-n", "1"}, "fail acts on the whole charger"},
 	} {
 		code, _, stderr := run(tc.args...)

@@ -14,8 +14,6 @@ import (
 	"github.com/Amraa1/plugyard/internal/ocpp/ocppj"
 )
 
-var errUnsupported = errors.New("the operation is not supported by this OCPP version")
-
 func (c *Charger) Offline(d time.Duration) (string, error) {
 	return c.sim.TakeOffline(&c.mu, d, c.event)
 }
@@ -31,8 +29,6 @@ func (c *Charger) Reboot() (string, error) {
 	c.reset(0, "LocalReset")
 	return "rebooting", nil
 }
-
-func (c *Charger) Fail(string) (string, error) { return "", errUnsupported }
 
 func (c *Charger) outlet(place model.Place) (*outlet, error) {
 	if c.sim.PoweredOff() {

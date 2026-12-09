@@ -8,6 +8,8 @@ A charger is simulated by one core that knows nothing of OCPP versions: its EVSE
 
 [ADR 0013](0013-share-smart-charging-across-ocpp-versions.md) records the charging profile and power-sharing decisions for issue #50.
 
+[ADR 0016](0016-simulate-firmware-and-upload-charger-diagnostics.md) records the firmware and diagnostics decisions for issue #51.
+
 We chose this to keep what a user writes and types the same whichever version a charger speaks, and to keep it stable once v1.0.0 is released. A Chargerfile, a site file, a scenario, a script calling the API or an agent using the tools should not change when a model moves from 1.6 to 2.0.1, and should not change again when 2.1 arrives. Before v1.0.0, while plugyard is in beta, the existing interface may change once to get there; afterwards it should not have to.
 
 ## What plugyard's terms have to cover

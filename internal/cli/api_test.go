@@ -162,7 +162,7 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 		{"POST", "/v1/chargers/CP-2/plug", "{}", 409, `charger \"CP-2\" is stopped`},
 		{"POST", "/v1/chargers/CP-1/tap", "{}", 400, `tap needs \"tag\"`},
 		{"POST", "/v1/chargers/CP-1/fault", `{"code":"Broken"}`, 400, "unknown fault"},
-		{"POST", "/v1/chargers/CP-1/fail", `{"step":"lunch"}`, 400, `fail needs \"step\", one of download, install, upload`},
+		{"POST", "/v1/chargers/CP-1/fail", `{"step":"lunch"}`, 400, `fail needs \"step\", one of download, install, upload, signature`},
 		{"POST", "/v1/chargers/CP-1/reboot", `{"connector":1}`, 400, `reboot takes no options, and \"connector\" was given`},
 		{"POST", "/v1/chargers/CP-1/unplug", `{"tag":"x"}`, 400, `unplug does not take \"tag\": it takes evse, connector`},
 		{"POST", "/v1/chargers/CP-1/plug", `{"connector":0}`, 400, "the connector number must be 1 or more"},

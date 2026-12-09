@@ -92,6 +92,9 @@ _Avoid_: Command, operation, event
 Something wrong with a connector, an EVSE or the charger as a whole, such as a ground failure or a high temperature, reported to the CSMS until it is cleared. Some faults stop charging and some do not. Each OCPP version reports a fault in its own way: 1.6 with an error code, 2.0.1 with an event.
 _Avoid_: Error (an error is an answer to a message), failure, alarm
 
+**Diagnostics log**:
+The charger's own record of events and OCPP messages, which the CSMS can request for a range of time.
+
 **Setting**:
 A value of a charger that changes how plugyard simulates it, such as the heartbeat interval or which meter values are sent, known by one name whichever OCPP version the charger speaks. A value the CSMS can read and write but plugyard does not act on is not a setting: it is kept under its OCPP name.
 _Avoid_: Config key, configuration key, variable (the names OCPP 1.6 and 2.0.1 use), parameter

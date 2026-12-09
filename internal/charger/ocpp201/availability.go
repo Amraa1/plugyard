@@ -84,7 +84,7 @@ func (c *Charger) reset(evse int, reason string) {
 			c.finish(c.outlets[k], now, "ResetCommand", "ImmediateReset")
 		}
 	}
-	if evse == 0 {
+	if evse == 0 && c.bootReason != firmwareBootReason {
 		c.bootReason = reason
 		signal(c.reboot)
 	}
