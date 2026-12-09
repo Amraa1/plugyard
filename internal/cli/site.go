@@ -35,7 +35,7 @@ func newSite() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(newSiteUp(), newSiteStop(), newSiteStart(), newSiteDown(), newSiteLs(), newSiteLogs(), newSiteValidate(), newSiteServe())
+	cmd.AddCommand(newSiteUp(), newSiteStop(), newSiteStart(), newSiteDown(), newSiteLs("ls"), newSiteLogs(), newSiteValidate(), newSiteServe())
 	return cmd
 }
 
@@ -523,18 +523,19 @@ func siteRows(w *world, all bool) []siteRow {
 	return rows
 }
 
-func newSiteLs() *cobra.Command {
+func newSiteLs(name string) *cobra.Command {
 	var (
 		all    bool
 		format string
 	)
 
 	cmd := &cobra.Command{
-		Use:   "ls",
+		Use:   name,
 		Short: "List sites",
 		Long: "List running sites. With -a, also list stopped sites and sites that were\n" +
 			"taken down but still have saved state.",
-		Args: cobra.NoArgs,
+		Annotations: map[string]string{aliasPathsAnnotation: "plugyard site ls, plugyard site list, plugyard sites"},
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkFormat(format); err != nil {
 				return err
@@ -573,6 +574,9 @@ func newSiteLs() *cobra.Command {
 		},
 	}
 
+	if name == "ls" {
+		cmd.Aliases = []string{"list"}
+	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "include sites that are stopped or down")
 	addFormatFlag(cmd, &format)
 	return cmd

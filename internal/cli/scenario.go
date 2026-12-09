@@ -285,7 +285,7 @@ func runStep(ctx context.Context, siteName string, step scenario.Step) []control
 
 	var results []control.ExecResult
 	if step.Power() {
-		results, _, err = powerOn(ctx, w, step.Do, step.Charger, false)
+		results, _, err = powerOn(ctx, w, step.Do, []string{step.Charger}, false)
 	} else {
 		results, err = execOn(ctx, w, step.Charger, step.Request)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,14 +24,11 @@ import (
 func newAPI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "api",
-		Short: "Serve the HTTP API, for callers with no shell on this machine",
-		Long: "The API lets someone who has no shell on this machine act on chargers:\n" +
-			"plug in, unplug, tap, fault, go offline, and read their state. It serves\n" +
-			"every charger on the machine, whichever site it belongs to, as \"plugyard\n" +
-			"exec\" and \"plugyard ps\" do.\n\n" +
-			"It listens on this machine only unless told otherwise, and listening\n" +
-			"beyond it needs a token. Everything that is not an action on a charger,\n" +
-			"such as starting sites, stays on the command line.",
+		Short: "Control and inspect simulated chargers over HTTP",
+		Long: "Use the HTTP API to remotely control and inspect simulated chargers.\n" +
+			"It reads and acts on chargers across all sites on this machine.\n\n" +
+			"The API listens on loopback by default. Listening beyond this machine\n" +
+			"requires an API token. Administer sites from the command line.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommand(cmd, args[0])
@@ -258,8 +256,69 @@ type apiStatus struct {
 	Version string     `json:"version,omitempty"`
 	// Tokens is how many tokens exist.
 	Tokens int `json:"tokens"`
-	// TokenNeeded says whether a call has to carry a token.
-	TokenNeeded bool `json:"tokenNeeded"`
+	// TokenNeeded says whether charger and MCP calls must carry a token.
+	TokenNeeded bool   `json:"tokenNeeded"`
+	Auth        string `json:"auth,omitempty"`
+	network     bool
+}
+
+const (
+	apiAuthOptional    = "not-required"
+	apiAuthRequired    = "required"
+	apiAuthUnavailable = "unavailable"
+	apiAuthUnknown     = "unknown"
+)
+
+// readAPIStatus probes the same local socket whether the API is standalone
+// or hosted by a foreground site. If the tokens cannot be read, the status
+// still describes the listener.
+func readAPIStatus(ctx context.Context, dir string) (apiStatus, error) {
+	tokens, tokenErr := api.LoadTokens(dir)
+	status := apiStatus{Tokens: len(tokens), TokenNeeded: len(tokens) > 0}
+	info, err := api.Probe(ctx, dir)
+	if err != nil {
+		return status, tokenErr
+	}
+	status.Running, status.URL, status.PID, status.TLS, status.Version = true, info.URL(), info.PID, info.TLS, info.Version
+	status.MCPURL = info.URL() + api.MCPPath
+	status.Since = &info.Since
+	status.network = !info.Local()
+	status.TokenNeeded = status.network || len(tokens) > 0
+	switch {
+	case tokenErr != nil:
+		status.Auth = apiAuthUnknown
+	case len(tokens) > 0:
+		status.Auth = apiAuthRequired
+	case status.network:
+		status.Auth = apiAuthUnavailable
+	default:
+		status.Auth = apiAuthOptional
+	}
+	return status, tokenErr
+}
+
+func (s apiStatus) authSummary() string {
+	switch s.Auth {
+	case apiAuthRequired:
+		return "token required (" + countTokens(s.Tokens) + ")"
+	case apiAuthUnavailable:
+		return "zero tokens, so the API rejects charger and MCP calls"
+	case apiAuthOptional:
+		return "no token required for local calls"
+	default:
+		return "token requirement unknown"
+	}
+}
+
+func (s apiStatus) warnings() []string {
+	warnings := []string{}
+	if s.network && !s.TLS {
+		warnings = append(warnings, "The API listens on the network over HTTP. Use HTTPS for connections across the network.")
+	}
+	if s.Auth == apiAuthUnavailable {
+		warnings = append(warnings, "The network-facing API has zero tokens and rejects charger and MCP calls. Create a token with \"plugyard api token create <name>\".")
+	}
+	return warnings
 }
 
 func newAPIStatus() *cobra.Command {
@@ -276,15 +335,9 @@ func newAPIStatus() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tokens, err := api.LoadTokens(dir)
+			status, err := readAPIStatus(cmd.Context(), dir)
 			if err != nil {
 				return err
-			}
-			status := apiStatus{Tokens: len(tokens), TokenNeeded: len(tokens) > 0}
-			if info, err := api.Probe(cmd.Context(), dir); err == nil {
-				status.Running, status.URL, status.PID, status.TLS, status.Version = true, info.URL(), info.PID, info.TLS, info.Version
-				status.MCPURL = info.URL() + api.MCPPath
-				status.Since = &info.Since
 			}
 
 			out := cmd.OutOrStdout()
@@ -295,10 +348,6 @@ func newAPIStatus() *cobra.Command {
 				fmt.Fprintf(out, "The API is not running. Start it with: plugyard api up -d\n")
 				return nil
 			}
-			need := "calls from this machine need no token"
-			if status.TokenNeeded {
-				need = "every call needs a token (" + countTokens(status.Tokens) + ")"
-			}
 			encrypted := "not encrypted (HTTP)"
 			if status.TLS {
 				encrypted = "encrypted (HTTPS)"
@@ -308,7 +357,7 @@ func newAPIStatus() *cobra.Command {
 				{plain("Agents"), plain(status.MCPURL + " (MCP)")},
 				{plain("Process"), plain(strconv.Itoa(status.PID))},
 				{plain("Since"), plain(status.Since.Local().Format("2006-01-02 15:04:05"))},
-				{plain("Tokens"), plain(need)},
+				{plain("Tokens"), plain(status.authSummary())},
 				{plain("Traffic"), plain(encrypted)},
 			})
 			return nil

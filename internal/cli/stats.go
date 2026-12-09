@@ -65,7 +65,7 @@ func newStats() *cobra.Command {
 		Short: "Show power, energy and message counts of running chargers",
 		Long: "Show, for every running charger, the power it delivers, the energy on its\n" +
 			"meters, its transactions and the OCPP messages it has sent and received\n" +
-			"since it was powered on. The first line is the total.\n\n" +
+			"since it was powered on. The last row shows the total.\n\n" +
 			"In a terminal the table refreshes every second until Ctrl+C, with the\n" +
 			"busiest chargers first, as many as fit on the screen. With --no-stream,\n" +
 			"with --format json, or when the output is not a terminal, it is printed\n" +
@@ -142,8 +142,8 @@ func gatherStats(ctx context.Context, siteName string) ([]statsRow, error) {
 	return rows, nil
 }
 
-// writeStatsTable prints the total and then the chargers: all of them, or
-// the first limit when limit is above zero.
+// writeStatsTable prints the chargers followed by the total for all rows.
+// When limit is above zero, only that many charger rows are shown.
 func writeStatsTable(w io.Writer, rows []statsRow, limit int) {
 	p := newPalette(w)
 	var total statsRow
@@ -168,7 +168,6 @@ func writeStatsTable(w io.Writer, rows []statsRow, limit int) {
 		plain("CHARGE POINT ID"), plain("NAME"), plain("SITE"), plain("CONNECTION"),
 		plain("POWER"), plain("ENERGY"), plain("TX"), plain("SENT"), plain("RECEIVED"),
 	}}
-	table = append(table, append([]cell{plain("TOTAL"), plain(countChargers(len(rows))), plain(""), plain("")}, line(total)...))
 	hidden := 0
 	for i, r := range rows {
 		if limit > 0 && i >= limit {
@@ -180,6 +179,7 @@ func writeStatsTable(w io.Writer, rows []statsRow, limit int) {
 			{plain: r.Connection, rendered: p.connection(r.Connection)},
 		}, line(r)...))
 	}
+	table = append(table, append([]cell{plain("TOTAL"), plain(countChargers(len(rows))), plain(""), plain("")}, line(total)...))
 	writeTable(w, table)
 	if hidden > 0 {
 		fmt.Fprintf(w, "... and %s more; --no-stream lists them all\n", countChargers(hidden))

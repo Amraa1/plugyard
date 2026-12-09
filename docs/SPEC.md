@@ -96,7 +96,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 | `plugyard site stop` | Power off all chargers. They stay listed in `ps -a`. State is kept. |
 | `plugyard site start` | Power on every charger of a stopped site, in the background, as saved, or in its declared state where it has one. Those declared `stopped` stay off. No file is read. |
 | `plugyard site down [--reset]` | Stop and remove the chargers from the listing. Saved state is kept unless `--reset` is given, which wipes it. |
-| `plugyard site ls [-a]` | List running sites; `-a` includes sites that are `stopped` or `down`. |
+| `plugyard site ls [-a]` | List running sites. `-a` includes sites that are `stopped` or `down`. `plugyard site list` and `plugyard sites` are equivalent. |
 | `plugyard site logs [-f] [--events] [--since <when>] [--tail N]` | Show the log of every charger of the site. Here `-f` follows, as in `docker compose logs`; another site file is named with `--file`. |
 | `plugyard site validate` | Check the site file and the Chargerfiles it references without starting anything, and list the chargers it would create with their charge point IDs. |
 
@@ -116,13 +116,13 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 | `plugyard ps [-a]` | List running chargers with name, site, charger state (`connecting`, `online` or `offline`) and each EVSE state; `-a` includes stopped ones, shown as `stopped` with the status each connector will report on start, by its saved and its declared state. |
 | `plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]` | Wait until every named charger is in a state (see below). |
 | `plugyard logs <charger> [-f] [--events] [--since <when>] [--tail N]` | Show events and OCPP messages (section 11). |
-| `plugyard stats [--no-stream]` | Live table of power, energy on the meters, transactions and message counts per running charger, with a total first. |
+| `plugyard stats [--no-stream]` | Live table of power, energy on the meters, transactions and message counts per running charger, with a total after the charger rows. |
 | `plugyard inspect <charger>` | Full state of one charger: model, connectors, EVs, transactions, charging profiles, configuration keys and the messages still owed to the CSMS. Works on a stopped charger. Never shows a password. |
-| `plugyard start <charger>` | Power on. |
-| `plugyard stop <charger>` | Orderly shutdown. State is kept. |
-| `plugyard restart <charger>` | `stop` then `start`. |
-| `plugyard kill <charger>` | Power cut. State is kept as it was last saved. |
-| `plugyard rm [-f] <charger>` | Wipe the charger's saved state. Refuses a running charger unless `-f`, which stops it first. The charger is recreated fresh on the next `site up` if the site file still declares it. |
+| `plugyard start <charger>...` | Power on. |
+| `plugyard stop <charger>...` | Orderly shutdown. State is kept. |
+| `plugyard restart <charger>...` | `stop` then `start`. |
+| `plugyard kill <charger>...` | Power cut. State is kept as it was last saved. |
+| `plugyard rm [-f] <charger>...` | Wipe the charger's saved state. Refuses a running charger unless `-f`, which stops it first. The charger is recreated fresh on the next `site up` if the site file still declares it. |
 | `plugyard run <Chargerfile> --csms <url> --id <charge point ID> [-d]` | Start one charger without a site file, in an implicit site named after the ID. |
 
 **The `charger` suite.** Every charger command also exists under `plugyard charger`, as Docker has `docker container ls` beside `docker ps`. A suite command is the short command under a second name, with the same flags, output and exit codes:
@@ -135,7 +135,9 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 The command line thus has three suites: `site`, `charger` and `api` (section 14). The short commands are the ones this document uses.
 
-`start`, `stop`, `restart`, `kill` and `rm` follow Docker, and print one line per charger as `exec` does:
+`start`, `stop`, `restart`, `kill` and `rm` accept one or more charger arguments and print one result per charger.
+
+- Each argument must match before the command changes any charger. Overlapping arguments act on a charger once. After selection, failures are reported per charger and cause a nonzero exit status.
 
 - `stop` asks, `kill` cuts, and only `rm` deletes. A killed charger still exists and comes back with `start`.
 - Stopping, killing or removing the last running charger of a site ends the site's process; the site is then `stopped`.
@@ -205,17 +207,22 @@ plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]
 | `plugyard scenario run <file> [-s <site>] [--fail-fast] [--step N] [--from N] [--to N] [--speed N]` | Run a scenario against a running site (section 10). |
 | `plugyard scenario validate <file> [-s <site>]` | Check a scenario and show its plan without running it. |
 | `plugyard init [directory] [--csms <url>] [--force] [--agents]` | Write a starter `site.yaml`, `Chargerfile` and `scenario.yaml`; with `--agents`, also install the skill for AI agents (section 12). |
-| `plugyard agents` | Print the guide for AI agents (section 12). |
+| `plugyard agents guide` | Print the guide for AI agents (section 12). Bare `plugyard agents` prints the same guide. |
+| `plugyard agents skills [directory]` | Install the Plugyard skill into a project. The directory defaults to the current one. |
+| `plugyard agents mcp` | Show local API status and MCP connection instructions. |
 | `plugyard schema <chargerfile\|site\|scenario>` | Print the JSON schema of a file type. |
 | `plugyard version` | Print the version and nothing else, such as `v0.1.1`, so that a script can use it as it is. |
-| `plugyard info` | Print the version, the OCPP versions plugyard speaks, the Go version and system it was built for, the data directory, and every site with its status, charger counts and CSMS URLs. This is the output to include in a problem report. |
+| `plugyard info` | Show build details, OCPP versions, the data directory, sites, and local API status and warnings. Include this output in a problem report. |
 | `plugyard update [--check] [-y, --yes]` | Replace the program with the latest release, restarting what is running (section 13). |
 | `plugyard uninstall [-y, --yes] [--keep-data]` | Remove the program, and the saved chargers and logs (section 13). |
 
-`stats` behaves as `docker stats` does:
+In JSON, `info` includes an `api` status object and a `warnings` array. A running API reports `auth` as `not-required` for local calls with no tokens, `required` when a token is needed, or `unavailable` when a network listener has zero tokens. If the token configuration cannot be read, `auth` is `unknown`. The text output warns about network-facing HTTP and network listeners with zero tokens.
+
+`stats` shows power, energy, transactions and message counts for running chargers.
 
 - In a terminal it refreshes every second until Ctrl+C, busiest chargers first, showing as many as fit on the screen.
 - With `--no-stream`, with `--format json`, or when the output is not a terminal, it prints once, with every charger, sorted by charge point ID.
+- The last table row totals all matching chargers, including rows hidden in the live view. JSON has one record per charger.
 - Power is what the charger delivers now over all its connectors, and energy is the sum of its meter registers.
 - Message counts are since the charger was powered on. They are not saved.
 
@@ -872,14 +879,14 @@ AI agents, such as coding assistants that run commands for a user, are a third k
 
 | What | Where | For |
 |---|---|---|
-| The guide | `llms.txt` at the root of the repository, and built into the program: `plugyard agents` prints it | An agent that has plugyard and needs to know how to drive it: the rules that keep a session from hanging, a complete first session, how to read the output |
-| The pointer to it | The last line of `plugyard --help`: `AI agents: run "plugyard agents" for a guide written for you.` | An agent reads the help first |
+| The guide | `llms.txt` at the root of the repository, and built into the program: `plugyard agents guide` prints it | An agent that has plugyard and needs to know how to drive it: the rules that keep a session from hanging, a complete first session, how to read the output |
+| The pointer to it | The last line of `plugyard --help`: `AI agents: run "plugyard agents guide" for a guide written for you.` | An agent reads the help first |
 | The skill | `skills/plugyard/SKILL.md` in the repository | An agent working in a project that uses plugyard, which would not know of plugyard otherwise |
 
-- The guide printed by `plugyard agents` is the one of the installed version. Its first session is run by the tests as it is written, and every command it names is checked to exist.
+- The guide matches the installed version. `plugyard agents guide` and `plugyard agents` print the same text. Its first session is run by the tests as it is written, and every command it names is checked to exist.
 - The guide names every command, every action, every setting of the three file types and every tool the API serves over MCP, and says what plugyard does not do and how to run it in a container. The tests fail when one is added and the guide is not told, since what the guide does not name an agent does not look for.
-- The skill is short on purpose: its description, which is what makes an agent pick it up, the few rules that do not change between versions, and the instruction to run `plugyard agents`.
-- `plugyard init --agents` installs the skill into the project with the skills tool (`https://skills.sh`), by running `npx skills add Amraa1/plugyard` there. That tool knows where each agent keeps its skills and asks which agents to install for.
+- The skill is short on purpose: its description, which is what makes an agent pick it up, the few rules that do not change between versions, and a pointer to the bundled guide.
+- `plugyard agents skills [directory]` installs the skill into a project. `plugyard init --agents` can also write the starter files. Both install with the skills tool (`https://skills.sh`), by running `npx skills add Amraa1/plugyard` there. That tool knows where each agent keeps its skills and asks which agents to install for.
   - It needs Node.js for `npx`. When `npx` is not found, nothing is written, and the message says to install Node.js or to copy the skill by hand.
   - The command is printed before it runs. Without a terminal it is run as `npx --yes skills add Amraa1/plugyard --yes`, so that nothing asks.
   - In a folder that already has the starter files, `--agents` installs only the skill and leaves the files alone.
@@ -1094,7 +1101,7 @@ In Claude Code it is added with:
 claude mcp add --transport http plugyard https://plugyard.example.com/mcp --header "Authorization: Bearer <token>"
 ```
 
-- **It is part of the API**: `plugyard api up` and `site up --api` serve it, with no switch of its own. `api up` and `api status` print its address.
+- **It is part of the API**: `plugyard api up` and `site up --api` serve it, with no switch of its own. `api up` and `api status` print its address. `plugyard agents mcp` also prints client setup instructions.
 - **Every rule of "Who may call" holds.** It needs a token when a call under `/v1` does, sent the same way. It is closed to web pages in a browser.
 - **There are no sessions.** Every request stands alone and carries its token, so nothing is kept between requests and the API can restart without the agent noticing. A `GET` is answered with `405`.
 

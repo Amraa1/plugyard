@@ -187,9 +187,10 @@ type Config struct {
 
 // Info says what a running API is.
 type Info struct {
-	PID    int    `json:"pid"`
-	Listen string `json:"listen"`
-	TLS    bool   `json:"tls"`
+	PID          int    `json:"pid"`
+	Listen       string `json:"listen"`
+	TLS          bool   `json:"tls"`
+	LoopbackOnly *bool  `json:"loopbackOnly,omitempty"`
 	// TLSCert and TLSKey are the files HTTPS is served with, as full
 	// paths. They are told over the socket of this machine only.
 	TLSCert string    `json:"tlsCert,omitempty"`
@@ -205,6 +206,15 @@ func (i Info) URL() string {
 		scheme = "https"
 	}
 	return scheme + "://" + i.Listen
+}
+
+// Local reports the server's loopback policy. Older servers only report
+// the bound address.
+func (i Info) Local() bool {
+	if i.LoopbackOnly != nil {
+		return *i.LoopbackOnly
+	}
+	return loopback(i.Listen)
 }
 
 // ErrAlreadyRunning is returned by Serve when an API already runs on this
@@ -313,13 +323,14 @@ func Serve(cfg Config) (*Server, error) {
 		done:     make(chan struct{}),
 		stop:     make(chan struct{}, 1),
 		info: Info{
-			PID:     os.Getpid(),
-			Listen:  cfg.Listen,
-			TLS:     cfg.TLSCert != "",
-			TLSCert: absolute(cfg.TLSCert),
-			TLSKey:  absolute(cfg.TLSKey),
-			Since:   time.Now().UTC().Truncate(time.Second),
-			Version: cfg.Version,
+			PID:          os.Getpid(),
+			Listen:       cfg.Listen,
+			TLS:          cfg.TLSCert != "",
+			LoopbackOnly: &local,
+			TLSCert:      absolute(cfg.TLSCert),
+			TLSKey:       absolute(cfg.TLSKey),
+			Since:        time.Now().UTC().Truncate(time.Second),
+			Version:      cfg.Version,
 		},
 	}
 

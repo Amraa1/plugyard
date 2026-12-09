@@ -301,13 +301,13 @@ func TestStats(t *testing.T) {
 		t.Errorf("stats of the idle charger = %+v", idle)
 	}
 
-	// Output that is not a terminal is printed once, total first.
+	// Output that is not a terminal is printed once, with the total last.
 	table := lines(mustRun(t, "stats"))
-	if len(table) != 4 || !strings.HasPrefix(table[1], "TOTAL            2 chargers") || !strings.Contains(table[1], "7.4 kW") ||
-		!strings.HasPrefix(table[2], "CP-1 ") || !strings.Contains(table[2], "7.4 kW") || !strings.HasPrefix(table[3], "CP-2 ") {
+	if len(table) != 4 || !strings.HasPrefix(table[1], "CP-1 ") || !strings.Contains(table[1], "7.4 kW") ||
+		!strings.HasPrefix(table[2], "CP-2 ") || !strings.HasPrefix(table[3], "TOTAL            2 chargers") || !strings.Contains(table[3], "7.4 kW") {
 		t.Errorf("stats table:\n%s", strings.Join(table, "\n"))
 	}
-	if only := lines(mustRun(t, "stats", "--no-stream", "-s", "CP-2")); len(only) != 3 || !strings.HasPrefix(only[2], "CP-2 ") {
+	if only := lines(mustRun(t, "stats", "--no-stream", "-s", "CP-2")); len(only) != 3 || !strings.HasPrefix(only[1], "CP-2 ") || !strings.HasPrefix(only[2], "TOTAL            1 charger") {
 		t.Errorf("stats -s CP-2:\n%s", strings.Join(only, "\n"))
 	}
 }
@@ -439,10 +439,10 @@ func TestInfo(t *testing.T) {
 	dataDir := useTempDataDir(t)
 
 	out := mustRun(t, "info")
-	if want := "Version:         dev\nOCPP:            1.6J, 2.0.1\nBuilt with:      " + runtime.Version() + ", for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"; !strings.HasPrefix(out, want) {
+	if want := "Version:         dev\nOCPP:            1.6, 2.0.1 (JSON over WebSocket)\nBuilt with:      " + runtime.Version() + ", for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"; !strings.HasPrefix(out, want) {
 		t.Errorf("info starts with:\n%s\nwant:\n%s", out, want)
 	}
-	if !strings.Contains(out, "Data directory:  "+dataDir+"\n") || !strings.Contains(out, "Sites:           0 running, 0 stopped, 0 down\n") || strings.Contains(out, "SITE") {
+	if !strings.Contains(out, "Data directory:  "+dataDir+"\n") || !strings.Contains(out, "Sites:           0 running, 0 stopped, 0 down\n") || !strings.Contains(out, "API:             stopped\n") || strings.Contains(out, "WARNING:") || strings.Contains(out, "SITE") {
 		t.Errorf("info with nothing there:\n%s", out)
 	}
 
@@ -473,7 +473,7 @@ func TestInfo(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &v); err != nil || len(lines(raw)) != 1 {
 		t.Fatalf("info --format json is not one JSON object on one line (%v):\n%s", err, raw)
 	}
-	if v.Version == "" || len(v.OCPP) == 0 || v.Go != runtime.Version() || v.OS != runtime.GOOS || v.Arch != runtime.GOARCH ||
+	if v.Version == "" || strings.Join(v.OCPP, ", ") != "1.6J, 2.0.1" || v.Go != runtime.Version() || v.OS != runtime.GOOS || v.Arch != runtime.GOARCH ||
 		v.DataDirectory != dataDir || len(v.Sites) != 1 {
 		t.Fatalf("info = %+v", v)
 	}

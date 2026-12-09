@@ -53,8 +53,13 @@ func firstSession(t *testing.T, guide string) [][]string {
 
 func TestAgentsPrintsTheGuide(t *testing.T) {
 	guide := useGuide(t)
-	if out := mustRun(t, "agents"); out != guide {
-		t.Errorf("agents printed something other than llms.txt:\n%s", out)
+	for _, args := range [][]string{{"agents"}, {"agents", "guide"}} {
+		if out := mustRun(t, args...); out != guide {
+			t.Errorf("%v printed something other than llms.txt:\n%s", args, out)
+		}
+		if help := mustRun(t, append(args, "--help")...); !strings.Contains(help, "Aliases:\n  plugyard agents guide, plugyard agents") {
+			t.Errorf("%v help does not list both guide paths:\n%s", args, help)
+		}
 	}
 
 	// The help of the root command, and only that, ends by naming it.
@@ -163,6 +168,45 @@ func (f *fakeSkillsTool) use(t *testing.T, terminal bool) {
 	}
 	stdinIsTerminal = func() bool { return terminal }
 	t.Cleanup(func() { findNpx, runSkillsTool, stdinIsTerminal = oldFind, oldRun, oldTerminal })
+}
+
+func TestAgentsSkillsInstallsOnlyTheSkill(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	tool := &fakeSkillsTool{}
+	tool.use(t, false)
+
+	out := mustRun(t, "agents", "skills")
+	if !strings.Contains(out, "Running: npx --yes skills add Amraa1/plugyard --yes") {
+		t.Errorf("agents skills did not run the noninteractive installer:\n%s", out)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("agents skills wrote simulation files: %v, %v", entries, err)
+	}
+	if len(tool.dirs) != 1 || tool.dirs[0] != "." {
+		t.Errorf("agents skills defaulted to %v, want the current directory", tool.dirs)
+	}
+}
+
+func TestAgentsMCPPrintsConnectionInstructions(t *testing.T) {
+	useTempDataDir(t)
+	out := mustRun(t, "agents", "mcp")
+	for _, want := range []string{"Local API: stopped", "plugyard api up -d", "Codex", "Claude Code", "Streamable HTTP"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("agents mcp with the API stopped is missing %q:\n%s", want, out)
+		}
+	}
+	base := apiUp(t)
+	secret := strings.TrimSpace(mustRun(t, "api", "token", "create", "agents-demo"))
+	out = mustRun(t, "agents", "mcp")
+	for _, want := range []string{"Local API: running", base + "/mcp", "token required", "PLUGYARD_API_TOKEN", "Authorization: Bearer"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("agents mcp with the API running is missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, secret) {
+		t.Error("agents mcp exposed the API token")
+	}
 }
 
 func TestInitAgents(t *testing.T) {

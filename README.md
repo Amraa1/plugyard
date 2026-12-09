@@ -129,12 +129,14 @@ For a charger with several EVSEs, pass `--evse N` to driver actions or use its n
 
 ```sh
 plugyard site up -d         # returns once the site is running
-plugyard site ls            # the sites that are running
+plugyard sites              # the sites that are running
 plugyard site stop          # shuts the site down
 plugyard site start         # brings it back as it was
 ```
 
 The site keeps running after you close the terminal, and ends when you sign out.
+
+`plugyard sites`, `plugyard site ls`, and `plugyard site list` show the same sites. Add `-a` to include stopped and down sites. To operate on several chargers at once, pass their IDs, names, or patterns to `start`, `stop`, `restart`, `kill`, or `rm`, for example `plugyard stop FAST-1 FAST-2`.
 
 ### See what is happening
 
@@ -144,12 +146,12 @@ plugyard logs 'FAST-*' --events --since 10m
 plugyard site logs -f                    # the whole site
 plugyard stats                           # live power, energy and message counts
 plugyard inspect FAST-1                  # everything about one charger
-plugyard info                            # every site on this machine, where data is kept, and which build this is
+plugyard info                            # local sites, API status, warnings, and build details
 ```
 
 - **Logs** are kept on disk, so they are there for a site in the background and after a stop. A log holds the newest 30 MB; `log: { maxSize: 100MB, files: 5 }` in the site file changes that.
 - **`inspect`** shows plugyard settings and native OCPP configuration, the charging profiles your CSMS installed, the EV and transaction on each connector, and the messages still queued for the CSMS.
-- **`stats`** refreshes every second in a terminal. `--no-stream` prints once.
+- **`stats`** refreshes every second in a terminal. `--no-stream` prints once. The last table row totals all matching chargers.
 - **Prefer `docker container ls` to `docker ps`?** Every charger command is also in the `charger` suite: `plugyard charger ls` is `plugyard ps`, `plugyard charger logs` is `plugyard logs`, and so on.
 
 #### In scripts and CI
@@ -410,17 +412,17 @@ Coding agents such as Claude Code and Codex can drive plugyard for you: start ch
 **Give the agent the skill.** In your project folder:
 
 ```sh
-plugyard init --agents
+plugyard agents skills
 ```
 
-This installs the [plugyard skill](skills/plugyard/SKILL.md) with the [skills tool](https://skills.sh), so an agent that opens a session there knows plugyard without being told. In an empty folder it also writes the starter files; in a folder that has them it only adds the skill.
+This installs the [Plugyard skill](skills/plugyard/SKILL.md) with the [skills tool](https://skills.sh). Use `plugyard init --agents` when you also want the starter simulation files.
 
 - It runs `npx skills add Amraa1/plugyard`, which you can also run yourself. That needs [Node.js](https://nodejs.org).
 - The skills tool asks which agents you use, and puts the skill where each of them looks.
 - The skills tool counts installs anonymously. Set `DISABLE_TELEMETRY=1` to turn that off.
 - No Node.js? Copy [`skills/plugyard`](skills/plugyard) into `.claude/skills/` (Claude Code) or `.agents/skills/` of your project.
 
-**Or just tell it.** An agent that has no skill needs one sentence: "use plugyard; run `plugyard agents` first". That command prints a guide written for agents, matching the version you have installed. The same guide is [`llms.txt`](llms.txt).
+**Or just tell it.** An agent that has no skill needs one sentence: “Use Plugyard and start with `plugyard agents guide`.” That command prints a guide written for agents, matching the version you have installed. The same guide is [`llms.txt`](llms.txt).
 
 **Is plugyard on a server, and the agent on your machine?** Then the agent uses plugyard's tools over the network: see [Tools for an AI agent](#tools-for-an-ai-agent-mcp) below.
 
@@ -468,7 +470,7 @@ claude mcp add --transport http plugyard https://plugyard.example.com/mcp \
 
 Then ask for what you want: "plug an EV into FAST-1, start a session with tag 04A1B2C3, and tell me what the CSMS answered".
 
-- **Nothing more to start**: `plugyard api up` serves the tools, with the same tokens and the same rules. `plugyard api status` shows the address.
+- **Nothing more to start**: `plugyard api up` serves the tools, with the same tokens and the same rules. `plugyard agents mcp` shows the address and setup instructions for Codex, Claude Code, and other clients.
 - **Give the agent a token of its own**, limited to a site if it should stay there. `plugyard api logs` then shows what the agent did.
 - **A `--read-only` token gets the tools that read** (`list_chargers`, `inspect_charger`, `wait_for_state`, `read_logs`) and none that act.
 - **The tools that act** are `plug`, `unplug`, `tap`, `fault`, `clear_fault`, `go_offline`, `go_online`, `reboot` and `fail_next`. They cannot start or remove chargers.
@@ -532,7 +534,7 @@ go test ./...
 - [docs/SPEC.md](docs/SPEC.md): the V1 specification
 - [CONTEXT.md](CONTEXT.md): glossary of the project's terms
 - [docs/adr/](docs/adr/): records of the main design decisions
-- [llms.txt](llms.txt): the guide for AI agents, also printed by `plugyard agents`
+- [llms.txt](llms.txt): the guide for AI agents, also printed by `plugyard agents guide`
 
 ## License
 

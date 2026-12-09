@@ -1,6 +1,6 @@
 # plugyard
 
-> plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so that a CSMS (the server that manages chargers) can be developed and tested without hardware. It is one program with a command line like Docker's. This guide is for AI agents that drive it. `plugyard agents` prints the copy that matches the installed version.
+> Plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so that a CSMS (the server that manages chargers) can be developed and tested without hardware. It is one program with a command line like Docker's. This guide is for AI agents that drive it. `plugyard agents guide` or `plugyard agents` prints the copy that matches the installed version.
 
 Install: https://github.com/Amraa1/plugyard#install. `plugyard version` prints the installed version.
 
@@ -137,20 +137,22 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 |---|---|
 | `plugyard init` | Writes a starter `site.yaml`, `Chargerfile` and `scenario.yaml` |
 | `plugyard site up`, `site down`, `site stop`, `site start` | Starts the chargers of a site file; takes the site down; powers its chargers off, and on again |
-| `plugyard site ls`, `site logs`, `site validate` | Lists sites; shows the log of a whole site; checks a site file without starting anything |
+| `plugyard sites`, `site ls`, `site list` | Lists running sites. Add `-a` for stopped and down sites. |
+| `plugyard site logs`, `site validate` | Shows the log of a site or checks a site file without starting anything |
 | `plugyard run` | Starts one charger from a Chargerfile, with no site file |
 | `plugyard ps`, `inspect`, `stats`, `logs` | Lists chargers; shows everything about one; shows power, energy and message counts; shows events and OCPP messages |
 | `plugyard exec` | Runs an action on running chargers: `plug`, `unplug`, `tap`, `stop`, `unlock`, `fault`, `clear`, `offline`, `online`, `reboot` or `fail` |
 | `plugyard wait` | Waits until chargers are in a state |
-| `plugyard start`, `stop`, `restart`, `kill`, `rm` | Powers chargers on; shuts them down in order; does both; cuts their power; wipes what is saved for them |
+| `plugyard start`, `stop`, `restart`, `kill`, `rm` | Powers on, stops, restarts, cuts power, or removes saved state for chargers selected by one or more IDs, names, or patterns |
 | `plugyard charger` | The charger commands under one name: `plugyard charger ls` is `plugyard ps` |
 | `plugyard scenario run`, `scenario validate` | Carries out a file of timed steps; checks one and shows its plan |
 | `plugyard schema` | Prints the JSON schema of a file type |
 | `plugyard api up`, `api down`, `api status`, `api logs`, `api spec` | Serves the HTTP API and the MCP tools (see below); stops it; says whether it runs; shows who called it; prints its OpenAPI description |
 | `plugyard api token create`, `api token ls`, `api token rm` | Makes a token a caller of the API needs, shown once; lists them; removes them |
-| `plugyard info`, `version` | Shows the sites on this machine and where data is kept; prints the version |
+| `plugyard info`, `version` | Shows local sites, API status and warnings, the data directory and build details. `version` prints just the version. |
 | `plugyard update`, `uninstall` | Replaces the program with the latest release; removes it. Both stop what is running: ask the user first |
-| `plugyard agents` | Prints this guide |
+| `plugyard agents guide`, `agents` | Prints this guide |
+| `plugyard agents skills`, `agents mcp` | Installs the skill or shows MCP availability and setup instructions |
 
 ## What plugyard does not do
 

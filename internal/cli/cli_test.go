@@ -38,6 +38,20 @@ func TestNoArgsPrintsHelp(t *testing.T) {
 	}
 }
 
+func TestHelpIntroductions(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		first string
+	}{
+		{[]string{"help"}, "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware."},
+		{[]string{"api"}, "Use the HTTP API to remotely control and inspect simulated chargers."},
+	} {
+		if got := mustRun(t, tc.args...); !strings.HasPrefix(got, tc.first+"\n") {
+			t.Errorf("%v help should begin with %q:\n%s", tc.args, tc.first, got)
+		}
+	}
+}
+
 func TestUsageErrorsExitWithTwo(t *testing.T) {
 	cases := map[string][]string{
 		"unknown command":     {"nosuchcommand"},

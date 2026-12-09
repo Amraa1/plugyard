@@ -91,6 +91,29 @@ func startSiteUp(t *testing.T, csms *csmstest.CSMS, path string, ids []string, e
 
 var fiveIDs = []string{"FAST-01", "FAST-02", "FAST-03", "FAST-04", "LOBBY-1"}
 
+func TestSiteListAliases(t *testing.T) {
+	useTempDataDir(t)
+	csms := csmstest.Start(t)
+	startRun(t, csms, "running")
+	startRun(t, csms, "stopped")
+	mustRun(t, "stop", "stopped")
+
+	for _, args := range [][]string{{"site", "ls"}, {"site", "list"}, {"sites"}} {
+		if got := mustRun(t, args...); !strings.Contains(got, "running") || strings.Contains(got, "stopped") {
+			t.Errorf("%v did not list only running sites:\n%s", args, got)
+		}
+		jsonArgs := append(append([]string{}, args...), "-a", "--format", "json")
+		got := mustRun(t, jsonArgs...)
+		if want := mustRun(t, "site", "ls", "-a", "--format", "json"); got != want || len(lines(got)) != 2 {
+			t.Errorf("%v differs from site ls -a --format json:\n%s", args, got)
+		}
+		helpArgs := append(append([]string{}, args...), "--help")
+		if help := mustRun(t, helpArgs...); !strings.Contains(help, "Aliases:\n  plugyard site ls, plugyard site list, plugyard sites") {
+			t.Errorf("%v does not list equivalent command paths:\n%s", args, help)
+		}
+	}
+}
+
 func TestSiteValidateShowsWhatTheFileCreates(t *testing.T) {
 	path := writeSite(t, "ws://localhost:9000/ocpp", fiveChargers)
 

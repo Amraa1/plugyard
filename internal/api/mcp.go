@@ -19,7 +19,7 @@ import (
 const MCPPath = "/mcp"
 
 // mcpInstructions is what an agent is told when it connects.
-const mcpInstructions = `plugyard simulates EV chargers (OCPP 1.6J) that are connected to a CSMS. These tools read the chargers and act on them, as a person at the charger would: plug an EV in, present a tag, cause a fault, take the charger offline.
+const mcpInstructions = `Plugyard simulates OCPP 1.6J and 2.0.1 EV chargers that connect to a CSMS. These tools read the chargers and act on them, as a person at the charger would: plug an EV in, present a tag, cause a fault, take the charger offline.
 
 - Start with list_chargers to see which chargers there are.
 - After an action, call wait_for_state for the state you expect. Do not pause and hope.

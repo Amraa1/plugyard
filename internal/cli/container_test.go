@@ -39,6 +39,9 @@ func TestSiteUpWithTheAPI(t *testing.T) {
 	if base == "" {
 		t.Fatalf("the API does not run beside the site:\n%s", out)
 	}
+	if info := mustRun(t, "info"); !strings.Contains(info, base) || !strings.Contains(info, "no token required") || strings.Contains(info, "WARNING:") {
+		t.Errorf("info with a loopback API beside the site:\n%s", info)
+	}
 	if got := stdout.String(); !strings.Contains(got, "The API is listening at "+base+"\n") || !strings.Contains(got, "Starting site yard with 1 charger\n") {
 		t.Errorf("site up --api printed:\n%s", got)
 	}
