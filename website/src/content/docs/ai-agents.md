@@ -13,9 +13,9 @@ Run this from the project directory where your coding agent works. Node.js is ne
 plugyard init --agents
 ```
 
-Follow the installer prompts to select your coding agent. In an empty directory, this command also creates the starter site files. For a manual install, copy the [release's `skills/plugyard` folder](https://github.com/Amraa1/plugyard/tree/v0.3.1/skills/plugyard) into `.agents/skills/` for Codex or `.claude/skills/` for Claude Code.
+Follow the installer prompts to select your coding agent. In an empty directory, this command also creates the starter site files. For a manual install, copy the [release's `skills/plugyard` folder](https://github.com/Amraa1/plugyard/tree/v1.0.0/skills/plugyard) into `.agents/skills/` for Codex or `.claude/skills/` for Claude Code.
 
-Tell the agent to run `plugyard agents` first. The command prints the guide for the installed release. To read the same guide from the Docker image, run `docker run --rm amraa1/plugyard:0.3.1 agents`.
+Tell the agent to run `plugyard agents` first. The command prints the guide for the installed release. To read the same guide from the Docker image, run `docker run --rm amraa1/plugyard:1.0.0 agents`.
 
 ## Connect an MCP client
 
