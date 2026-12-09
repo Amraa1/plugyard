@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (v1.1.0)
+
+- `plugyard info` displays OCPP versions with their shared JSON-over-WebSocket transport, local API status, and warnings for network-facing listeners. JSON adds API status and warnings while preserving the existing OCPP values.
+- Root and API help describe what Plugyard does and how to use the HTTP API.
+- `plugyard agents guide` prints the same bundled guide as `plugyard agents`. Use `agents skills` to install the skill and `agents mcp` for connection instructions.
+- `start`, `stop`, `restart`, `kill`, and `rm` accept multiple charger IDs, names, or patterns. The corresponding `charger` commands accept the same selectors.
+- `sites`, `site list`, and `site ls` list the same sites. Their help lists all three command paths.
+- `stats` prints the total after the charger rows in both table views.
+
 ## v1.0.0
 
 Plugyard now simulates OCPP 1.6J and 2.0.1 chargers in the same site. The starter site uses OCPP 1.6J. Set `ocpp: 2.0.1` in a Chargerfile to use the other protocol. Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/).

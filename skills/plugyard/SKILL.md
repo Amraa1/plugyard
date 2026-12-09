@@ -16,7 +16,7 @@ Run this first and follow what it prints:
 plugyard agents
 ```
 
-It is the guide for AI agents, and it matches the installed version: the rules, a complete first session, how to read the output, and where to look next.
+The guide matches the installed version and includes a first session. In v1.1.0 and later, `plugyard agents guide` prints the same guide.
 
 If `plugyard` is not found, it is not installed. Ask the user before installing it. The install commands are at https://github.com/Amraa1/plugyard#install.
 

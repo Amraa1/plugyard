@@ -15,6 +15,8 @@ plugyard init --agents
 
 Follow the installer prompts to select your coding agent. In an empty directory, this command also creates the starter site files. For a manual install, copy the [release's `skills/plugyard` folder](https://github.com/Amraa1/plugyard/tree/v1.0.0/skills/plugyard) into `.agents/skills/` for Codex or `.claude/skills/` for Claude Code.
 
+With the v1.1.0 preview, run `plugyard agents skills` from your project directory to install just the skill. `plugyard agents guide` prints the bundled guide and is equivalent to `plugyard agents`.
+
 Tell the agent to run `plugyard agents` first. The command prints the guide for the installed release. To read the same guide from the Docker image, run `docker run --rm amraa1/plugyard:1.0.0 agents`.
 
 ## Connect an MCP client
@@ -25,6 +27,8 @@ With a [site running](../quickstart/#connect-to-your-csms), start the local API:
 plugyard api up -d
 plugyard api status
 ```
+
+With the v1.1.0 preview, `plugyard agents mcp` shows local API status and prints setup commands for Codex and Claude Code.
 
 Set up your agent with **Streamable HTTP** at `http://127.0.0.1:7070/mcp`. If you have created an API token, configure the `Authorization: Bearer <token>` header. The loopback API accepts calls without that header while there are zero tokens.
 

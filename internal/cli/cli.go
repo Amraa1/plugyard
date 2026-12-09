@@ -109,12 +109,13 @@ func markStarted(cmd *cobra.Command, started *bool) {
 	}
 }
 
+const aliasPathsAnnotation = "aliasPaths"
+
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "plugyard",
 		Short: "Simulate EV chargers for testing a CSMS",
-		Long: "plugyard simulates EV chargers speaking OCPP, so you can develop and\n" +
-			"test a CSMS without hardware.",
+		Long:  "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommand(cmd, args[0])
@@ -131,7 +132,13 @@ func newRoot() *cobra.Command {
 
 	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUninstall(), newUpdate(), newVersion(), newWait())
 	root.AddCommand(newPowerCommands()...)
-	root.AddCommand(newAgents(), newAPI(), newCharger())
+	root.AddCommand(newAgents(), newAPI(), newCharger(), newSiteLs("sites"))
+
+	// Cobra's default section lists only aliases under the same parent.
+	// Commands with aliases elsewhere can supply their full command paths.
+	const cobraAliases = "{{if gt (len .Aliases) 0}}\n\nAliases:\n  {{.NameAndAliases}}{{end}}"
+	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(), cobraAliases,
+		"{{with index .Annotations \""+aliasPathsAnnotation+"\"}}\n\nAliases:\n  {{.}}{{else}}"+cobraAliases+"{{end}}", 1))
 
 	// The help of the root command ends with a line for AI agents, which
 	// read the help before anything else.

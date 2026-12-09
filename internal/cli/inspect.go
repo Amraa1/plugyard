@@ -536,6 +536,8 @@ type infoView struct {
 	Arch          string     `json:"arch"`
 	DataDirectory string     `json:"dataDirectory"`
 	Sites         []infoSite `json:"sites"`
+	API           apiStatus  `json:"api"`
+	Warnings      []string   `json:"warnings"`
 }
 
 type infoSite struct {
@@ -548,12 +550,9 @@ func newInfo() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "info",
-		Short: "Show the sites on this machine and where plugyard keeps its data",
-		Long: "Show every site on this machine, running or not, with its chargers and\n" +
-			"the CSMS it connects to, and the directory that holds saved state and logs.\n\n" +
-			"It also says which plugyard this is: its version, the OCPP versions it\n" +
-			"speaks, and what it was built with and for. Include this output when you\n" +
-			"report a problem.",
+		Short: "Show local sites, the API, and build details",
+		Long: "Show local sites, the data directory, API status, and warnings. The output\n" +
+			"includes the Plugyard version, supported OCPP versions, and build details.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkFormat(format); err != nil {
@@ -565,7 +564,9 @@ func newInfo() *cobra.Command {
 			}
 			defer w.close()
 
+			status, _ := readAPIStatus(cmd.Context(), w.dir)
 			view := infoView{
+				API: status, Warnings: status.warnings(),
 				Version: buildinfo.Version(), OCPP: charger.ReportedVersions(),
 				Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 				DataDirectory: w.dir, Sites: []infoSite{},
@@ -585,29 +586,43 @@ func newInfo() *cobra.Command {
 				return json.NewEncoder(out).Encode(view)
 			}
 			fmt.Fprintf(out, "Version:         %s\n", view.Version)
-			fmt.Fprintf(out, "OCPP:            %s\n", strings.Join(view.OCPP, ", "))
+			fmt.Fprintf(out, "OCPP:            %s (JSON over WebSocket)\n", strings.Join(charger.ProtocolVersions(), ", "))
 			fmt.Fprintf(out, "Built with:      %s, for %s/%s\n", view.Go, view.OS, view.Arch)
 			fmt.Fprintf(out, "Data directory:  %s\n", view.DataDirectory)
 			fmt.Fprintf(out, "Sites:           %d running, %d stopped, %d down\n", counts[siteRunning], counts[siteStopped], counts[siteDown])
-			if len(view.Sites) == 0 {
-				return nil
-			}
-			fmt.Fprintln(out)
-			p := newPalette(out)
-			table := [][]cell{{plain("SITE"), plain("STATUS"), plain("CHARGERS"), plain("POWERED ON"), plain("PROCESS"), plain("CSMS")}}
-			for _, s := range view.Sites {
-				status := cell{plain: s.Status, rendered: s.Status}
-				process := "-"
-				if s.Status == siteRunning {
-					status.rendered = p.green(s.Status)
-					process = strconv.Itoa(s.PID)
+			if status.Running {
+				transport := "HTTP"
+				if status.TLS {
+					transport = "HTTPS"
 				}
-				table = append(table, []cell{
-					plain(s.Site), status, plain(strconv.Itoa(s.Chargers)), plain(strconv.Itoa(s.Powered)),
-					plain(process), plain(strings.Join(s.CSMS, ", ")),
-				})
+				fmt.Fprintf(out, "API:             running at %s (%s, %s)\n", status.URL, transport, status.authSummary())
+			} else {
+				fmt.Fprintln(out, "API:             stopped")
 			}
-			writeTable(out, table)
+			if len(view.Sites) > 0 {
+				fmt.Fprintln(out)
+				p := newPalette(out)
+				table := [][]cell{{plain("SITE"), plain("STATUS"), plain("CHARGERS"), plain("POWERED ON"), plain("PROCESS"), plain("CSMS")}}
+				for _, s := range view.Sites {
+					status := cell{plain: s.Status, rendered: s.Status}
+					process := "-"
+					if s.Status == siteRunning {
+						status.rendered = p.green(s.Status)
+						process = strconv.Itoa(s.PID)
+					}
+					table = append(table, []cell{
+						plain(s.Site), status, plain(strconv.Itoa(s.Chargers)), plain(strconv.Itoa(s.Powered)),
+						plain(process), plain(strings.Join(s.CSMS, ", ")),
+					})
+				}
+				writeTable(out, table)
+			}
+			if len(view.Warnings) > 0 {
+				fmt.Fprintln(out)
+				for _, warning := range view.Warnings {
+					fmt.Fprintln(out, "WARNING:", warning)
+				}
+			}
 			return nil
 		},
 	}

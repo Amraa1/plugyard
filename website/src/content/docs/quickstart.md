@@ -81,3 +81,5 @@ plugyard scenario run scenario.yaml
 To run the 20-minute scenario in about 20 seconds, shut down the chargers with `plugyard site stop`, then bring them back up with `plugyard site up -d --speed 60`. Wait for all three chargers to reconnect with `plugyard wait 'CP-*' online` before running the scenario.
 
 When you're finished, run `plugyard site down` from the site directory.
+
+In the v1.1.0 preview, `plugyard sites` lists the same sites as `plugyard site ls` and `plugyard site list`. To power off specific chargers and keep their saved state, run `plugyard stop CP-1 CP-2`.

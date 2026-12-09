@@ -17,35 +17,32 @@ func newPowerCommands() []*cobra.Command {
 	specs := []struct {
 		op, use, short, long string
 	}{
-		{control.OpStart, "start <charger>", "Power on stopped chargers",
-			"Power on one charger, or every charger matching a pattern such as 'FAST-*'.\n" +
+		{control.OpStart, "start <charger>...", "Power on stopped chargers",
+			"Power on chargers by charge point ID, name, or pattern such as 'FAST-*'.\n" +
 				"The charger comes back as it was saved, or in the state its site file\n" +
 				"declares for it: it boots, reports its connectors, and sends anything it\n" +
 				"still owed the CSMS. When its site is not running, the site is started in\n" +
 				"the background with only the named chargers on."},
-		{control.OpStop, "stop <charger>", "Shut chargers down in an orderly way",
-			"Shut down one charger, or every charger matching a pattern: transactions\n" +
-				"end with StopTransaction, then the connection closes. State is kept, and\n" +
-				"\"plugyard start\" brings the charger back. Stopping the last running\n" +
-				"charger of a site ends the site's process."},
-		{control.OpRestart, "restart <charger>", "Stop chargers and start them again",
-			"Shut down one charger, or every charger matching a pattern, as \"plugyard\n" +
-				"stop\" does, and power it on again, as \"plugyard start\" does: transactions\n" +
-				"end with StopTransaction, and the charger boots and reports its connectors.\n" +
+		{control.OpStop, "stop <charger>...", "Shut chargers down in an orderly way",
+			"Shut down the selected chargers in an orderly way. Transactions end,\n" +
+				"connections close, and saved state is kept for \"plugyard start\".\n" +
+				"Stopping the last running charger of a site ends the site's process."},
+		{control.OpRestart, "restart <charger>...", "Stop chargers and start them again",
+			"Stop the selected chargers and power them back on. Transactions end,\n" +
+				"then each charger boots and reports its connectors again.\n" +
 				"A charger whose site file declares a state comes back in that state, which\n" +
 				"undoes what was changed by hand since. The CSMS sees a new BootNotification;\n" +
 				"for a reboot the charger does by itself, use \"plugyard exec <charger> reboot\"."},
-		{control.OpKill, "kill <charger>", "Cut the power of chargers",
-			"Cut the power of one charger, or of every charger matching a pattern: the\n" +
-				"connection drops with no message, as in a real power cut. State is kept.\n" +
+		{control.OpKill, "kill <charger>...", "Cut the power of chargers",
+			"Cut the power of the selected chargers. Their connections drop with no\n" +
+				"message, as in a real power cut. State is kept.\n" +
 				"On the next start the charger boots and reports any transaction that was\n" +
 				"running with StopTransaction, reason PowerLoss, and the last meter reading\n" +
 				"it saved."},
-		{control.OpRemove, "rm <charger>", "Wipe the saved state of chargers",
-			"Remove one charger, or every charger matching a pattern, with everything\n" +
-				"saved for it. A running charger is refused unless -f is given, which\n" +
-				"stops it first. A charger its site file still declares is created afresh\n" +
-				"by the next \"plugyard site up\"."},
+		{control.OpRemove, "rm <charger>...", "Wipe the saved state of chargers",
+			"Remove the selected chargers and their saved state. Use -f to stop any\n" +
+				"running targets before removing them. The next \"plugyard site up\"\n" +
+				"recreates any charger still declared in the site file."},
 	}
 
 	var cmds []*cobra.Command
@@ -59,9 +56,9 @@ func newPowerCommands() []*cobra.Command {
 			Use:   spec.use,
 			Short: spec.short,
 			Long:  spec.long,
-			Args:  cobra.ExactArgs(1),
+			Args:  cobra.MinimumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runPower(cmd, spec.op, args[0], siteName, format, force)
+				return runPower(cmd, spec.op, args, siteName, format, force)
 			},
 		}
 		cmd.Flags().StringVarP(&siteName, "site", "s", "", "only act on chargers of this site")
@@ -74,12 +71,14 @@ func newPowerCommands() []*cobra.Command {
 	return cmds
 }
 
-func runPower(cmd *cobra.Command, op, arg, siteName, format string, force bool) error {
+func runPower(cmd *cobra.Command, op string, args []string, siteName, format string, force bool) error {
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	if err := checkPattern(arg); err != nil {
-		return err
+	for _, arg := range args {
+		if err := checkPattern(arg); err != nil {
+			return err
+		}
 	}
 	ctx := cmd.Context()
 	w, err := loadWorld(ctx, siteName)
@@ -88,7 +87,7 @@ func runPower(cmd *cobra.Command, op, arg, siteName, format string, force bool) 
 	}
 	defer w.close()
 
-	results, started, err := powerOn(ctx, w, op, arg, force)
+	results, started, err := powerOn(ctx, w, op, args, force)
 	if err != nil {
 		return err
 	}
@@ -116,17 +115,27 @@ func runPower(cmd *cobra.Command, op, arg, siteName, format string, force bool) 
 	return nil
 }
 
-// powerOn powers the chargers a charger argument names on or off, or
-// removes them, and returns one result per charger, sorted by charge point
-// ID, with the sites it had to start in the background for that. An error
-// means nothing was done.
-func powerOn(ctx context.Context, w *world, op, arg string, force bool) ([]control.ExecResult, []control.Info, error) {
-	targets, err := w.match(arg, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(targets) == 0 {
-		return nil, nil, fmt.Errorf("no charger matches %q", arg)
+// powerOn resolves every selector before acting. It returns one result per
+// charger, sorted by charge point ID, and the sites started in the background.
+func powerOn(ctx context.Context, w *world, op string, args []string, force bool) ([]control.ExecResult, []control.Info, error) {
+	var targets []target
+	type chargerKey struct{ site, id string }
+	seen := map[chargerKey]bool{}
+	for _, arg := range args {
+		matches, err := w.match(arg, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(matches) == 0 {
+			return nil, nil, fmt.Errorf("no charger matches %q", arg)
+		}
+		for _, match := range matches {
+			key := chargerKey{match.state.Site, match.state.ChargePointID}
+			if !seen[key] {
+				seen[key] = true
+				targets = append(targets, match)
+			}
+		}
 	}
 
 	// Group the chargers by site: a running site is asked to act, and a

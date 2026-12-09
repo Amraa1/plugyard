@@ -77,7 +77,7 @@ func TestAPIActsOnChargersLikeTheCommands(t *testing.T) {
 
 	base := apiUp(t)
 	out := mustRun(t, "api", "status")
-	for _, want := range []string{"Address  " + base, "Tokens   calls from this machine need no token", "Traffic  not encrypted (HTTP)"} {
+	for _, want := range []string{"Address  " + base, "Tokens   no token required for local calls", "Traffic  not encrypted (HTTP)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("api status is missing %q:\n%s", want, out)
 		}
@@ -240,7 +240,7 @@ func TestAPITokens(t *testing.T) {
 	}
 
 	base := apiUp(t)
-	if out := mustRun(t, "api", "status"); !strings.Contains(out, "Tokens   every call needs a token (2 tokens)") {
+	if out := mustRun(t, "api", "status"); !strings.Contains(out, "Tokens   token required (2 tokens)") {
 		t.Errorf("api status with tokens:\n%s", out)
 	}
 	// Every call needs a token now, also from this machine.
@@ -287,6 +287,59 @@ func TestAPITokens(t *testing.T) {
 	if status, _ := apiCall(t, base, "GET", "/v1/chargers", token, ""); status != 200 {
 		// With no token left, this machine needs none again.
 		t.Errorf("a call after every token was removed = %d", status)
+	}
+}
+
+func TestInfoReportsNetworkAPIAccess(t *testing.T) {
+	useTempDataDir(t)
+	t.Setenv(asCLIEnv, "1")
+	secret := strings.TrimSpace(mustRun(t, "api", "token", "create", "remote"))
+	mustRun(t, "api", "up", "-d", "--listen", "0.0.0.0:0")
+	t.Cleanup(func() { run("api", "down") })
+
+	for _, want := range []struct {
+		auth     string
+		warnings int
+	}{{"required", 1}, {"unavailable", 2}} {
+		var info struct {
+			API struct {
+				Running bool   `json:"running"`
+				URL     string `json:"url"`
+				TLS     bool   `json:"tls"`
+				Auth    string `json:"auth"`
+			} `json:"api"`
+			Warnings []string `json:"warnings"`
+		}
+		if want.auth == "unavailable" {
+			mustRun(t, "api", "token", "rm", "remote")
+		}
+		raw := mustRun(t, "info", "--format", "json")
+		if err := json.Unmarshal([]byte(raw), &info); err != nil {
+			t.Fatalf("info --format json: %v", err)
+		}
+		if !info.API.Running || info.API.TLS || !strings.HasPrefix(info.API.URL, "http://") ||
+			info.API.Auth != want.auth || len(info.Warnings) != want.warnings || strings.Contains(raw, secret) {
+			t.Errorf("info --format json with %s authorization:\n%s", want.auth, raw)
+		}
+		out := mustRun(t, "info")
+		if !strings.Contains(out, info.API.URL) || !strings.Contains(out, "HTTP") ||
+			!strings.Contains(out, "WARNING:") || strings.Contains(out, secret) {
+			t.Errorf("info with %s authorization:\n%s", want.auth, out)
+		}
+		if want.auth == "unavailable" && !strings.Contains(out, "rejects charger and MCP calls") {
+			t.Errorf("info does not explain the missing token:\n%s", out)
+		}
+	}
+
+	mcpHelp := mustRun(t, "agents", "mcp")
+	for _, want := range []string{
+		"Replace the example HTTPS URL",
+		`--url "https://plugyard.example.com/mcp" --bearer-token-env-var PLUGYARD_API_TOKEN`,
+		`--transport http plugyard "https://plugyard.example.com/mcp" --header`,
+	} {
+		if !strings.Contains(mcpHelp, want) {
+			t.Errorf("agents mcp for a network listener is missing %q:\n%s", want, mcpHelp)
+		}
 	}
 }
 
