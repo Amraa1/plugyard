@@ -31,6 +31,18 @@ func decode[T any](payload json.RawMessage) (T, *ocppj.CallError) {
 
 func (c *Charger) handle(ctx context.Context, action string, payload json.RawMessage) (any, *ocppj.CallError) {
 	switch action {
+	case "GetLog":
+		req, err := decode[logRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return c.getLog(req)
+	case "UpdateFirmware":
+		req, err := decode[firmwareRequest](payload)
+		if err != nil {
+			return nil, err
+		}
+		return c.updateFirmware(req)
 	case "SetChargingProfile":
 		req, err := decode[struct {
 			EVSE    *int             `json:"evseId"`
@@ -363,11 +375,14 @@ func (c *Charger) requestReset(evse int, kind string) any {
 func (c *Charger) trigger(ctx context.Context, action string, addr *evseAddress) any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !slices.Contains([]string{"BootNotification", "Heartbeat", "StatusNotification", "MeterValues", "TransactionEvent"}, action) {
+	if !slices.Contains([]string{"BootNotification", "Heartbeat", "StatusNotification", "MeterValues", "TransactionEvent", firmwareNotification, logNotification}, action) {
 		return answerStatus("NotImplemented")
 	}
 	scope := placeOf(addr)
 	if c.conn == nil {
+		return answerStatus("Rejected")
+	}
+	if (action == firmwareNotification || action == logNotification) && addr != nil {
 		return answerStatus("Rejected")
 	}
 	if addr != nil && (scope.EVSE < 0 || scope.Connector < 0 ||
@@ -388,7 +403,18 @@ func (c *Charger) trigger(ctx context.Context, action string, addr *evseAddress)
 		now := time.Now()
 		switch action {
 		case "BootNotification":
-			_ = c.call(ctx, conn, action, c.bootMessage("Triggered"), nil)
+			c.mu.Lock()
+			boot := c.bootMessage("Triggered")
+			c.mu.Unlock()
+			_ = c.call(ctx, conn, action, boot, nil)
+		case firmwareNotification:
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.queueCall(action, c.firmwareStatus())
+		case logNotification:
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.queueCall(action, c.logStatus())
 		case "Heartbeat":
 			_ = c.call(ctx, conn, action, nil, nil)
 		case "MeterValues", "StatusNotification", "TransactionEvent":

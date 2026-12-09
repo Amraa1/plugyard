@@ -74,11 +74,25 @@ func New(cfg Config) (*Charger, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported OCPP version %q", cfg.Model.OCPPVersion())
 	}
+	if cfg.Restore != nil && cfg.Restore.Firmware != InstalledFirmware(cfg.Restore) {
+		saved := *cfg.Restore
+		saved.Firmware = ""
+		cfg.Restore = &saved
+	}
 	runtime, err := a.new(cfg)
 	if err != nil {
 		return nil, err
 	}
 	return &Charger{Runtime: runtime}, nil
+}
+
+// InstalledFirmware reads the saved override. Before the 2.0.1 adapter
+// supported updates, it saved the model firmware in the same field.
+func InstalledFirmware(st *State) string {
+	if st == nil || (st.Adapter != nil && st.Adapter.Version == model.OCPP201 && !st.FirmwareInstalled) {
+		return ""
+	}
+	return st.Firmware
 }
 
 // SavedSnapshot projects a stopped charger's facts through its selected adapter.

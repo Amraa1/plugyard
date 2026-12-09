@@ -1,4 +1,4 @@
-package ocpp16
+package core
 
 import "testing"
 
@@ -13,7 +13,7 @@ func TestVersionFrom(t *testing.T) {
 		"https://files.example":                        "",
 		"ftp://files.example/" + "a-very-long-firmware-name-that-goes-on-and-on-and-on-1.0.bin": "a-very-long-firmware-name-that-goes-on-and-on-and-",
 	} {
-		if got := versionFrom(location); got != want {
+		if got := FirmwareVersionFromLocation(location); got != want {
 			t.Errorf("versionFrom(%q) = %q, want %q", location, got, want)
 		}
 	}

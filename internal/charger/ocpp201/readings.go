@@ -34,7 +34,7 @@ type statusNotification struct {
 
 func connectorStatus(sim *core.Simulation, k *core.Connector) string {
 	return availabilityStatus(sim.Device.Fault.Stops() || k.ReportedFault().Stops(),
-		sim.Device.Inoperative || k.Parent.Inoperative || k.Inoperative, k.EV != nil)
+		sim.Device.Inoperative || k.Parent.Inoperative || k.Inoperative || (k.Updating && k.Tx == nil), k.EV != nil)
 }
 
 func availabilityStatus(faulted, unavailable, occupied bool) string {
@@ -58,12 +58,15 @@ func scopeStatus(sim *core.Simulation, scope model.Place) string {
 	if group := sim.EVSEs[scope.EVSE]; group != nil {
 		faulted, unavailable = faulted || group.Fault.Stops(), unavailable || group.Inoperative
 	}
+	var occupied, updating, busy bool
 	for _, k := range sim.Connectors {
-		if matches(scope, k.Place) && k.EV != nil {
-			return availabilityStatus(faulted, unavailable, true)
+		if matches(scope, k.Place) {
+			occupied = occupied || k.EV != nil
+			updating = updating || k.Updating
+			busy = busy || k.Tx != nil
 		}
 	}
-	return availabilityStatus(faulted, unavailable, false)
+	return availabilityStatus(faulted, unavailable || (updating && !busy), occupied)
 }
 
 func (c *Charger) initialStatuses() []statusNotification {

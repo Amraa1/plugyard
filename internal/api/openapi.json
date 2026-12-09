@@ -234,7 +234,7 @@
           "info": { "type": "string", "description": "fault: free text about the fault, sent to the CSMS" },
           "vendorCode": { "type": "string", "description": "fault: the vendor's own code for the fault" },
           "for": { "type": "string", "description": "offline: come back online after this long, such as 30s" },
-          "step": { "type": "string", "enum": ["download", "install", "upload"], "description": "fail (required): what fails next" },
+          "step": { "type": "string", "enum": ["download", "install", "upload", "signature"], "description": "fail (required): what fails next. signature applies to signed OCPP 2.0.1 updates." },
           "ev": { "type": "string", "description": "plug: an EV preset of the site" },
           "battery": { "type": "string", "description": "plug: battery capacity, such as 60kWh" },
           "soc": { "type": "string", "description": "plug: starting state of charge, such as 20%" },

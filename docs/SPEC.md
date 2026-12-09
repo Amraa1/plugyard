@@ -38,7 +38,6 @@ One site must run 2,000 simulated chargers on a developer laptop with low CPU an
 
 ### Not in V1
 
-- OCPP 2.0.1 (the protocol sits behind a seam so it can be added)
 - Local Auth List and Reservation profiles; the charger answers `NotSupported`
 - Fetching firmware: a firmware update reports its statuses, and no file is downloaded
 - Logging in to an SFTP server with a key, and checking an SFTP server's key against one known beforehand
@@ -164,7 +163,7 @@ plugyard exec <charger> <action> [arguments] [--evse N] [--connector N]
 | `offline` | `--for <duration>` | Drop the network connection; the charger keeps running |
 | `online` | | Restore the network connection |
 | `reboot` | | Reboot the charger |
-| `fail` | `<step>`: `download`, `install` or `upload` | Make the next firmware download, firmware installation or diagnostics upload fail |
+| `fail` | `<step>`: `download`, `install`, `upload` or `signature` (2.0.1) | Make the next matching firmware or diagnostics step fail |
 
 - With no address, `fault`, `clear`, `offline`, `online`, `reboot` and `fail` act on the whole charger. Driver actions use the sole EVSE or ask for an address.
 - `--evse N` uses the core EVSE number. With both fields, `--connector N` is the connector within the EVSE. With only `--connector N`, OCPP 1.6 uses its native connector number. Its connector 0 addresses the whole charger for `fault` and `clear`.
@@ -571,7 +570,7 @@ Each time the limit on a transaction changes, the charger's log says so, for exa
 
 ### Firmware and diagnostics
 
-The charger follows OCPP 1.6 Firmware Management. A firmware update is acted out: the charger reports the statuses a real charger reports and fetches no file, so its `location` can be any address. A diagnostics upload is real: the charger sends its log to the `location`.
+This section describes OCPP 1.6 Firmware Management. A firmware update is acted out: the charger reports the statuses a real charger reports and fetches no file, so its `location` can be any address. A diagnostics upload is real: the charger sends its log to the `location`. See [firmware and diagnostics in OCPP 2.0.1](#firmware-and-diagnostics-in-ocpp-201) for the 2.0.1 behavior.
 
 **`UpdateFirmware`.** The charger answers, waits for the `retrieveDate`, and then reports with `FirmwareStatusNotification`:
 
@@ -635,6 +634,14 @@ The charger follows OCPP 1.6 Firmware Management. A firmware update is acted out
 - `fail` stays set until that step has failed, or the charger is powered off. It then is spent: the next update goes through.
 - A request with no `location` is answered with the error `PropertyConstraintViolation`.
 
+#### Firmware and diagnostics in OCPP 2.0.1
+
+`UpdateFirmware` simulates download and installation with the same step durations and version naming as 1.6. Retrieval and installation dates follow the real clock. When installation is due, active transactions finish and idle connectors become unavailable to new ones. A signed request includes both signing fields. Plugyard simulates successful signature verification, and `exec <charger> fail signature` exercises the `InvalidSignature` path. After a successful installation, the charger reports `InstallRebooting`, boots with the new firmware version and reason `FirmwareUpdate`, and reports `Installed` after the CSMS accepts the boot.
+
+`GetLog` with `DiagnosticsLog` uploads the charger's own log, with optional oldest and latest timestamps. `SecurityLog` is rejected. Uploads use the same destination policy and HTTP(S), FTP, FTPS, and SFTP transports as 1.6. For HTTP(S), a path ending in `/` receives the generated filename. A complete upload URL is used as supplied, including its query. `OCPPCommCtrlr.FileTransferProtocols` lists the supported transports.
+
+`FirmwareStatusNotification` and `LogStatusNotification` carry the request ID, and the CSMS can query progress with `TriggerMessage`. Replacing an active log upload cancels it and reports `AcceptedCanceled` with the canceled request's ID. `exec <charger> fail download`, `fail install`, and `fail upload` exercise the corresponding failure statuses. Updates and uploads continue across a WebSocket disconnect, and the charger may repeat a notification whose acknowledgement was lost. Stopping or killing the charger discards unfinished work, and the installed firmware version remains in saved state. [ADR 0016](adr/0016-simulate-firmware-and-upload-charger-diagnostics.md)
+
 ### Failures
 
 Failures are caused on purpose, with actions, so that a CSMS can be tested against them.
@@ -668,7 +675,7 @@ Set `ocpp: 2.0.1` in a Chargerfile. The charger negotiates `ocpp2.0.1` on WebSoc
 
 The adapter supports boot, heartbeat, reset, Device Model reports and variables, typed authorization, transaction events, remote start and stop, message triggering, cable unlock, per-connector status, scheduled availability, meter values, fault events and DataTransfer. Authorization for a new tagged charge uses the CSMS. A model using `startOn: plug` can omit `startTag` to use `NoAuthorization`, including during a disconnect. OCPP 2.0.1 accepts tags up to 36 characters and uses the types Central, eMAID, ISO14443, ISO15693, KeyCode, Local, MacAddress and NoAuthorization.
 
-The charger assigns a string transaction ID and retains it across replay. After a power cut it closes any interrupted transaction at the last saved meter reading. Smart charging, firmware and diagnostics are covered by the 1.6 adapter.
+The charger assigns a string transaction ID and retains it across replay. After a power cut it closes any interrupted transaction at the last saved meter reading. The adapter also supports [smart charging](#smart-charging-in-ocpp-201) and [firmware and diagnostics](#firmware-and-diagnostics-in-ocpp-201).
 
 Use Plugyard names under `settings` for behavior that the simulation acts on. The charger exposes the corresponding Device Model variables to the CSMS. It also builds its ChargingStation, EVSE and Connector components from the model. For example:
 
@@ -783,7 +790,7 @@ What a step can do, with the options that go with it:
 | `unlock` | `evse`, `connector` | `exec <charger> unlock` |
 | `offline` | `for`, in scenario time | `exec <charger> offline`, where `--for` is real time |
 | `online`, `reboot` | | `exec <charger> online`, `reboot` |
-| `fail` | `step` (required): `download`, `install` or `upload` | `exec <charger> fail <step>` |
+| `fail` | `step` (required): `download`, `install`, `upload` or `signature` (2.0.1) | `exec <charger> fail <step>` |
 | `stop`, `start`, `restart`, `kill` | | `plugyard stop <charger>` and so on |
 
 - Steps are written in the order they run. A step whose `at` is earlier than the step above it is an error. Steps with the same `at` run one after the other, in file order.

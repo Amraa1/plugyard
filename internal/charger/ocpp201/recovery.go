@@ -32,8 +32,17 @@ type recovery struct {
 	Profiles     []installedProfile  `json:"profiles,omitempty"`
 }
 
+func keepsAcrossDisconnect(action string) bool {
+	switch action {
+	case "TransactionEvent", "SecurityEventNotification", "NotifyEvent", firmwareNotification, logNotification:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Charger) queueCall(action string, body any) {
-	if action != "TransactionEvent" && action != "SecurityEventNotification" && action != "NotifyEvent" &&
+	if !keepsAcrossDisconnect(action) &&
 		(c.sim.Connection != core.Online || c.sim.NetworkDown) {
 		return
 	}
@@ -61,7 +70,7 @@ func (c *Charger) disconnect() {
 		if ok {
 			event.Offline = true
 		}
-		return !ok && msg.Action != "SecurityEventNotification" && msg.Action != "NotifyEvent"
+		return !keepsAcrossDisconnect(msg.Action)
 	})
 	c.save(now)
 }
@@ -92,6 +101,9 @@ func (c *Charger) sendNext(ctx context.Context, conn *ocppj.Conn) (time.Duration
 		c.event("CSMS refused %s: %v", msg.Action, err)
 	}
 	c.queue = slices.Delete(c.queue, 0, 1)
+	if activation, ok := msg.Body.(firmwareActivation); ok && c.beginFirmwareReboot(activation.update) {
+		return 0, core.ErrReboot
+	}
 	switch event := msg.Body.(type) {
 	case *transactionEvent:
 		now := time.Now()

@@ -27,6 +27,7 @@ type Charger struct {
 
 	mu                  sync.Mutex
 	sim                 core.Simulation
+	runCtx              context.Context
 	cancel              context.CancelFunc
 	killed              bool
 	conn                *ocppj.Conn
@@ -48,6 +49,13 @@ type Charger struct {
 	nextEventID         int
 	values              map[string]string
 	overrides           map[string]string
+	transferRequests    sync.Mutex
+	acceptingTransfer   string
+	firmware            *firmwareUpdate
+	logUpload           *logUpload
+	lastFirmwareStatus  transferStatus
+	firmwareMaintenance bool
+	failing             map[string]bool
 	sent                atomic.Int64
 	received            atomic.Int64
 }
@@ -84,15 +92,24 @@ func New(cfg core.Config) (core.Runtime, error) {
 	if cfg.Timing.Reboot <= 0 {
 		cfg.Timing.Reboot = time.Second
 	}
+	if cfg.Timing.Download <= 0 {
+		cfg.Timing.Download = 10 * time.Second
+	}
+	if cfg.Timing.Install <= 0 {
+		cfg.Timing.Install = 10 * time.Second
+	}
+	if cfg.Timing.UploadTimeout <= 0 {
+		cfg.Timing.UploadTimeout = time.Minute
+	}
 	c := &Charger{
 		cfg: cfg, url: u.JoinPath(url.PathEscape(cfg.ID)).String(),
 		sim: core.NewSimulation(cfg.Model, cfg.Speed), bootReason: "PowerUp",
 		heartbeat: 300 * time.Second, heartbeats: make(chan struct{}, 1), reboot: make(chan struct{}, 1), triggerBoot: make(chan struct{}, 1),
 		wake: make(chan struct{}, 1), outlets: make(map[*core.Connector]*outlet),
 		values: baseValues(cfg.Model), overrides: make(map[string]string), resets: make(map[int]bool),
+		failing: make(map[string]bool),
 	}
 	c.heartbeat = c.seconds("heartbeatInterval")
-	c.sim.Firmware = cfg.Model.Firmware
 	for _, k := range c.sim.Connectors {
 		c.outlets[k] = &outlet{Connector: k}
 	}
@@ -113,7 +130,7 @@ func (c *Charger) Run(ctx context.Context) error {
 		c.mu.Unlock()
 		return errors.New("the charger has already been powered on once")
 	}
-	c.cancel = cancel
+	c.runCtx, c.cancel = ctx, cancel
 	if c.killed {
 		cancel()
 	}
@@ -301,11 +318,11 @@ type bootRequest struct {
 func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) error {
 	c.mu.Lock()
 	reason := c.bootReason
+	req := c.bootMessage(reason)
 	c.mu.Unlock()
 	if reason == "" {
 		return nil
 	}
-	req := c.bootMessage(reason)
 	for {
 		var response struct {
 			Status   string `json:"status"`
@@ -317,7 +334,12 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) error {
 		c.mu.Lock()
 		c.bootStatus = response.Status
 		if response.Status == "Accepted" {
-			c.bootReason = ""
+			if c.bootReason == reason {
+				c.bootReason = ""
+			}
+			if reason == firmwareBootReason {
+				c.firmwareBooted(time.Now())
+			}
 			c.heartbeat = secondsOr(response.Interval, c.heartbeat)
 			if response.Interval > 0 {
 				c.values["heartbeatInterval"] = fmt.Sprint(int(c.heartbeat / time.Second))
@@ -336,16 +358,19 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) error {
 			return context.Cause(ctx)
 		case <-c.triggerBoot:
 			timer.Stop()
-			req.Reason = "Triggered"
+			if reason != firmwareBootReason {
+				req.Reason = "Triggered"
+			}
 		case <-timer.C:
 		}
 	}
 }
 
+// bootMessage reads the installed version with c.mu held.
 func (c *Charger) bootMessage(reason string) bootRequest {
 	m := c.cfg.Model
 	return bootRequest{Reason: reason, ChargingStation: stationIdentity{
-		VendorName: m.Vendor, Model: m.Name, FirmwareVersion: m.Firmware,
+		VendorName: m.Vendor, Model: m.Name, FirmwareVersion: c.sim.FirmwareVersion(m.Firmware),
 	}}
 }
 

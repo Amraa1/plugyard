@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	FailDownload = "download"
-	FailInstall  = "install"
-	FailUpload   = "upload"
+	FailDownload  = "download"
+	FailInstall   = "install"
+	FailUpload    = "upload"
+	FailSignature = "signature"
 )
 
-var Failures = []string{FailDownload, FailInstall, FailUpload}
+var Failures = []string{FailDownload, FailInstall, FailUpload, FailSignature}
 
 // Protocol describes the native constraints a Chargerfile is checked against.
 type Protocol struct {

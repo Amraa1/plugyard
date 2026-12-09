@@ -256,8 +256,8 @@ func inspect(now control.ChargerState, details control.Inspection) inspection {
 	if st := details.State; st != nil {
 		view.Fault = st.Fault
 		// A firmware update replaces the firmware the model came with.
-		if st.Firmware != "" {
-			view.Model.Firmware = st.Firmware
+		if version := charger.InstalledFirmware(st); version != "" {
+			view.Model.Firmware = version
 		}
 		for _, profile := range native.Profiles {
 			p := inspectedProfile{

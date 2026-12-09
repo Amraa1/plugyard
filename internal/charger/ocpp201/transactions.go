@@ -127,7 +127,7 @@ func (c *Charger) available(k *outlet) bool {
 }
 
 func (c *Charger) admits(k *outlet) bool {
-	return c.available(k) && !c.scheduled(k) && !c.sim.SiblingInUse(k.Connector)
+	return c.available(k) && !k.Updating && !c.scheduled(k) && !c.sim.SiblingInUse(k.Connector)
 }
 
 func (c *Charger) setToken(k *outlet, token *idToken, remoteID *int, now time.Time) {
@@ -194,7 +194,7 @@ func (c *Charger) changeCharging(k *outlet, before chargingFacts, now time.Time,
 	offer, limit := c.offer(k, now)
 	k.OfferedW, k.LimitW, k.offerPhases = offer.Watts, limit, offer.Phases
 	k.HeldByEV = k.EV != nil && k.AcceptedTag && k.EV.Full()
-	k.HeldByEVSE = k.EV != nil && k.AcceptedTag && (!c.available(k) || k.OfferedW == 0)
+	k.HeldByEVSE = k.EV != nil && k.AcceptedTag && (!c.available(k) || (k.Updating && k.Tx == nil) || k.OfferedW == 0)
 	k.Delivering = k.EV != nil && k.AcceptedTag && !k.HeldByEV && !k.HeldByEVSE
 	if k.Delivering {
 		if !before.delivering {
@@ -308,6 +308,8 @@ func (c *Charger) simulate(ctx context.Context) {
 }
 
 func (c *Charger) tick(now time.Time) {
+	c.stepFirmware(now)
+	c.stepLog(now)
 	for _, connector := range c.sim.Connectors {
 		c.advance(c.outlets[connector], now)
 	}
