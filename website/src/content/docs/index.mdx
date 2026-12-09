@@ -6,7 +6,7 @@ head:
     content: Plugyard — Open-Source EV Charger Simulator
 template: splash
 hero:
-  tagline: Connect virtual EV chargers to your charging station management system (CSMS). Run a charge, simulate faults, and see what your OCPP backend does.
+  tagline: Connect virtual OCPP 1.6J and 2.0.1 chargers to your charging station management system (CSMS). Run a charge, simulate faults, and see how your backend responds.
   image:
     html: |
       <figure class="session-terminal">
@@ -17,7 +17,7 @@ hero:
       <span class="terminal-prompt">$</span> plugyard exec CP-1 plug
       <span class="terminal-prompt">$</span> plugyard exec CP-1 tap 04A1B2C3
       <span class="terminal-prompt">$</span> plugyard wait CP-1 charging
-      <span class="terminal-output">CP-1: connector 1 is Charging</span></code></pre>
+      <span class="terminal-output">CP-1: connector 1 is charging</span></code></pre>
       </figure>
   actions:
     - text: Run your first charge
@@ -34,4 +34,6 @@ import { LinkCard } from '@astrojs/starlight/components';
   <LinkCard title="Drive chargers with an AI agent" href="./ai-agents/" description="Use the CLI skill with Codex or Claude Code, or connect an MCP client to a running site." />
 </div>
 
-The guides cover [Plugyard v0.3.1](https://github.com/Amraa1/plugyard/releases/tag/v0.3.1), which simulates OCPP 1.6J chargers. The [project specification](https://github.com/Amraa1/plugyard/blob/v0.3.1/docs/SPEC.md) documents the release's configuration and protocol behavior.
+Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/).
+
+The guides cover [Plugyard v1.0.0](https://github.com/Amraa1/plugyard/releases/tag/v1.0.0). See the [protocol reference](https://github.com/Amraa1/plugyard/blob/v1.0.0/docs/SPEC.md#ocpp-201) for OCPP 2.0.1 configuration and supported messages.

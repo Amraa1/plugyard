@@ -3,13 +3,15 @@ title: Run your first charge
 description: Connect three virtual OCPP 1.6J chargers to your CSMS, start a charging transaction, and inspect the messages in Plugyard.
 ---
 
-You need a CSMS that accepts OCPP 1.6J over WebSocket. The walkthrough uses `ws://localhost:9000/ocpp`. Register the charge point IDs `CP-1`, `CP-2`, and `CP-3` if your CSMS requires it, and have an RFID tag that it accepts.
+This walkthrough uses an OCPP 1.6J CSMS at `ws://localhost:9000/ocpp`. Register the charge point IDs `CP-1`, `CP-2`, and `CP-3` if your CSMS requires it, and have an RFID tag that it accepts.
 
 If you're exploring without a CSMS, jump to the [example transaction](#example-transaction) to see what a successful run looks like.
 
 ## Install Plugyard
 
-Download the archive for your system from the [v0.3.1 release](https://github.com/Amraa1/plugyard/releases/tag/v0.3.1), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard/blob/v0.3.1/README.md#install)
+Download the archive for your system from the [v1.0.0 release](https://github.com/Amraa1/plugyard/releases/tag/v1.0.0), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard/blob/v1.0.0/README.md#install)
+
+If you already have a 0.3.x site, read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/v1.0.0/CHANGELOG.md) before updating its files and restarting.
 
 ```sh
 plugyard version
@@ -33,6 +35,8 @@ plugyard ps
 
 If a charger stays `connecting`, check the WebSocket URL, registration, and the charger log with `plugyard logs CP-1 --tail 20`.
 
+For an OCPP 2.0.1 CSMS, set `ocpp: 2.0.1` in the Chargerfile before starting the site. That version reports charging through `TransactionEvent` messages. [OCPP 2.0.1 setup and behavior](https://github.com/Amraa1/plugyard/blob/v1.0.0/docs/SPEC.md#ocpp-201)
+
 ## Start and stop a transaction
 
 Replace `04A1B2C3` with your accepted test tag.
@@ -49,7 +53,7 @@ The log shows both directions of the OCPP exchange. Look for `Authorize` and `St
 
 ### Example transaction
 
-These status lines are from a run of Plugyard v0.3.1 against a local test CSMS. The CSMS accepted the tag and returned a transaction ID.
+This excerpt is from Plugyard v1.0.0 running against a local test CSMS. The CSMS accepted the tag and returned a transaction ID.
 
 ```text
 $ plugyard wait CP-1 online
@@ -58,10 +62,11 @@ CP-1: online
 $ plugyard exec CP-1 plug
 $ plugyard exec CP-1 tap 04A1B2C3
 $ plugyard wait CP-1 charging
-CP-1: connector 1 is Charging
+CP-1: connector 1 is charging
 
+$ plugyard exec CP-1 unplug
 $ plugyard logs CP-1 --tail 20
-2026-12-08T12:22:16.491+08:00 CP-1 > [2,"f849e1721152edb2cadfccf4d4e0f3a1","StartTransaction",{"connectorId":1,"idTag":"04A1B2C3","meterStart":0,"timestamp":"2026-12-08T04:22:16.490Z"}]
+2026-12-09T11:45:17.931+08:00 CP-1 > [2,"7ba68db75cf9b08c615791b1fa29dae5","StartTransaction",{"connectorId":1,"idTag":"04A1B2C3","meterStart":0,"timestamp":"2026-12-09T03:45:17.929Z"}]
 ```
 
 ## Run a scenario

@@ -10,7 +10,7 @@ The [Plugyard image](https://hub.docker.com/r/amraa1/plugyard) runs on Linux amd
 For Docker Desktop with a CSMS on your host machine:
 
 ```sh
-docker run --rm -d --name plugyard -e CSMS_URL=ws://host.docker.internal:9000/ocpp amraa1/plugyard:0.3.1
+docker run --rm -d --name plugyard -e CSMS_URL=ws://host.docker.internal:9000/ocpp amraa1/plugyard:1.0.0
 docker exec plugyard plugyard wait CP-1 online
 docker exec plugyard plugyard ps
 docker exec plugyard plugyard logs CP-1 --tail 20
@@ -23,7 +23,7 @@ To try a charge before stopping the container, run the `plug` and `tap` actions 
 
 ## Add Plugyard to a Compose stack
 
-Copy the [release's Compose example directory](https://github.com/Amraa1/plugyard/tree/v0.3.1/examples/docker) with `compose.yaml`, `site.yaml`, and `Chargerfile`. Set the service's image to `amraa1/plugyard:0.3.1` and set `CSMS_URL` under `environment`. For a CSMS service called `csms` on the same Compose network, use `ws://csms:9000/ocpp`.
+Copy the [v1.0.0 Compose example directory](https://github.com/Amraa1/plugyard/tree/v1.0.0/examples/docker) with `compose.yaml`, `site.yaml`, and `Chargerfile`. Set `CSMS_URL` under `environment`. For a CSMS service called `csms` on the same Compose network, use `ws://csms:9000/ocpp`.
 
 Run these commands from the directory that contains `compose.yaml`. Save the token printed by the first command if you plan to use the HTTP API or MCP.
 
