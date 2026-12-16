@@ -37,11 +37,17 @@ A named set of EV parameters that a plug-in can refer to.
 _Avoid_: EV profile, EV model, vehicle type
 
 **Scenario**:
-A sequence of timed actions applied to the chargers of a running site.
+A sequence of timed actions on chargers.
 _Avoid_: Script, test, playbook
 
+**Scenario template**:
+A reusable recipe that produces a scenario for the selected chargers and supplied parameters.
+
+**Scenario run**:
+One execution of a scenario against selected chargers in a single site.
+
 **Speed**:
-How many times faster than real time the EVs of a site charge. A scenario runs at the speed of its site unless the run is given its own.
+How many times faster than real time the EVs of a site charge. A scenario run inherits the site's speed unless given a speed of its own.
 _Avoid_: Time scale, multiplier, acceleration, rate
 
 **Scenario time**:
