@@ -35,7 +35,7 @@ plugyard ps
 
 If a charger stays `connecting`, check the WebSocket URL, registration, and the charger log with `plugyard logs CP-1 --tail 20`.
 
-For an OCPP 2.0.1 CSMS, set `ocpp: 2.0.1` in the Chargerfile before starting the site. That version reports charging through `TransactionEvent` messages. [OCPP 2.0.1 setup and behavior](https://github.com/Amraa1/plugyard/blob/v1.0.0/docs/SPEC.md#ocpp-201)
+For an OCPP 2.0.1 CSMS, follow the [OCPP 2.0.1 charger setup](../sites-and-chargers/ocpp-201/) before starting a site.
 
 ## Start and stop a transaction
 
