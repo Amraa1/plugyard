@@ -13,7 +13,20 @@ export default defineConfig({
       favicon: '/favicon.png',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Amraa1/plugyard' }],
       editLink: { baseUrl: 'https://github.com/Amraa1/plugyard/edit/main/website/' },
-      sidebar: ['quickstart', 'docker', 'ai-agents'],
+      sidebar: [
+        'quickstart',
+        {
+          label: 'Charger & sites',
+          collapsed: true,
+          items: [
+            { label: 'OCPP 1.6J', slug: 'sites-and-chargers/ocpp-16' },
+            { label: 'OCPP 2.0.1', slug: 'sites-and-chargers/ocpp-201' },
+          ],
+        },
+        { label: 'OCPP feature comparison', slug: 'ocpp-features' },
+        'docker',
+        'ai-agents',
+      ],
       customCss: ['./src/styles/plugyard.css'],
     }),
   ],
