@@ -1,5 +1,5 @@
 ---
-title: Run your first charge
+title: Get started
 description: Connect three virtual OCPP 1.6J chargers to your CSMS, start a charging transaction, and inspect the messages in Plugyard.
 ---
 
@@ -9,9 +9,9 @@ If you're exploring without a CSMS, jump to the [example transaction](#example-t
 
 ## Install Plugyard
 
-Download the archive for your system from the [v1.0.0 release](https://github.com/Amraa1/plugyard/releases/tag/v1.0.0), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard/blob/v1.0.0/README.md#install)
+Download the archive for your system from the [latest release](https://github.com/Amraa1/plugyard/releases/latest), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard#install)
 
-If you already have a 0.3.x site, read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/v1.0.0/CHANGELOG.md) before updating its files and restarting.
+If you already have a 0.3.x site, read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/main/CHANGELOG.md) before updating its files and restarting.
 
 ```sh
 plugyard version
@@ -31,7 +31,7 @@ plugyard wait CP-1 online
 plugyard ps
 ```
 
-`init` writes three files. `Chargerfile` defines the charger model, `site.yaml` sets up the CSMS URL and charge point IDs, and `scenario.yaml` defines a timed test. Plugyard appends each charge point ID to the base URL. Here `CP-1` connects to `ws://localhost:9000/ocpp/CP-1`.
+`init` writes three files. `Chargerfile` defines the charger model, `site.yaml` sets up the CSMS URL and charge point IDs, and `scenario.yaml` defines timed actions. Plugyard appends each charge point ID to the base URL. Here `CP-1` connects to `ws://localhost:9000/ocpp/CP-1`.
 
 If a charger stays `connecting`, check the WebSocket URL, registration, and the charger log with `plugyard logs CP-1 --tail 20`.
 
@@ -80,6 +80,12 @@ plugyard scenario run scenario.yaml
 
 To run the 20-minute scenario in about 20 seconds, shut down the chargers with `plugyard site stop`, then bring them back up with `plugyard site up -d --speed 60`. Wait for all three chargers to reconnect with `plugyard wait 'CP-*' online` before running the scenario.
 
-When you're finished, run `plugyard site down` from the site directory.
+The [Scenario YAML guide](../scenarios/) shows how to write your own scenario and lists the fields each action accepts.
 
-In the v1.1.0 preview, `plugyard sites` lists the same sites as `plugyard site ls` and `plugyard site list`. To power off specific chargers and keep their saved state, run `plugyard stop CP-1 CP-2`.
+When you're finished, run `plugyard site down` from the site directory. To see the commands for keeping a site running or stopping one charger at a time, see the [CLI reference](../cli/).
+
+## Troubleshoot the connection
+
+If `plugyard wait CP-1 online` times out, run `plugyard inspect CP-1` to check the charge point ID and the effective connection settings. Check that the CSMS is reachable from where Plugyard runs and accepts the charger's OCPP version. A boot response of `Pending` or `Rejected` leaves the charger in `connecting`.
+
+If the charger is online but never reaches `charging` after a tap, check the CSMS response in the charger log and retry with a tag registered for your test.
