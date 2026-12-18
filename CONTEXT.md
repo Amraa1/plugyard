@@ -17,8 +17,11 @@ The file that declares one model.
 _Avoid_: Model file, definition file
 
 **Site**:
-A named group of chargers that are started and stopped together.
+A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.
 _Avoid_: Project, stack, fleet, group
+
+**Implicit site**:
+The one-charger site created when a charger is run from a Chargerfile. Its name is the charger's charge point ID.
 
 **EVSE**:
 A numbered part of a charger with one or more connectors. It delivers energy to one EV at a time.
@@ -55,7 +58,7 @@ Time as a scenario writes it, counted from the start of the run. It passes faste
 _Avoid_: Simulated time, virtual time, step time
 
 **Charge point ID**:
-The identifier by which the CSMS knows a charger.
+The identifier by which the CSMS knows a charger. Plugyard requires it to be unique within a site.
 _Avoid_: Charger ID, station ID, serial
 
 **Name**:

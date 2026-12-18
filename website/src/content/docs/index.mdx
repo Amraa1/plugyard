@@ -20,7 +20,7 @@ hero:
       <span class="terminal-output">CP-1: connector 1 is charging</span></code></pre>
       </figure>
   actions:
-    - text: Run your first charge
+    - text: Get started
       link: ./quickstart/
       icon: right-arrow
       variant: primary
@@ -28,8 +28,10 @@ hero:
 
 import { LinkCard } from '@astrojs/starlight/components';
 
+Use the [HTTP API](./api/) to drive and inspect chargers from your own tools.
+
 <div className="launch-guides">
-  <LinkCard title="Run repeatable tests" href="./quickstart/#run-a-scenario" description="Script plug-ins, RFID taps, and charger faults. Read the OCPP messages your backend received and sent." />
+  <LinkCard title="Run repeatable tests" href="./scenarios/" description="Write timed plug-ins, tag taps, and charger faults, then validate the scenario before running it." />
   <LinkCard title="Add Plugyard to your Docker stack" href="./docker/" description="Start three chargers from the published image or run your own site with Docker Compose." />
   <LinkCard title="Drive chargers with an AI agent" href="./ai-agents/" description="Use the CLI skill with Codex or Claude Code, or connect an MCP client to a running site." />
 </div>

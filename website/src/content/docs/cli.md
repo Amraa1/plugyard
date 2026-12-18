@@ -1,0 +1,72 @@
+---
+title: CLI
+description: Find Plugyard commands for starting sites, controlling chargers, inspecting OCPP logs, and scripting tests.
+---
+
+Run `plugyard --help` to see commands in your installed version. Add `--help` to a command, for example `plugyard site up --help`, for its arguments and flags.
+
+## Start and stop chargers
+
+| Task | Command |
+| --- | --- |
+| Create starter files | `plugyard init my-site --csms ws://localhost:9000/ocpp` |
+| Check the site file in this directory | `plugyard site validate` |
+| Start a site in the background | `plugyard site up -d` |
+| List sites, including stopped sites | `plugyard sites -a` |
+| Power off a site and bring it back from saved configuration | `plugyard site stop`, then `plugyard site start` |
+| Take a site down and keep saved state | `plugyard site down` |
+| Start a standalone charger | `plugyard run Chargerfile --csms ws://localhost:9000/ocpp --id CP-1 -d` |
+| Power off or restart one charger | `plugyard stop CP-1` or `plugyard restart CP-1` |
+| Power on a stopped charger | `plugyard start CP-1` |
+| Simulate a sudden power cut | `plugyard kill CP-1` |
+| Delete a stopped charger's saved state | `plugyard rm CP-1` |
+
+Site commands normally use `site.yaml` in the current directory. Use `--file <path>` to select a site file or `-s <name>` to select an existing site where the command supports it. `site up` reads the site file and applies configuration changes. `site start` brings back a stopped site using its saved configuration. See the [site file reference](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#6-site-file) for configuration fields and examples.
+
+## Inspect and control chargers
+
+| Task | Command |
+| --- | --- |
+| List chargers, including stopped ones | `plugyard ps -a` |
+| Read a charger's settings and state | `plugyard inspect CP-1` |
+| Follow one charger's OCPP messages | `plugyard logs CP-1 -f` |
+| Read the site's last 20 log lines | `plugyard site logs --tail 20` |
+| Show site power, energy, and message counts once | `plugyard stats --no-stream` |
+| Wait for a charger to connect | `plugyard wait CP-1 online --timeout 30s` |
+| Plug in an EV, present a tag, or unplug | `plugyard exec CP-1 plug`, `plugyard exec CP-1 tap 04A1B2C3`, `plugyard exec CP-1 unplug` |
+
+Use a charge point ID or a charger name when selecting a charger. Commands that act on multiple chargers can take a quoted glob such as `'CP-*'`. Use `-s my-site` when the same charge point ID appears in two sites. `plugyard charger ls` is an alias for `plugyard ps`, and commands such as `logs`, `wait`, and `exec` also work under `plugyard charger`.
+
+## Use Plugyard in scripts and CI
+
+Use `wait` between an action and the next check. Here the site must already be running, and `04A1B2C3` stands for a test tag accepted by your CSMS.
+
+```sh
+plugyard wait CP-1 online -s my-site --timeout 30s &&
+  plugyard exec CP-1 plug -s my-site &&
+  plugyard exec CP-1 tap 04A1B2C3 -s my-site &&
+  plugyard wait CP-1 charging -s my-site --timeout 30s
+```
+
+`wait` uses real time. It exits with `0` when the state is reached, `1` on timeout, or `2` for an invalid request. For structured output, use `--format json` on commands such as `ps`, `inspect`, `stats`, `logs`, and `scenario run`. `inspect` returns one object. Commands that list rows, such as `ps` and `logs`, emit one object per line.
+
+```sh
+plugyard ps -s my-site --format json
+plugyard scenario validate scenario.yaml -s my-site
+plugyard scenario run scenario.yaml -s my-site --fail-fast
+```
+
+See [Scenarios](../scenarios/) for writing YAML, setting the speed, and running individual steps.
+
+## Tools and maintenance
+
+| Command | Use it to |
+| --- | --- |
+| `plugyard api` | Find commands for starting the HTTP API, reading calls, and managing tokens. [API guide](../api/) |
+| `plugyard agents` | Read the guide for AI agents. Use `agents skills` to install the skill or `agents mcp` to find connection instructions. [Using AI agents](../ai-agents/) |
+| `plugyard schema scenario` | Print a JSON Schema. The other file types are `site` and `chargerfile`. |
+| `plugyard info`, `plugyard version` | Check the build, supported OCPP versions, and local state, or print just the version. |
+| `plugyard update --check`, `plugyard update` | Check for an available release or install it. |
+| `plugyard uninstall --keep-data` | Remove the executable and keep saved chargers and logs. |
+
+See the [command specification](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#4-command-reference) for detailed behavior, options, and output formats.

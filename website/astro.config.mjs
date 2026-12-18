@@ -14,7 +14,7 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Amraa1/plugyard' }],
       editLink: { baseUrl: 'https://github.com/Amraa1/plugyard/edit/main/website/' },
       sidebar: [
-        'quickstart',
+        { label: 'Get started', slug: 'quickstart' },
         {
           label: 'Charger & sites',
           collapsed: true,
@@ -24,8 +24,12 @@ export default defineConfig({
           ],
         },
         { label: 'OCPP feature comparison', slug: 'ocpp-features' },
-        'docker',
-        'ai-agents',
+        { label: 'Scenarios', slug: 'scenarios' },
+        { label: 'Using docker images', slug: 'docker' },
+        { label: 'Using AI agents', slug: 'ai-agents' },
+        { label: 'CLI', slug: 'cli' },
+        { label: 'API', slug: 'api' },
+        { label: 'Contributing', slug: 'contributing' },
       ],
       customCss: ['./src/styles/plugyard.css'],
     }),

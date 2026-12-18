@@ -203,6 +203,8 @@ plugyard scenario run commute.yaml --step 3  # try one step now, while you are w
 
 A longer one, with a network drop and a power cut, is in [examples/scenario.yaml](examples/scenario.yaml).
 
+The [Scenario YAML guide](https://amraa1.github.io/plugyard/scenarios/) shows how to write and run a scenario and lists the fields and accepted values for each action.
+
 ### Editor support
 
 The files `plugyard init` writes start with a line that names their JSON schema, so an editor with YAML support (VS Code with the YAML extension, JetBrains IDEs) completes settings and marks mistakes as you type. For your own files, copy that first line, or print a schema with `plugyard schema site`, `plugyard schema chargerfile` or `plugyard schema scenario`.
