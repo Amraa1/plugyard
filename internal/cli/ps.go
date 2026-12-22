@@ -53,13 +53,7 @@ func newPs() *cobra.Command {
 			}
 			defer w.Close()
 
-			chargers := []control.ChargerState{}
-			for _, t := range w.Targets {
-				if all || t.State.Powered {
-					chargers = append(chargers, t.State)
-				}
-			}
-
+			chargers := w.Chargers(all)
 			out := cmd.OutOrStdout()
 			if format == formatJSON {
 				return writeJSONLines(out, chargers)

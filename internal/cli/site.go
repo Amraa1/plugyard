@@ -467,63 +467,6 @@ func newSiteDown() *cobra.Command {
 	return cmd
 }
 
-// Site statuses shown by "site ls".
-const (
-	siteRunning = "running"
-	siteStopped = "stopped"
-	siteDown    = "down"
-)
-
-// siteRow is one line of "site ls".
-type siteRow struct {
-	Site     string   `json:"site"`
-	Status   string   `json:"status"`
-	Chargers int      `json:"chargers"`
-	CSMS     []string `json:"csms"`
-	// PID is the site's process, or zero when it is not running.
-	PID int `json:"pid,omitempty"`
-}
-
-// siteRows lists the running sites and, with all, the stopped and the down
-// ones too, sorted by name.
-func siteRows(w *operations.Session, all bool) []siteRow {
-	rows := []siteRow{}
-	running := map[string]bool{}
-	for _, client := range w.Clients {
-		running[client.Info.Site] = true
-		rows = append(rows, siteRow{
-			Site:     client.Info.Site,
-			Status:   siteRunning,
-			Chargers: client.Info.Chargers,
-			CSMS:     client.Info.CSMS,
-			PID:      client.Info.PID,
-		})
-	}
-	if !all {
-		return rows
-	}
-	for _, s := range w.Saved {
-		if running[s.Meta.Name] {
-			continue
-		}
-		row := siteRow{Site: s.Meta.Name, Status: siteStopped, Chargers: len(s.Chargers), CSMS: []string{}}
-		if s.Meta.Down {
-			row.Status = siteDown
-		}
-		seen := map[string]bool{}
-		for _, c := range s.Chargers {
-			if !seen[c.Spec.CSMSURL] {
-				seen[c.Spec.CSMSURL] = true
-				row.CSMS = append(row.CSMS, c.Spec.CSMSURL)
-			}
-		}
-		sort.Strings(row.CSMS)
-		rows = append(rows, row)
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Site < rows[j].Site })
-	return rows
-}
-
 func newSiteLs(name string) *cobra.Command {
 	var (
 		all    bool
@@ -547,7 +490,7 @@ func newSiteLs(name string) *cobra.Command {
 			}
 			defer w.Close()
 
-			rows := siteRows(w, all)
+			rows := w.Sites(all)
 
 			out := cmd.OutOrStdout()
 			if format == formatJSON {
@@ -558,7 +501,7 @@ func newSiteLs(name string) *cobra.Command {
 			for _, r := range rows {
 				status := cell{plain: r.Status, rendered: r.Status}
 				process := "-"
-				if r.Status == siteRunning {
+				if r.Status == operations.SiteRunning {
 					status.rendered = p.green(r.Status)
 					process = strconv.Itoa(r.PID)
 				}
@@ -622,7 +565,7 @@ func newSiteValidate() *cobra.Command {
 					row = append(row, plain("name "+first.Name))
 				}
 				// Every charger of an entry has the same declared state.
-				if d := declaredView(first.Declared, first.Model); d != nil {
+				if d := operations.DeclaredView(first.Declared, first.Model); d != nil {
 					row = append(row, plain("declared: "+describeDeclared(d)))
 				}
 				rows = append(rows, row)

@@ -14,6 +14,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -375,7 +376,7 @@ func TestKillingTheProcessMidTransactionReportsPowerLoss(t *testing.T) {
 
 	// End the site's process the hard way, as a crash or a pulled plug would.
 	_, ls, _ := run("site", "ls", "--format", "json")
-	var row siteRow
+	var row operations.SiteRow
 	if err := json.Unmarshal([]byte(ls), &row); err != nil || row.PID == 0 {
 		t.Fatalf("site ls --format json printed %q (%v)", ls, err)
 	}
