@@ -45,6 +45,8 @@ plugyard update             # install it
 
 Sites and the API that are running are restarted on the new version, because a site started by one version cannot be controlled by another. `plugyard update` says which ones and asks first; `--yes` answers in advance. Transactions that are running end with `StopTransaction`, and the chargers boot again, as real chargers would after a restart.
 
+**Upgrading from v1.2.0 on Linux:** Finish active transactions, stop running sites with `plugyard site stop -s <site>` and stop the API if running before updating. Restart only what was running. If the update already installed the new version but reports a missing `.old` executable, check `plugyard version` and run `plugyard site start -s <site>` for each affected site.
+
 ### Uninstall
 
 ```sh

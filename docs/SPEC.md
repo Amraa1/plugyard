@@ -5,18 +5,17 @@ Terms in **bold** on first use are defined in [CONTEXT.md](../CONTEXT.md).
 
 ## 1. Purpose
 
-`plugyard` is a terminal tool that simulates EV chargers so that a **CSMS** can be developed and tested without hardware. Its command line follows Docker's conventions: a file describes a kind of charger, a YAML file starts many of them together, and commands such as `ps`, `logs` and `exec` operate on the running ones.
+Plugyard simulates OCPP chargers so anyone can develop and test a **CSMS** without physical hardware. Its CLI uses Chargerfiles, site YAML and commands such as `ps`, `logs` and `exec`. The [v1.3.0 design](v1.3.0-plan.md) adds a **Web UI** over the same operations. Section 15 describes the agreed changes, pending implementation.
 
 - Repository and Go module: `github.com/Amraa1/plugyard`
 - License: Apache-2.0
-- Language: Go
+- Languages: Go and, for the v1.3.0 browser interface, TypeScript
 - Platforms: Windows, Linux, macOS (x86-64 and ARM64)
 
 ### Users
 
-1. **Primary: CSMS developers** running one charger or many against a local or staging CSMS.
-2. **Secondary: QA and CI**, driving the tool from scripts.
-3. **AI agents**, such as coding assistants, driving the tool for one of the above (section 12).
+1. People running one charger or many against a local or staging CSMS through the CLI, Web UI or both.
+2. Scripts, CI jobs and AI agents automating tests (sections 12 and 14).
 
 ### Scale
 
@@ -46,8 +45,8 @@ One site must run 2,000 simulated chargers on a developer laptop with low CPU an
 - EVs as persistent entities
 - Load-testing features: ramp-up profiles, throughput reports, multi-machine runs
 - Deliberate protocol violations (malformed messages, missing or late responses, wrong ordering)
-- A build step, a model store or a registry
-- A background daemon or system service; automatic start after reboot
+- A user-side build step or hosted model registry. The v1.3.0 model library uses ordinary Chargerfiles.
+- A required daemon, system service or automatic site startup after reboot. UI launch at sign-in is optional.
 - Through the HTTP API: anything but actions on chargers and reading them (section 14)
 - An MCP server that the agent's client starts on its own machine; the command line and the guide serve an agent there (section 12)
 - Assertions, conditions or loops in scenarios
@@ -1126,3 +1125,30 @@ claude mcp add --transport http plugyard https://plugyard.example.com/mcp --head
 - **Each call of a tool is a line in the log of calls**, with the action as a call under `/v1` names it: `plug CP-1: EV plugged in`. A call that reached no tool, because no tool has that name for this token or because its arguments are wrong, is recorded with `400` and the name it used. The requests the protocol makes for itself are not recorded, except those turned away.
 - **Tools cannot start, stop, add or remove chargers**, or do anything else the API does not do.
 - The tools are tested with a client of the protocol against real simulated chargers.
+
+## 15. Web UI and shared operations (v1.3.0 design)
+
+These requirements extend the command reference and distribution rules above. See the [release plan](v1.3.0-plan.md) and [acceptance tests](v1.3.0-acceptance.md) for the full workflows. They are not commands promised by v1.2.0.
+
+### Launch and lifetime
+
+| Invocation | Required behavior |
+| --- | --- |
+| Double-click, `plugyard` without arguments or `plugyard ui` | Start or reuse the local UI server and open the default browser. Keep `plugyard --help` available. |
+| `plugyard ui --port 8080` | Select the listening port. Default to localhost port 7455. If the default is occupied, choose a free port and report the actual address. |
+| `plugyard ui --no-open` | Start without opening a browser. Support headless use. |
+| `plugyard ui status` | Report whether the UI is running and its address without starting it. |
+| `plugyard ui stop` | Quit the UI server, equivalent to Quit in the browser or tray. |
+| `plugyard run <Chargerfile> --csms <url> --id <ID> --no-start` | Create a stopped charger in its implicit site without connecting. List it in `ps -a` and allow either interface to start it. |
+
+Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
+
+### Shared state and configuration
+
+Both interfaces apply the same validation and address the same site, charge point ID and applicable EVSE and connector. Keep connectivity, EVSE state, action delivery and CSMS acceptance distinct. Report partial results per target. Reconnect a stale view from a fresh snapshot. See [ADR 0018](adr/0018-share-cli-and-web-ui-operations.md) and [ADR 0019](adr/0019-serve-the-web-ui-locally.md).
+
+Create saves a stopped definition and makes it discoverable without a connection. Create & start additionally runs it. Preserve `plugyard run` semantics for an implicit site and `site up` semantics for a named site. Reject conflicting new identities without replacing saved state. Separate edits from applying changes as specified in [ADR 0020](adr/0020-keep-configuration-in-user-readable-files.md).
+
+### Scenario runs
+
+Both interfaces can identify, inspect and cancel active runs, including runs started in the other interface. Preserve existing `scenario run` arguments, output and exit behavior. A run retains its selected site, speed and step targets when an observer leaves. See [ADR 0021](adr/0021-decouple-scenario-runs-from-interfaces.md).

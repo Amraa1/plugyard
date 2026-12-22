@@ -1,6 +1,6 @@
 # plugyard
 
-A terminal tool that simulates EV chargers so developers can test a CSMS without hardware.
+An OCPP charger simulator for testing a CSMS without physical hardware. The CLI and Web UI control the same chargers and sites.
 
 ## Language
 
@@ -15,6 +15,12 @@ _Avoid_: Image, template, profile, type
 **Chargerfile**:
 The file that declares one model.
 _Avoid_: Model file, definition file
+
+**Model library**:
+The collection of charger models a user can choose from and reuse across sites.
+
+**Workspace**:
+The user's chosen home for site definitions and charger models created through the Web UI. A site can also belong to an external project.
 
 **Site**:
 A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.
@@ -47,7 +53,7 @@ _Avoid_: Script, test, playbook
 A reusable recipe that produces a scenario for the selected chargers and supplied parameters.
 
 **Scenario run**:
-One execution of a scenario against selected chargers in a single site.
+One execution of a scenario against selected chargers in a single site. The same run can be observed and cancelled from either interface.
 
 **Speed**:
 How many times faster than real time the EVs of a site charge. A scenario run inherits the site's speed unless given a speed of its own.
@@ -131,6 +137,9 @@ _Avoid_: Power curve, charging profile (an OCPP term for a limit the CSMS sets)
 **ID template**:
 The text in a site file from which the charge point IDs of an entry's chargers are made, such as `FAST-{n:03}`.
 _Avoid_: ID pattern (a pattern selects chargers in a command), naming scheme
+
+**Web UI**:
+Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI.
 
 **API**:
 The HTTP interface through which a caller with no shell on the machine acts on chargers and reads them. It offers the actions and nothing more.
