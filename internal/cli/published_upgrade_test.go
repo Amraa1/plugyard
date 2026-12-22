@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -82,9 +83,23 @@ func TestPublishedUpgrade(t *testing.T) {
 	inventory := func() string { return cli("ps", "-a", "--format", "json") }
 	// End the transaction at upgrade. Compare stable identity and lifecycle fields only.
 	before := upgradeInventory(t, inventory())
-	cli("update", "--yes")
+	update := command("update", "--yes")
+	var stderr bytes.Buffer
+	update.Stderr = &stderr
+	out, err := update.Output()
 	if !bytes.Equal(read(exe), next) {
-		t.Fatal("updater did not install candidate")
+		t.Fatalf("updater did not install candidate: %v\n%s%s", err, out, stderr.String())
+	}
+	if err != nil {
+		// The published Linux v1.2.0 updater resolves its own executable
+		// after replacing it. Only accept its exact deleted-path failure.
+		want := "plugyard: site mixed did not start again: cannot start the background process: fork/exec " +
+			exe + ".old: no such file or directory. Start it with \"plugyard site start -s mixed\""
+		if runtime.GOOS != "linux" || strings.TrimSpace(stderr.String()) != want {
+			t.Fatalf("update: %v\n%s%s", err, out, stderr.String())
+		}
+		t.Logf("v1.2.0 restart failed, testing recovery with the installed candidate: %s", want)
+		cli("site", "start", "-s", "mixed")
 	}
 	csms.WaitForCalls(t, "CP-16", v16.ActionStopTransaction, 1)
 	cli("wait", "CP-*", "online", "--timeout", "12s")
