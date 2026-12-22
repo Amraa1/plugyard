@@ -13,6 +13,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/names"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
 )
@@ -109,7 +110,7 @@ func newRun() *cobra.Command {
 				if password != "" {
 					os.Setenv(passwordEnv, password)
 				}
-				info, err := startBackground(cmd.Context(), dir, id)
+				info, err := operations.StartBackground(cmd.Context(), dir, id)
 				if err != nil {
 					return err
 				}

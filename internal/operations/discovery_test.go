@@ -48,4 +48,7 @@ func TestDiscoveryRejectsIncompatibleSiteBeforeFiltering(t *testing.T) {
 	if !errors.As(err, &conflict) || conflict.Kind != operations.VersionConflict || err.Error() != `site "old" is run by a different version of plugyard; use that version to control it` {
 		t.Fatalf("discovery: %v", err)
 	}
+	if err := operations.DownSite(t.Context(), dir, "old", true); !errors.As(err, &conflict) || conflict.Kind != operations.VersionConflict {
+		t.Fatalf("down --reset: %v", err)
+	}
 }

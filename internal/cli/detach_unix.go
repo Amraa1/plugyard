@@ -4,16 +4,8 @@ package cli
 
 import (
 	"fmt"
-	"os/exec"
 	"syscall"
 )
-
-// setDetached arranges for cmd to outlive the terminal: it starts in a new
-// session with no controlling terminal, so the hang-up sent when the
-// terminal closes never reaches it.
-func setDetached(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-}
 
 // fileLimitMargin is how many open files plugyard needs besides one per
 // charger: its sockets, log files and the Go runtime's own.

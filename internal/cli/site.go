@@ -1,21 +1,18 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/buildinfo"
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/site"
@@ -193,7 +190,7 @@ func newSiteUp() *cobra.Command {
 			}
 			if detach {
 				st.Close()
-				info, err := startBackground(cmd.Context(), dir, sf.Name)
+				info, err := operations.StartBackground(cmd.Context(), dir, sf.Name)
 				if err != nil {
 					return err
 				}
@@ -277,23 +274,6 @@ func newSiteServe() *cobra.Command {
 	return cmd
 }
 
-// shutDownSite asks a running site to shut down in an orderly way and waits
-// for it. It reports whether the site was running.
-func shutDownSite(ctx context.Context, dir, name string) (bool, error) {
-	client, err := control.Probe(ctx, dir, name)
-	if err != nil {
-		return false, nil
-	}
-	defer client.Close()
-
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if err := client.Shutdown(ctx); err != nil {
-		return true, fmt.Errorf("site %q did not shut down: %w", name, err)
-	}
-	return true, nil
-}
-
 func newSiteStop() *cobra.Command {
 	var (
 		file     string
@@ -316,18 +296,16 @@ func newSiteStop() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasRunning, err := shutDownSite(cmd.Context(), dir, name)
+			wasRunning, err := operations.StopSite(cmd.Context(), dir, name)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			switch {
-			case wasRunning:
+			if wasRunning {
 				fmt.Fprintf(out, "Site %s is stopped\n", name)
-			case store.Exists(dir, name):
+			} else {
 				fmt.Fprintf(out, "Site %s is already stopped\n", name)
-			default:
-				return fmt.Errorf("site %q is not running", name)
+
 			}
 			return nil
 		},
@@ -361,34 +339,13 @@ func newSiteStart() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if client, err := control.Probe(cmd.Context(), dir, name); err == nil {
-				client.Close()
-				return fmt.Errorf("site %q: %w", name, control.ErrAlreadyRunning)
-			}
-			st, err := store.OpenExisting(dir, name)
-			if err != nil {
-				return fmt.Errorf("site %q has no saved state; bring it up with \"plugyard site up\"", name)
-			}
-			meta, err := st.Meta()
-			if err == nil && meta.Down {
-				err = fmt.Errorf("site %q was taken down; bring it back with \"plugyard site up\"", name)
-			}
-			powered, total := 0, 0
-			if err == nil {
-				powered, total, err = markToPowerOn(st)
-			}
-			st.Close()
+			info, total, err := operations.StartSite(cmd.Context(), dir, name)
 			if err != nil {
 				return err
 			}
-			if powered == 0 {
+			if info.Site == "" {
 				fmt.Fprint(cmd.OutOrStdout(), nonePoweredOn(name, total))
 				return nil
-			}
-
-			info, err := startBackground(cmd.Context(), dir, name)
-			if err != nil {
-				return err
 			}
 			reportBackground(cmd.OutOrStdout(), dir, info)
 			return nil
@@ -425,36 +382,13 @@ func newSiteDown() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasRunning, err := shutDownSite(cmd.Context(), dir, name)
-			if err != nil {
+			if err := operations.DownSite(cmd.Context(), dir, name, reset); err != nil {
 				return err
 			}
-			if !wasRunning && !store.Exists(dir, name) {
-				return fmt.Errorf("site %q is not running and has no saved state", name)
-			}
-
 			out := cmd.OutOrStdout()
 			if reset {
-				if err := store.Delete(dir, name); err != nil {
-					return fmt.Errorf("cannot wipe the saved state of site %q: %w", name, err)
-				}
 				fmt.Fprintf(out, "Site %s is down and its saved state is wiped\n", name)
 				return nil
-			}
-			if store.Exists(dir, name) {
-				st, err := store.Open(dir, name)
-				if err != nil {
-					return err
-				}
-				defer st.Close()
-				meta, err := st.Meta()
-				if err != nil {
-					return err
-				}
-				meta.Down = true
-				if err := st.SetMeta(meta); err != nil {
-					return err
-				}
 			}
 			fmt.Fprintf(out, "Site %s is down\n", name)
 			return nil

@@ -88,7 +88,7 @@ func (r running) ending() string {
 // stop shuts down every site, in an orderly way, and the API.
 func (r running) stop(ctx context.Context, dataDir string, out io.Writer) error {
 	for _, s := range r.sites {
-		if _, err := shutDownSite(ctx, dataDir, s.name); err != nil {
+		if _, err := operations.ShutdownSite(ctx, dataDir, s.name); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Site %s is stopped\n", s.name)
@@ -120,7 +120,7 @@ func (r running) start(cmd *cobra.Command, dataDir string, out io.Writer) []stri
 			if err != nil {
 				return err
 			}
-			_, err = startBackground(ctx, dataDir, s.name)
+			_, err = operations.StartBackground(ctx, dataDir, s.name)
 			return err
 		}()
 		if err != nil {

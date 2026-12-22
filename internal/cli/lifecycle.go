@@ -195,7 +195,7 @@ func powerOn(ctx context.Context, w *operations.Session, op string, args []strin
 			}
 			var info control.Info
 			if err == nil {
-				info, err = startBackground(ctx, w.Dir, name)
+				info, err = operations.StartBackground(ctx, w.Dir, name)
 			}
 			if err != nil {
 				failAll(g.ids, err.Error())
