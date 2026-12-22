@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 permissions:
@@ -13,6 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  upgrade:
+    name: Upgrade published v1.2.0 to candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify the published archive and exercise the updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=plugyard_linux_amd64.tar.gz
+          gh release download v1.2.0 --repo Amraa1/plugyard -p "$archive" -p checksums.txt -D "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && grep -E '  plugyard_linux_amd64\.tar\.gz$' checksums.txt | sha256sum -c - && tar -xzf "$archive" plugyard)
+          go build -ldflags '-X github.com/Amraa1/plugyard/internal/buildinfo.version=v1.3.0' -o "$RUNNER_TEMP/candidate" .
+          unset GH_TOKEN
+          PLUGYARD_PREVIOUS_BINARY="$RUNNER_TEMP/plugyard" PLUGYARD_CANDIDATE_BINARY="$RUNNER_TEMP/candidate" \
+            go test -count=1 -run '^TestPublishedUpgrade$' -v ./internal/cli
+
+  documentation-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-doc-links.mjs
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
