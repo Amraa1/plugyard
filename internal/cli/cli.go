@@ -13,6 +13,8 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // Exit codes, as defined in docs/SPEC.md.
@@ -69,7 +71,8 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fmt.Fprintf(stderr, "plugyard: %v\n", err)
 
 	var usage *UsageError
-	if !started || errors.As(err, &usage) {
+	var opErr *operations.Error
+	if !started || errors.As(err, &usage) || (errors.As(err, &opErr) && opErr.Kind == operations.InvalidRequest) {
 		// The help of the command that was refused, which is where its
 		// flags and arguments are.
 		fmt.Fprintf(stderr, "Run '%s --help' for usage.\n", failed.CommandPath())

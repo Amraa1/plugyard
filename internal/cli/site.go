@@ -1,22 +1,20 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/buildinfo"
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
@@ -192,7 +190,7 @@ func newSiteUp() *cobra.Command {
 			}
 			if detach {
 				st.Close()
-				info, err := startBackground(cmd.Context(), dir, sf.Name)
+				info, err := operations.StartBackground(cmd.Context(), dir, sf.Name)
 				if err != nil {
 					return err
 				}
@@ -276,23 +274,6 @@ func newSiteServe() *cobra.Command {
 	return cmd
 }
 
-// shutDownSite asks a running site to shut down in an orderly way and waits
-// for it. It reports whether the site was running.
-func shutDownSite(ctx context.Context, dir, name string) (bool, error) {
-	client, err := control.Probe(ctx, dir, name)
-	if err != nil {
-		return false, nil
-	}
-	defer client.Close()
-
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if err := client.Shutdown(ctx); err != nil {
-		return true, fmt.Errorf("site %q did not shut down: %w", name, err)
-	}
-	return true, nil
-}
-
 func newSiteStop() *cobra.Command {
 	var (
 		file     string
@@ -315,18 +296,16 @@ func newSiteStop() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasRunning, err := shutDownSite(cmd.Context(), dir, name)
+			wasRunning, err := operations.StopSite(cmd.Context(), dir, name)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			switch {
-			case wasRunning:
+			if wasRunning {
 				fmt.Fprintf(out, "Site %s is stopped\n", name)
-			case store.Exists(dir, name):
+			} else {
 				fmt.Fprintf(out, "Site %s is already stopped\n", name)
-			default:
-				return fmt.Errorf("site %q is not running", name)
+
 			}
 			return nil
 		},
@@ -360,34 +339,13 @@ func newSiteStart() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if client, err := control.Probe(cmd.Context(), dir, name); err == nil {
-				client.Close()
-				return fmt.Errorf("site %q: %w", name, control.ErrAlreadyRunning)
-			}
-			st, err := store.OpenExisting(dir, name)
-			if err != nil {
-				return fmt.Errorf("site %q has no saved state; bring it up with \"plugyard site up\"", name)
-			}
-			meta, err := st.Meta()
-			if err == nil && meta.Down {
-				err = fmt.Errorf("site %q was taken down; bring it back with \"plugyard site up\"", name)
-			}
-			powered, total := 0, 0
-			if err == nil {
-				powered, total, err = markToPowerOn(st)
-			}
-			st.Close()
+			info, total, err := operations.StartSite(cmd.Context(), dir, name)
 			if err != nil {
 				return err
 			}
-			if powered == 0 {
+			if info.Site == "" {
 				fmt.Fprint(cmd.OutOrStdout(), nonePoweredOn(name, total))
 				return nil
-			}
-
-			info, err := startBackground(cmd.Context(), dir, name)
-			if err != nil {
-				return err
 			}
 			reportBackground(cmd.OutOrStdout(), dir, info)
 			return nil
@@ -424,36 +382,13 @@ func newSiteDown() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasRunning, err := shutDownSite(cmd.Context(), dir, name)
-			if err != nil {
+			if err := operations.DownSite(cmd.Context(), dir, name, reset); err != nil {
 				return err
 			}
-			if !wasRunning && !store.Exists(dir, name) {
-				return fmt.Errorf("site %q is not running and has no saved state", name)
-			}
-
 			out := cmd.OutOrStdout()
 			if reset {
-				if err := store.Delete(dir, name); err != nil {
-					return fmt.Errorf("cannot wipe the saved state of site %q: %w", name, err)
-				}
 				fmt.Fprintf(out, "Site %s is down and its saved state is wiped\n", name)
 				return nil
-			}
-			if store.Exists(dir, name) {
-				st, err := store.Open(dir, name)
-				if err != nil {
-					return err
-				}
-				defer st.Close()
-				meta, err := st.Meta()
-				if err != nil {
-					return err
-				}
-				meta.Down = true
-				if err := st.SetMeta(meta); err != nil {
-					return err
-				}
 			}
 			fmt.Fprintf(out, "Site %s is down\n", name)
 			return nil
@@ -464,63 +399,6 @@ func newSiteDown() *cobra.Command {
 	cmd.Flags().StringVarP(&siteName, "site", "s", "", "name of the site to take down")
 	cmd.Flags().BoolVar(&reset, "reset", false, "also wipe the saved state of the site's chargers")
 	return cmd
-}
-
-// Site statuses shown by "site ls".
-const (
-	siteRunning = "running"
-	siteStopped = "stopped"
-	siteDown    = "down"
-)
-
-// siteRow is one line of "site ls".
-type siteRow struct {
-	Site     string   `json:"site"`
-	Status   string   `json:"status"`
-	Chargers int      `json:"chargers"`
-	CSMS     []string `json:"csms"`
-	// PID is the site's process, or zero when it is not running.
-	PID int `json:"pid,omitempty"`
-}
-
-// siteRows lists the running sites and, with all, the stopped and the down
-// ones too, sorted by name.
-func siteRows(w *world, all bool) []siteRow {
-	rows := []siteRow{}
-	running := map[string]bool{}
-	for _, client := range w.clients {
-		running[client.Info.Site] = true
-		rows = append(rows, siteRow{
-			Site:     client.Info.Site,
-			Status:   siteRunning,
-			Chargers: client.Info.Chargers,
-			CSMS:     client.Info.CSMS,
-			PID:      client.Info.PID,
-		})
-	}
-	if !all {
-		return rows
-	}
-	for _, s := range w.saved {
-		if running[s.Meta.Name] {
-			continue
-		}
-		row := siteRow{Site: s.Meta.Name, Status: siteStopped, Chargers: len(s.Chargers), CSMS: []string{}}
-		if s.Meta.Down {
-			row.Status = siteDown
-		}
-		seen := map[string]bool{}
-		for _, c := range s.Chargers {
-			if !seen[c.Spec.CSMSURL] {
-				seen[c.Spec.CSMSURL] = true
-				row.CSMS = append(row.CSMS, c.Spec.CSMSURL)
-			}
-		}
-		sort.Strings(row.CSMS)
-		rows = append(rows, row)
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Site < rows[j].Site })
-	return rows
 }
 
 func newSiteLs(name string) *cobra.Command {
@@ -540,13 +418,13 @@ func newSiteLs(name string) *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), "")
+			w, err := operations.Open(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
-			rows := siteRows(w, all)
+			rows := w.Sites(all)
 
 			out := cmd.OutOrStdout()
 			if format == formatJSON {
@@ -557,7 +435,7 @@ func newSiteLs(name string) *cobra.Command {
 			for _, r := range rows {
 				status := cell{plain: r.Status, rendered: r.Status}
 				process := "-"
-				if r.Status == siteRunning {
+				if r.Status == operations.SiteRunning {
 					status.rendered = p.green(r.Status)
 					process = strconv.Itoa(r.PID)
 				}
@@ -621,7 +499,7 @@ func newSiteValidate() *cobra.Command {
 					row = append(row, plain("name "+first.Name))
 				}
 				// Every charger of an entry has the same declared state.
-				if d := declaredView(first.Declared, first.Model); d != nil {
+				if d := operations.DeclaredView(first.Declared, first.Model); d != nil {
 					row = append(row, plain("declared: "+describeDeclared(d)))
 				}
 				rows = append(rows, row)

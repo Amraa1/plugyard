@@ -18,6 +18,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/logfile"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -73,7 +74,7 @@ func newLogs() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkPattern(args[0]); err != nil {
+			if err := operations.CheckPattern(args[0]); err != nil {
 				return err
 			}
 			dir, sites, err := logSites(cmd.Context(), siteName, args[0])
@@ -91,26 +92,26 @@ func newLogs() *cobra.Command {
 // logSites works out whose log a charger argument asks for: the chargers
 // it names, grouped by the site that keeps their log.
 func logSites(ctx context.Context, siteName, pattern string) (dir string, sites map[string]map[string]bool, err error) {
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return "", nil, err
 	}
-	targets, err := w.match(pattern, nil)
-	w.close()
+	targets, err := w.Match(pattern, nil)
+	w.Close()
 	if err != nil {
 		return "", nil, err
 	}
 	if len(targets) == 0 {
-		return "", nil, &matchError{kind: matchNone, text: fmt.Sprintf("no charger matches %q", pattern)}
+		return "", nil, operations.NoMatch(pattern)
 	}
 	sites = map[string]map[string]bool{}
 	for _, t := range targets {
-		if sites[t.state.Site] == nil {
-			sites[t.state.Site] = map[string]bool{}
+		if sites[t.State.Site] == nil {
+			sites[t.State.Site] = map[string]bool{}
 		}
-		sites[t.state.Site][t.state.ChargePointID] = true
+		sites[t.State.Site][t.State.ChargePointID] = true
 	}
-	return w.dir, sites, nil
+	return w.Dir, sites, nil
 }
 
 func newSiteLogs() *cobra.Command {
@@ -137,12 +138,12 @@ func newSiteLogs() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), name)
+			w, err := operations.Open(cmd.Context(), name)
 			if err != nil {
 				return err
 			}
-			w.close()
-			return showLogs(cmd.Context(), cmd.OutOrStdout(), w.dir, map[string]map[string]bool{name: nil}, opts, since)
+			w.Close()
+			return showLogs(cmd.Context(), cmd.OutOrStdout(), w.Dir, map[string]map[string]bool{name: nil}, opts, since)
 		},
 	}
 	addLogFlags(cmd, &opts)

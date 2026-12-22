@@ -7,10 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path"
-	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -19,155 +15,12 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
-	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/logfile"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
 )
-
-// detachTimeout is how long a command waits for a background copy of
-// plugyard to report that its site is running.
-const detachTimeout = 30 * time.Second
-
-// target is a charger a command can name: one of a running site, powered on
-// or not, or one that exists only as saved state.
-type target struct {
-	// client is nil when the charger's site has no process.
-	client *control.Client
-	state  control.ChargerState
-}
-
-// world is every charger plugyard knows of on this machine.
-type world struct {
-	dir     string
-	clients []*control.Client
-	targets []target
-	// saved holds the saved state of every site, running or not.
-	saved []store.Site
-}
-
-// loadWorld finds the running sites and the saved ones, narrowed to one
-// site when siteName is given. The caller closes it.
-func loadWorld(ctx context.Context, siteName string) (*world, error) {
-	dir, err := datadir.Path()
-	if err != nil {
-		return nil, err
-	}
-	w := &world{dir: dir}
-	if w.clients, err = control.Discover(ctx, dir); err != nil {
-		return nil, err
-	}
-	if w.saved, err = store.All(dir); err != nil {
-		w.close()
-		return nil, err
-	}
-
-	found := false
-	running := map[string]bool{}
-	for _, client := range w.clients {
-		running[client.Info.Site] = true
-		if siteName != "" && client.Info.Site != siteName {
-			continue
-		}
-		found = true
-		chargers, err := client.Chargers(ctx)
-		if err != nil {
-			w.close()
-			return nil, fmt.Errorf("site %q did not answer: %w", client.Info.Site, err)
-		}
-		for _, c := range chargers {
-			w.targets = append(w.targets, target{client: client, state: c})
-		}
-	}
-	for _, s := range w.saved {
-		if running[s.Meta.Name] || (siteName != "" && s.Meta.Name != siteName) {
-			continue
-		}
-		found = true
-		// The chargers of a site that was taken down are not listed.
-		if s.Meta.Down {
-			continue
-		}
-		for _, c := range s.Chargers {
-			w.targets = append(w.targets, target{state: control.ChargerState{
-				Site:     s.Meta.Name,
-				Name:     c.Name,
-				Snapshot: charger.SavedSnapshot(c.State, c.ID, c.Spec.Model, c.Spec.Declared),
-			}})
-		}
-	}
-	if siteName != "" && !found {
-		w.close()
-		return nil, &matchError{kind: matchNone, text: fmt.Sprintf("no site is named %q", siteName)}
-	}
-
-	sort.SliceStable(w.targets, func(i, j int) bool {
-		a, b := w.targets[i].state, w.targets[j].state
-		if a.ChargePointID != b.ChargePointID {
-			return a.ChargePointID < b.ChargePointID
-		}
-		return a.Site < b.Site
-	})
-	return w, nil
-}
-
-func (w *world) close() {
-	for _, c := range w.clients {
-		c.Close()
-	}
-}
-
-// matchError says why a charger argument names no charger to act on.
-type matchError struct {
-	kind int
-	text string
-}
-
-const (
-	matchNone      = iota // no charger matches
-	matchStopped          // the charger is stopped
-	matchAmbiguous        // the same charge point ID is in two sites
-)
-
-func (e *matchError) Error() string { return e.text }
-
-// isPattern reports whether a charger argument is a glob pattern and not a
-// single charge point ID or name.
-func isPattern(arg string) bool { return strings.ContainsAny(arg, `*?[\`) }
-
-// checkPattern rejects a charger argument that is not a valid pattern.
-func checkPattern(arg string) error {
-	if _, err := path.Match(arg, ""); err != nil {
-		return &UsageError{Err: fmt.Errorf("invalid charger pattern %q", arg)}
-	}
-	return nil
-}
-
-// match returns the chargers a charger argument names: those whose charge
-// point ID or name matches it and that keep reports true for.
-func (w *world) match(arg string, keep func(target) bool) ([]target, error) {
-	var out []target
-	sites := map[string]bool{}
-	for _, t := range w.targets {
-		byID, _ := path.Match(arg, t.state.ChargePointID)
-		byName, _ := path.Match(arg, t.state.Name)
-		if (byID || byName) && (keep == nil || keep(t)) {
-			out = append(out, t)
-			sites[t.state.Site] = true
-		}
-	}
-	if !isPattern(arg) && len(out) > 1 {
-		list := make([]string, 0, len(sites))
-		for s := range sites {
-			list = append(list, s)
-		}
-		sort.Strings(list)
-		return nil, &matchError{kind: matchAmbiguous, text: fmt.Sprintf("charger %q exists in sites %s; choose one with -s, or use its name", arg, strings.Join(list, " and "))}
-	}
-	return out, nil
-}
 
 // siteNameFromFlags works out which site a site command is about: the one
 // named with -s, or the one the site file declares.
@@ -384,25 +237,6 @@ func prepare(ctx context.Context, cmd *cobra.Command, dir string, meta store.Met
 	return st, nil
 }
 
-// markToPowerOn marks the chargers of a saved site that "site start" powers
-// on: every one but those declared stopped, as reconcile marks them for
-// "site up". It returns how many that is, and how many chargers the site
-// has.
-func markToPowerOn(st *store.Store) (powered, total int, err error) {
-	chargers, err := st.Chargers()
-	if err != nil {
-		return 0, 0, err
-	}
-	// Not nil, which would stand for every charger.
-	ids := []string{}
-	for _, c := range chargers {
-		if !c.Spec.Declared.Stopped() {
-			ids = append(ids, c.ID)
-		}
-	}
-	return len(ids), len(chargers), st.SetPower(ids)
-}
-
 // nonePoweredOn says that a site came up with nothing running.
 func nonePoweredOn(siteName string, chargers int) string {
 	return fmt.Sprintf("Site %s has %s, all declared stopped: none was powered on\n", siteName, countChargers(chargers))
@@ -548,79 +382,10 @@ func filePasswords(sf *sitefile.Site) map[string]string {
 	return passwords
 }
 
-// startBackground starts a background copy of plugyard that runs a site
-// from its saved state, and waits until it answers.
-func startBackground(ctx context.Context, dir, siteName string) (control.Info, error) {
-	var none control.Info
-	if client, err := control.Probe(ctx, dir, siteName); err == nil {
-		client.Close()
-		return none, fmt.Errorf("site %q: %w", siteName, control.ErrAlreadyRunning)
-	}
-
-	// The background copy has no terminal. The log of its chargers goes to
-	// the site's log files; what the process itself prints, which is only
-	// what goes wrong with it, goes to a file of its own that starts empty
-	// each time.
-	logPath := store.OutputPath(dir, siteName)
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return none, err
-	}
-	defer logFile.Close()
-	before := int64(0)
-
-	exe, err := os.Executable()
-	if err != nil {
-		return none, err
-	}
-	child := exec.Command(exe, "site", "serve", "--site", siteName)
-	child.Stdout = logFile
-	child.Stderr = logFile
-	child.Dir = filepath.Dir(logPath)
-	setDetached(child)
-	if err := child.Start(); err != nil {
-		return none, fmt.Errorf("cannot start the background process: %w", err)
-	}
-
-	exited := make(chan error, 1)
-	go func() { exited <- child.Wait() }()
-
-	deadline := time.After(detachTimeout)
-	for {
-		if client, err := control.Probe(ctx, dir, siteName); err == nil {
-			info := client.Info
-			client.Close()
-			return info, nil
-		}
-		select {
-		case <-exited:
-			return none, fmt.Errorf("the site did not start:\n%s", strings.TrimSpace(tailFrom(logPath, before, 20)))
-		case <-deadline:
-			return none, fmt.Errorf("the site did not report as running within %s; see %s", detachTimeout, logPath)
-		case <-ctx.Done():
-			return none, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-}
-
 // reportBackground says where a site started in the background runs.
 func reportBackground(out io.Writer, dir string, info control.Info) {
 	fmt.Fprintf(out, "Site %s is running in the background with %s (process %d)\n", info.Site, countChargers(info.Powered), info.PID)
 	fmt.Fprintf(out, "Follow its log with: plugyard site logs -s %s -f\n", info.Site)
-}
-
-// tailFrom returns the last lines of what a text file holds after offset.
-func tailFrom(path string, offset int64, lines int) string {
-	data, err := os.ReadFile(path)
-	if err != nil || int64(len(data)) < offset {
-		return ""
-	}
-	all := strings.Split(strings.TrimRight(string(data[offset:]), "\n"), "\n")
-	if len(all) > lines {
-		all = all[len(all)-lines:]
-	}
-	return strings.Join(all, "\n")
 }
 
 func countChargers(n int) string {
