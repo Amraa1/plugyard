@@ -27,7 +27,7 @@ func (w *Session) Match(arg string, keep func(Target) bool) ([]Target, error) {
 	}
 	var out []Target
 	sites := map[string]bool{}
-	for _, t := range w.Targets {
+	for _, t := range w.targets {
 		byID, _ := path.Match(arg, t.State.ChargePointID)
 		byName, _ := path.Match(arg, t.State.Name)
 		if (byID || byName) && (keep == nil || keep(t)) {
@@ -64,8 +64,8 @@ func (w *Session) resolve(sel Selection, powered bool) ([]Target, error) {
 	}
 	var targets []Target
 	if len(sel.Refs) > 0 {
-		byRef := make(map[ChargerRef]Target, len(w.Targets))
-		for _, t := range w.Targets {
+		byRef := make(map[ChargerRef]Target, len(w.targets))
+		for _, t := range w.targets {
 			byRef[t.Ref()] = t
 		}
 		for _, ref := range sel.Refs {

@@ -28,7 +28,7 @@ type SiteRow struct {
 func (w *Session) Sites(all bool) []SiteRow {
 	rows := []SiteRow{}
 	running := map[string]bool{}
-	for _, client := range w.Clients {
+	for _, client := range w.clients {
 		running[client.Info.Site] = true
 		rows = append(rows, SiteRow{
 			Site:     client.Info.Site,
@@ -41,7 +41,7 @@ func (w *Session) Sites(all bool) []SiteRow {
 	if !all {
 		return rows
 	}
-	for _, s := range w.Saved {
+	for _, s := range w.saved {
 		if running[s.Meta.Name] {
 			continue
 		}
@@ -66,7 +66,7 @@ func (w *Session) Sites(all bool) []SiteRow {
 // Chargers lists visible chargers, including stopped ones when all is true.
 func (w *Session) Chargers(all bool) []control.ChargerState {
 	var chargers []control.ChargerState
-	for _, t := range w.Targets {
+	for _, t := range w.targets {
 		if all || t.State.Powered {
 			chargers = append(chargers, t.State)
 		}

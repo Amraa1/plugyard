@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/Amraa1/plugyard/internal/charger"
@@ -16,18 +17,18 @@ import (
 // Target is a charger a command can name: one of a running site, powered on
 // or not, or one that exists only as saved state.
 type Target struct {
-	// Client is nil when the charger's site has no process.
-	Client *control.Client
+	// client is nil when the charger's site has no process.
+	client *control.Client
 	State  control.ChargerState
 }
 
 // Session is every charger plugyard knows of on this machine.
 type Session struct {
 	Dir     string
-	Clients []*control.Client
-	Targets []Target
-	// Saved holds the saved state of every site, running or not.
-	Saved []store.Site
+	clients []*control.Client
+	targets []Target
+	// saved holds the saved state of every site, running or not.
+	saved []store.Site
 }
 
 // Open finds the running sites and the saved ones, narrowed to one
@@ -38,25 +39,34 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 		return nil, err
 	}
 	w := &Session{Dir: dir}
-	if w.Clients, err = control.Discover(ctx, dir); err != nil {
+	if w.clients, err = control.Discover(ctx, dir); err != nil {
 		var conflict *control.VersionError
 		if errors.As(err, &conflict) {
 			return nil, &Error{Kind: VersionConflict, Err: err}
 		}
 		return nil, err
 	}
-	if w.Saved, err = store.All(dir); err != nil {
+	if siteName != "" {
+		w.clients = slices.DeleteFunc(w.clients, func(c *control.Client) bool {
+			if c.Info.Site == siteName {
+				return false
+			}
+			c.Close()
+			return true
+		})
+	}
+	if w.saved, err = store.All(dir); err != nil {
 		w.Close()
 		return nil, err
 	}
 
+	if siteName != "" {
+		w.saved = slices.DeleteFunc(w.saved, func(s store.Site) bool { return s.Meta.Name != siteName })
+	}
 	found := false
 	running := map[string]bool{}
-	for _, client := range w.Clients {
+	for _, client := range w.clients {
 		running[client.Info.Site] = true
-		if siteName != "" && client.Info.Site != siteName {
-			continue
-		}
 		found = true
 		chargers, err := client.Chargers(ctx)
 		if err != nil {
@@ -64,11 +74,11 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 			return nil, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", client.Info.Site, err)}
 		}
 		for _, c := range chargers {
-			w.Targets = append(w.Targets, Target{Client: client, State: c})
+			w.targets = append(w.targets, Target{client: client, State: c})
 		}
 	}
-	for _, s := range w.Saved {
-		if running[s.Meta.Name] || (siteName != "" && s.Meta.Name != siteName) {
+	for _, s := range w.saved {
+		if running[s.Meta.Name] {
 			continue
 		}
 		found = true
@@ -77,7 +87,7 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 			continue
 		}
 		for _, c := range s.Chargers {
-			w.Targets = append(w.Targets, Target{State: control.ChargerState{
+			w.targets = append(w.targets, Target{State: control.ChargerState{
 				Site:     s.Meta.Name,
 				Name:     c.Name,
 				Snapshot: charger.SavedSnapshot(c.State, c.ID, c.Spec.Model, c.Spec.Declared),
@@ -89,8 +99,8 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 		return nil, &Error{Kind: NotFound, Err: fmt.Errorf("no site is named %q", siteName)}
 	}
 
-	sort.SliceStable(w.Targets, func(i, j int) bool {
-		a, b := w.Targets[i].State, w.Targets[j].State
+	sort.SliceStable(w.targets, func(i, j int) bool {
+		a, b := w.targets[i].State, w.targets[j].State
 		if a.ChargePointID != b.ChargePointID {
 			return a.ChargePointID < b.ChargePointID
 		}
@@ -100,7 +110,16 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 }
 
 func (w *Session) Close() {
-	for _, c := range w.Clients {
+	for _, c := range w.clients {
 		c.Close()
 	}
+}
+
+// RunningSites returns process metadata without handing out live clients.
+func (w *Session) RunningSites() []control.Info {
+	infos := make([]control.Info, len(w.clients))
+	for i, c := range w.clients {
+		infos[i] = c.Info
+	}
+	return infos
 }

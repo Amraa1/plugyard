@@ -57,32 +57,37 @@ func (w *Session) Power(ctx context.Context, sel Selection, op string, force boo
 			started = append(started, info)
 			results.all(g, Succeeded, "started", nil)
 		case control.OpRemove:
-			if err := removeSaved(w.Dir, g.site, g.ids); err != nil {
+			removed, err := removeSaved(w.Dir, g.site, g.ids)
+			if !removed {
 				results.all(g, Rejected, err.Error(), err)
 				continue
 			}
-			results.all(g, Succeeded, "removed", nil)
+			// The removal committed even if cleanup of the empty site failed.
+			results.all(g, Succeeded, "removed", err)
 		}
 	}
 	return results.sorted(), started, nil
 }
 
-func removeSaved(dir, site string, ids []string) error {
+func removeSaved(dir, site string, ids []string) (bool, error) {
 	st, err := store.OpenExisting(dir, site)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = st.Apply(store.Change{Remove: ids}); err != nil {
 		st.Close()
-		return err
+		return false, err
 	}
 	left, err := st.Chargers()
-	st.Close()
+	closeErr := st.Close()
 	if err != nil {
-		return err
+		return true, err
+	}
+	if closeErr != nil {
+		return true, closeErr
 	}
 	if len(left) == 0 {
-		return store.Delete(dir, site)
+		return true, store.Delete(dir, site)
 	}
-	return nil
+	return true, nil
 }

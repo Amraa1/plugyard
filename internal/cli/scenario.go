@@ -67,12 +67,13 @@ func runningSite(ctx context.Context, siteName string) (control.Info, error) {
 	}
 	defer w.Close()
 
+	sites := w.RunningSites()
 	var names []string
-	for _, client := range w.Clients {
-		if client.Info.Site == siteName {
-			return client.Info, nil
+	for _, info := range sites {
+		if info.Site == siteName {
+			return info, nil
 		}
-		names = append(names, client.Info.Site)
+		names = append(names, info.Site)
 	}
 	switch {
 	case siteName != "":
@@ -82,7 +83,7 @@ func runningSite(ctx context.Context, siteName string) (control.Info, error) {
 	case len(names) > 1:
 		return control.Info{}, fmt.Errorf("several sites are running (%s); choose one with -s", strings.Join(names, ", "))
 	}
-	return w.Clients[0].Info, nil
+	return sites[0], nil
 }
 
 // stepResult is one line of what a scenario did, as --format json prints it.
@@ -361,9 +362,9 @@ func newScenarioValidate() *cobra.Command {
 					return err
 				}
 				defer w.Close()
-				for _, client := range w.Clients {
-					if client.Info.Site == siteName {
-						speed = client.Info.Speed
+				for _, info := range w.RunningSites() {
+					if info.Site == siteName {
+						speed = info.Speed
 					}
 				}
 			}

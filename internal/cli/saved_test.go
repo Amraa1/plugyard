@@ -589,7 +589,7 @@ func TestChargerNames(t *testing.T) {
 	if code != ExitFailure || !strings.Contains(stderr, `charger "FAST-1" exists in sites FAST-1 and depot; choose one with -s, or use its name`) {
 		t.Errorf("stop of an ambiguous ID: exit %d, stderr %q", code, stderr)
 	}
-	// A reference never falls back to a name, even with the same ID in another site.
+	// The explicit reference affects only depot despite the duplicate ID.
 	session, err := operations.Open(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,8 @@ const (
 	Unknown Outcome = "unknown"
 )
 
+// Result retains site identity separately from the compatible control reply.
+// Err may describe cleanup after a successful removal. Outcome records execution.
 type Result struct {
 	Charger ChargerRef
 	Outcome Outcome
@@ -42,7 +44,7 @@ func groupBySite(targets []Target) []*group {
 		seen[ref] = true
 		g := bySite[ref.Site]
 		if g == nil {
-			g = &group{site: ref.Site, client: t.Client}
+			g = &group{site: ref.Site, client: t.client}
 			groups = append(groups, g)
 			bySite[ref.Site] = g
 		}
@@ -56,11 +58,13 @@ type batch []Result
 func (b *batch) add(site string, r control.ExecResult, outcome Outcome, err error) {
 	*b = append(*b, Result{Charger: ChargerRef{site, r.ChargePointID}, Reply: r, Outcome: outcome, Err: err})
 }
+
 func (b *batch) all(g *group, outcome Outcome, message string, err error) {
 	for _, id := range g.ids {
 		b.add(g.site, control.ExecResult{ChargePointID: id, OK: outcome == Succeeded, Message: message}, outcome, err)
 	}
 }
+
 func (b *batch) replies(g *group, got []control.ExecResult, err error) {
 	if err != nil {
 		cause := &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", g.site, err)}

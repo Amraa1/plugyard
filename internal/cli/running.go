@@ -38,14 +38,15 @@ func findRunning(ctx context.Context, dataDir string) (running, error) {
 		return r, err
 	}
 	defer w.Close()
-	for _, client := range w.Clients {
-		site := liveSite{name: client.Info.Site}
-		for _, t := range w.Targets {
-			if t.State.Site != site.name || !t.State.Powered {
+	powered := w.Chargers(false)
+	for _, info := range w.RunningSites() {
+		site := liveSite{name: info.Site}
+		for _, state := range powered {
+			if state.Site != site.name {
 				continue
 			}
-			site.powered = append(site.powered, t.State.ChargePointID)
-			for _, k := range t.State.Connectors {
+			site.powered = append(site.powered, state.ChargePointID)
+			for _, k := range state.Connectors {
 				if len(k.TransactionID) != 0 {
 					r.transactions++
 				}

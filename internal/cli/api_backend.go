@@ -57,9 +57,6 @@ func (apiBackend) Chargers(ctx context.Context, site string) ([]control.ChargerS
 }
 
 func (apiBackend) Inspect(ctx context.Context, site, name string) (any, error) {
-	if operations.IsPattern(name) {
-		return nil, api.Errorf(http.StatusBadRequest, "this shows one charger, so %q cannot be a pattern", name)
-	}
 	view, err := operations.Inspect(ctx, site, name)
 	if err != nil {
 		return nil, apiError(err)

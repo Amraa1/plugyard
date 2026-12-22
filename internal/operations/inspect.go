@@ -150,12 +150,12 @@ func Inspect(ctx context.Context, siteName, arg string) (Inspection, error) {
 	t := targets[0]
 
 	var details control.Inspection
-	if t.Client != nil {
-		if details, err = t.Client.Inspect(ctx, t.State.ChargePointID); err != nil {
+	if t.client != nil {
+		if details, err = t.client.Inspect(ctx, t.State.ChargePointID); err != nil {
 			return none, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", t.State.Site, err)}
 		}
 	} else {
-		for _, s := range w.Saved {
+		for _, s := range w.saved {
 			for _, c := range s.Chargers {
 				if s.Meta.Name == t.State.Site && c.ID == t.State.ChargePointID {
 					details = control.Inspection{Model: c.Spec.Model, CSMSURL: c.Spec.CSMSURL, State: c.State, Declared: c.Spec.Declared}

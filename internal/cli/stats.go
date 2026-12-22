@@ -135,10 +135,8 @@ func gatherStats(ctx context.Context, siteName string) ([]statsRow, error) {
 	}
 	defer w.Close()
 	rows := []statsRow{}
-	for _, t := range w.Targets {
-		if t.State.Powered {
-			rows = append(rows, newStatsRow(t.State))
-		}
+	for _, state := range w.Chargers(false) {
+		rows = append(rows, newStatsRow(state))
 	}
 	return rows, nil
 }

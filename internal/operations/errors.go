@@ -1,8 +1,6 @@
 package operations
 
-import (
-	"fmt"
-)
+import "fmt"
 
 // Kind allows adapters to map failures without parsing terminal text.
 type Kind string

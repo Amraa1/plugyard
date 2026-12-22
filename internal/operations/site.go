@@ -2,7 +2,10 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"syscall"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/control"
@@ -14,7 +17,14 @@ import (
 func ShutdownSite(ctx context.Context, dir, name string) (bool, error) {
 	client, err := control.Probe(ctx, dir, name)
 	if err != nil {
-		return false, ctx.Err()
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		_, statErr := os.Lstat(control.SocketPath(dir, name))
+		if errors.Is(statErr, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+			return false, nil
+		}
+		return false, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", name, err)}
 	}
 	defer client.Close()
 	if client.Info.Protocol != control.ProtocolVersion {
@@ -57,7 +67,7 @@ func StopSite(ctx context.Context, dir, name string) (bool, error) {
 	return running, err
 }
 
-// StartSite restores saved power settings, except for chargers declared stopped.
+// StartSite powers on every saved charger except those declared stopped.
 // If all are declared stopped, the returned Info has no process and total counts them.
 func StartSite(ctx context.Context, dir, name string) (control.Info, int, error) {
 	var none control.Info
@@ -70,7 +80,7 @@ func StartSite(ctx context.Context, dir, name string) (control.Info, int, error)
 	}
 	st, err := store.OpenExisting(dir, name)
 	if err != nil {
-		return none, 0, fmt.Errorf("site %q has no saved state; bring it up with \"plugyard site up\"", name)
+		return none, 0, &Error{Kind: NotFound, Err: fmt.Errorf("site %q has no saved state; bring it up with \"plugyard site up\"", name)}
 	}
 	meta, err := st.Meta()
 	if err == nil && meta.Down {
@@ -99,7 +109,7 @@ func DownSite(ctx context.Context, dir, name string, reset bool) error {
 		return err
 	}
 	if !wasRunning && !store.Exists(dir, name) {
-		return fmt.Errorf("site %q is not running and has no saved state", name)
+		return &Error{Kind: NotFound, Err: fmt.Errorf("site %q is not running and has no saved state", name)}
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -109,7 +119,6 @@ func DownSite(ctx context.Context, dir, name string, reset bool) error {
 		if err := store.Delete(dir, name); err != nil {
 			return fmt.Errorf("cannot wipe the saved state of site %q: %w", name, err)
 		}
-
 		return nil
 	}
 	if store.Exists(dir, name) {

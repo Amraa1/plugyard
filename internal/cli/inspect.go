@@ -38,10 +38,10 @@ func newInspect() *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			if operations.IsPattern(args[0]) {
+			view, err := operations.Inspect(cmd.Context(), siteName, args[0])
+			if err != nil && operations.IsPattern(args[0]) {
 				return &UsageError{Err: fmt.Errorf("inspect shows one charger, so %q cannot be a pattern", args[0])}
 			}
-			view, err := operations.Inspect(cmd.Context(), siteName, args[0])
 			if err != nil {
 				return err
 			}
@@ -285,8 +285,8 @@ func newInfo() *cobra.Command {
 				DataDirectory: w.Dir, Sites: []infoSite{},
 			}
 			powered := map[string]int{}
-			for _, client := range w.Clients {
-				powered[client.Info.Site] = client.Info.Powered
+			for _, info := range w.RunningSites() {
+				powered[info.Site] = info.Powered
 			}
 			counts := map[string]int{}
 			for _, row := range w.Sites(true) {

@@ -52,3 +52,34 @@ func TestDiscoveryRejectsIncompatibleSiteBeforeFiltering(t *testing.T) {
 		t.Fatalf("down --reset: %v", err)
 	}
 }
+
+func TestDownRefusesUnresponsiveSite(t *testing.T) {
+	dir := socketDir(t)
+	serve(t, dir, "depot", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "busy", http.StatusServiceUnavailable) })
+	err := operations.DownSite(t.Context(), dir, "depot", true)
+	var failure *operations.Error
+	if !errors.As(err, &failure) || failure.Kind != operations.Unavailable {
+		t.Fatalf("down --reset: %v", err)
+	}
+}
+
+func TestScopedInventory(t *testing.T) {
+	dir := socketDir(t)
+	for _, site := range []string{"north", "south"} {
+		serve(t, dir, site, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/info" {
+				json.NewEncoder(w).Encode(control.Info{Site: site, Protocol: control.ProtocolVersion})
+				return
+			}
+			json.NewEncoder(w).Encode([]control.ChargerState{})
+		})
+	}
+	s, err := operations.Open(t.Context(), "north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Sites(true); len(got) != 1 || got[0].Site != "north" {
+		t.Fatalf("scoped inventory: %+v", got)
+	}
+}
