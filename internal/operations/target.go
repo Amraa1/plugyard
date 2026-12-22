@@ -45,3 +45,59 @@ func (w *Session) Match(arg string, keep func(Target) bool) ([]Target, error) {
 	}
 	return out, nil
 }
+
+// ChargerRef identifies a charger even when another site uses the same ID.
+type ChargerRef struct{ Site, ChargePointID string }
+
+// Selection accepts either exact references or CLI selectors (IDs, names and globs).
+// References never fall back to matching a name or a different site.
+type Selection struct {
+	Refs     []ChargerRef
+	Patterns []string
+}
+
+func (t Target) Ref() ChargerRef { return ChargerRef{t.State.Site, t.State.ChargePointID} }
+
+func (w *Session) resolve(sel Selection, powered bool) ([]Target, error) {
+	if (len(sel.Refs) == 0) == (len(sel.Patterns) == 0) {
+		return nil, &Error{Kind: InvalidRequest, Err: fmt.Errorf("choose either charger references or selectors")}
+	}
+	var targets []Target
+	if len(sel.Refs) > 0 {
+		byRef := make(map[ChargerRef]Target, len(w.Targets))
+		for _, t := range w.Targets {
+			byRef[t.Ref()] = t
+		}
+		for _, ref := range sel.Refs {
+			if ref.Site == "" || ref.ChargePointID == "" {
+				return nil, &Error{Kind: InvalidRequest, Err: fmt.Errorf("a charger requires a site and charge point ID")}
+			}
+			t, ok := byRef[ref]
+			if !ok {
+				return nil, &Error{Kind: NotFound, Err: fmt.Errorf("site %q has no charger %q", ref.Site, ref.ChargePointID)}
+			}
+			if powered && !t.State.Powered {
+				return nil, &Error{Kind: Stopped, Err: fmt.Errorf("charger %q of site %q is stopped", ref.ChargePointID, ref.Site)}
+			}
+			targets = append(targets, t)
+		}
+		return targets, nil
+	}
+	for _, arg := range sel.Patterns {
+		matches, err := w.Match(arg, func(t Target) bool { return !powered || t.State.Powered })
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) == 0 {
+			if !powered {
+				return nil, NoMatch(arg)
+			}
+			if stopped, _ := w.Match(arg, nil); len(stopped) > 0 && !IsPattern(arg) {
+				return nil, &Error{Kind: Stopped, Err: fmt.Errorf("charger %q is stopped; start it with \"plugyard start %s\"", arg, arg)}
+			}
+			return nil, &Error{Kind: NotFound, Err: fmt.Errorf("no running charger matches %q", arg)}
+		}
+		targets = append(targets, matches...)
+	}
+	return targets, nil
+}
