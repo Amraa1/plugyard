@@ -12,6 +12,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
+	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
 	"github.com/Amraa1/plugyard/internal/operations"
@@ -588,12 +589,27 @@ func TestChargerNames(t *testing.T) {
 	if code != ExitFailure || !strings.Contains(stderr, `charger "FAST-1" exists in sites FAST-1 and depot; choose one with -s, or use its name`) {
 		t.Errorf("stop of an ambiguous ID: exit %d, stderr %q", code, stderr)
 	}
+	// A reference never falls back to a name, even with the same ID in another site.
+	session, err := operations.Open(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := operations.ChargerRef{Site: "depot", ChargePointID: "FAST-1"}
+	got, err := session.Exec(t.Context(), operations.Selection{Refs: []operations.ChargerRef{ref}}, control.ExecRequest{Action: control.ActionPlug, EVSE: 1, Connector: 1})
+	session.Close()
+	if err != nil || len(got) != 1 || got[0].Charger != ref || got[0].Outcome != operations.Succeeded {
+		t.Fatalf("explicit plug: %+v %v", got, err)
+	}
+	if row := mustRun(t, "ps", "-s", "FAST-1"); !strings.Contains(row, "1:idle") {
+		t.Fatalf("other site changed: %s", row)
+	}
 	if code, stdout, _ := run("stop", "loner"); code != ExitOK || stdout != "FAST-1  ok  stopped\n" {
 		t.Errorf("stop by name: exit %d, stdout %q", code, stdout)
 	}
 	if code := stop(); code != ExitOK {
 		t.Errorf("run exited with %d after its charger was stopped", code)
 	}
+	mustRun(t, "exec", "FAST-1", "unplug", "--evse", "1")
 }
 
 func TestSiteFileNameRules(t *testing.T) {

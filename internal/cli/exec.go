@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -238,57 +237,9 @@ func givenInt(cmd *cobra.Command, flag string, value int) *int {
 	return nil
 }
 
-// execOn runs an action on the running chargers a charger argument names,
-// and returns one result per charger, sorted by charge point ID. An error
-// means the action ran nowhere.
 func execOn(ctx context.Context, w *operations.Session, pattern string, req control.ExecRequest) ([]control.ExecResult, error) {
-	// Actions need a charger that is powered on.
-	matched, err := w.Match(pattern, func(t operations.Target) bool { return t.State.Powered })
-	if err != nil {
-		return nil, err
-	}
-	if len(matched) == 0 {
-		if stopped, _ := w.Match(pattern, nil); len(stopped) > 0 && !operations.IsPattern(pattern) {
-			return nil, &operations.Error{Kind: operations.Stopped, Err: fmt.Errorf("charger %q is stopped; start it with \"plugyard start %s\"", pattern, pattern)}
-		}
-		return nil, &operations.Error{Kind: operations.NotFound, Err: fmt.Errorf("no running charger matches %q", pattern)}
-	}
-
-	// Work out which chargers the argument names, site by site.
-	type group struct {
-		client *control.Client
-		ids    []string
-	}
-	var targets []*group
-	bySite := map[string]*group{}
-	for _, t := range matched {
-		g := bySite[t.State.Site]
-		if g == nil {
-			g = &group{client: t.Client}
-			bySite[t.State.Site] = g
-			targets = append(targets, g)
-		}
-		g.ids = append(g.ids, t.State.ChargePointID)
-	}
-
-	var results []control.ExecResult
-	for _, t := range targets {
-		req.ChargePointIDs = t.ids
-		got, err := t.client.Exec(ctx, req)
-		if err != nil {
-			// The whole site failed to answer: every charger in it
-			// gets the reason.
-			for _, id := range t.ids {
-				got = append(got, control.ExecResult{
-					ChargePointID: id,
-					Message:       fmt.Sprintf("site %q did not answer: %v", t.client.Info.Site, err),
-				})
-			}
-		}
-		results = append(results, got...)
-	}
-	sort.SliceStable(results, func(i, j int) bool { return results[i].ChargePointID < results[j].ChargePointID })
-	return results, nil
+	results, err := w.Exec(ctx, operations.Selection{Patterns: []string{pattern}}, req)
+	return replies(results), err
 }
 
 func parseEVFlags(battery, soc, maxPower, targetSoC, curve string) (ev.Overrides, error) {
