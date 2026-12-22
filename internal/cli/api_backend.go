@@ -13,6 +13,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // apiBackend does for the API what the commands do for a terminal, with
@@ -22,18 +23,20 @@ type apiBackend struct{}
 
 // apiError turns what a command would print into what the API answers.
 func apiError(err error) error {
-	var match *matchError
+	var match *operations.Error
 	if errors.As(err, &match) {
-		switch match.kind {
-		case matchStopped:
-			return api.Errorf(http.StatusConflict, "%s", match.text)
-		case matchAmbiguous:
+		switch match.Kind {
+		case operations.Stopped:
+			return api.Errorf(http.StatusConflict, "%s", match.Error())
+		case operations.Ambiguous:
 			// The command line names the site with -s; a call does it
 			// in its address.
-			text := strings.Replace(match.text, "choose one with -s", "choose one with ?site=<name>", 1)
+			text := strings.Replace(match.Error(), "choose one with -s", "choose one with ?site=<name>", 1)
 			return api.Errorf(http.StatusConflict, "%s", text)
-		default:
-			return api.Errorf(http.StatusNotFound, "%s", match.text)
+		case operations.InvalidRequest:
+			return api.Errorf(http.StatusBadRequest, "%s", match.Error())
+		case operations.NotFound:
+			return api.Errorf(http.StatusNotFound, "%s", match.Error())
 		}
 	}
 	// What would be a mistake in a command is one in a call.
@@ -45,20 +48,20 @@ func apiError(err error) error {
 }
 
 func (apiBackend) Chargers(ctx context.Context, site string) ([]control.ChargerState, error) {
-	w, err := loadWorld(ctx, site)
+	w, err := operations.Open(ctx, site)
 	if err != nil {
 		return nil, apiError(err)
 	}
-	defer w.close()
+	defer w.Close()
 	var chargers []control.ChargerState
-	for _, t := range w.targets {
-		chargers = append(chargers, t.state)
+	for _, t := range w.Targets {
+		chargers = append(chargers, t.State)
 	}
 	return chargers, nil
 }
 
 func (apiBackend) Inspect(ctx context.Context, site, name string) (any, error) {
-	if isPattern(name) {
+	if operations.IsPattern(name) {
 		return nil, api.Errorf(http.StatusBadRequest, "this shows one charger, so %q cannot be a pattern", name)
 	}
 	view, err := inspectOne(ctx, site, name)
@@ -186,18 +189,18 @@ func execRequest(a api.Action) (control.ExecRequest, error) {
 }
 
 func (apiBackend) Exec(ctx context.Context, site, pattern string, action api.Action) ([]control.ExecResult, error) {
-	if err := checkPattern(pattern); err != nil {
+	if err := operations.CheckPattern(pattern); err != nil {
 		return nil, api.Errorf(http.StatusBadRequest, "%v", err)
 	}
 	req, err := execRequest(action)
 	if err != nil {
 		return nil, err
 	}
-	w, err := loadWorld(ctx, site)
+	w, err := operations.Open(ctx, site)
 	if err != nil {
 		return nil, apiError(err)
 	}
-	defer w.close()
+	defer w.Close()
 	results, err := execOn(ctx, w, pattern, req)
 	if err != nil {
 		return nil, apiError(err)
@@ -206,7 +209,7 @@ func (apiBackend) Exec(ctx context.Context, site, pattern string, action api.Act
 }
 
 func (apiBackend) Wait(ctx context.Context, site, pattern string, wait api.Wait) ([]api.Waited, error) {
-	if err := checkPattern(pattern); err != nil {
+	if err := operations.CheckPattern(pattern); err != nil {
 		return nil, api.Errorf(http.StatusBadRequest, "%v", err)
 	}
 	state, connection, err := waitState(wait.State)
@@ -231,7 +234,7 @@ func (apiBackend) Wait(ctx context.Context, site, pattern string, wait api.Wait)
 }
 
 func (apiBackend) Logs(ctx context.Context, site, pattern string, query api.LogQuery) ([]api.LogLine, error) {
-	if err := checkPattern(pattern); err != nil {
+	if err := operations.CheckPattern(pattern); err != nil {
 		return nil, api.Errorf(http.StatusBadRequest, "%v", err)
 	}
 	since, err := parseSince(query.Since)

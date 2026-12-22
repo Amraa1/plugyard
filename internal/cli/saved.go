@@ -8,9 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -19,7 +17,6 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
-	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/logfile"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/site"
@@ -30,144 +27,6 @@ import (
 // detachTimeout is how long a command waits for a background copy of
 // plugyard to report that its site is running.
 const detachTimeout = 30 * time.Second
-
-// target is a charger a command can name: one of a running site, powered on
-// or not, or one that exists only as saved state.
-type target struct {
-	// client is nil when the charger's site has no process.
-	client *control.Client
-	state  control.ChargerState
-}
-
-// world is every charger plugyard knows of on this machine.
-type world struct {
-	dir     string
-	clients []*control.Client
-	targets []target
-	// saved holds the saved state of every site, running or not.
-	saved []store.Site
-}
-
-// loadWorld finds the running sites and the saved ones, narrowed to one
-// site when siteName is given. The caller closes it.
-func loadWorld(ctx context.Context, siteName string) (*world, error) {
-	dir, err := datadir.Path()
-	if err != nil {
-		return nil, err
-	}
-	w := &world{dir: dir}
-	if w.clients, err = control.Discover(ctx, dir); err != nil {
-		return nil, err
-	}
-	if w.saved, err = store.All(dir); err != nil {
-		w.close()
-		return nil, err
-	}
-
-	found := false
-	running := map[string]bool{}
-	for _, client := range w.clients {
-		running[client.Info.Site] = true
-		if siteName != "" && client.Info.Site != siteName {
-			continue
-		}
-		found = true
-		chargers, err := client.Chargers(ctx)
-		if err != nil {
-			w.close()
-			return nil, fmt.Errorf("site %q did not answer: %w", client.Info.Site, err)
-		}
-		for _, c := range chargers {
-			w.targets = append(w.targets, target{client: client, state: c})
-		}
-	}
-	for _, s := range w.saved {
-		if running[s.Meta.Name] || (siteName != "" && s.Meta.Name != siteName) {
-			continue
-		}
-		found = true
-		// The chargers of a site that was taken down are not listed.
-		if s.Meta.Down {
-			continue
-		}
-		for _, c := range s.Chargers {
-			w.targets = append(w.targets, target{state: control.ChargerState{
-				Site:     s.Meta.Name,
-				Name:     c.Name,
-				Snapshot: charger.SavedSnapshot(c.State, c.ID, c.Spec.Model, c.Spec.Declared),
-			}})
-		}
-	}
-	if siteName != "" && !found {
-		w.close()
-		return nil, &matchError{kind: matchNone, text: fmt.Sprintf("no site is named %q", siteName)}
-	}
-
-	sort.SliceStable(w.targets, func(i, j int) bool {
-		a, b := w.targets[i].state, w.targets[j].state
-		if a.ChargePointID != b.ChargePointID {
-			return a.ChargePointID < b.ChargePointID
-		}
-		return a.Site < b.Site
-	})
-	return w, nil
-}
-
-func (w *world) close() {
-	for _, c := range w.clients {
-		c.Close()
-	}
-}
-
-// matchError says why a charger argument names no charger to act on.
-type matchError struct {
-	kind int
-	text string
-}
-
-const (
-	matchNone      = iota // no charger matches
-	matchStopped          // the charger is stopped
-	matchAmbiguous        // the same charge point ID is in two sites
-)
-
-func (e *matchError) Error() string { return e.text }
-
-// isPattern reports whether a charger argument is a glob pattern and not a
-// single charge point ID or name.
-func isPattern(arg string) bool { return strings.ContainsAny(arg, `*?[\`) }
-
-// checkPattern rejects a charger argument that is not a valid pattern.
-func checkPattern(arg string) error {
-	if _, err := path.Match(arg, ""); err != nil {
-		return &UsageError{Err: fmt.Errorf("invalid charger pattern %q", arg)}
-	}
-	return nil
-}
-
-// match returns the chargers a charger argument names: those whose charge
-// point ID or name matches it and that keep reports true for.
-func (w *world) match(arg string, keep func(target) bool) ([]target, error) {
-	var out []target
-	sites := map[string]bool{}
-	for _, t := range w.targets {
-		byID, _ := path.Match(arg, t.state.ChargePointID)
-		byName, _ := path.Match(arg, t.state.Name)
-		if (byID || byName) && (keep == nil || keep(t)) {
-			out = append(out, t)
-			sites[t.state.Site] = true
-		}
-	}
-	if !isPattern(arg) && len(out) > 1 {
-		list := make([]string, 0, len(sites))
-		for s := range sites {
-			list = append(list, s)
-		}
-		sort.Strings(list)
-		return nil, &matchError{kind: matchAmbiguous, text: fmt.Sprintf("charger %q exists in sites %s; choose one with -s, or use its name", arg, strings.Join(list, " and "))}
-	}
-	return out, nil
-}
 
 // siteNameFromFlags works out which site a site command is about: the one
 // named with -s, or the one the site file declares.

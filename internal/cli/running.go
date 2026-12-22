@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/api"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -32,19 +33,19 @@ type running struct {
 // findRunning looks for sites and an API that are running.
 func findRunning(ctx context.Context, dataDir string) (running, error) {
 	var r running
-	w, err := loadWorld(ctx, "")
+	w, err := operations.Open(ctx, "")
 	if err != nil {
 		return r, err
 	}
-	defer w.close()
-	for _, client := range w.clients {
+	defer w.Close()
+	for _, client := range w.Clients {
 		site := liveSite{name: client.Info.Site}
-		for _, t := range w.targets {
-			if t.state.Site != site.name || !t.state.Powered {
+		for _, t := range w.Targets {
+			if t.State.Site != site.name || !t.State.Powered {
 				continue
 			}
-			site.powered = append(site.powered, t.state.ChargePointID)
-			for _, k := range t.state.Connectors {
+			site.powered = append(site.powered, t.State.ChargePointID)
+			for _, k := range t.State.Connectors {
 				if len(k.TransactionID) != 0 {
 					r.transactions++
 				}

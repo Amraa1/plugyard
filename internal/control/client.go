@@ -50,6 +50,16 @@ func probe(ctx context.Context, path string) (*Client, error) {
 	return c, nil
 }
 
+// VersionError identifies a site speaking a different control protocol.
+type VersionError struct {
+	Site     string
+	Protocol int
+}
+
+func (e *VersionError) Error() string {
+	return fmt.Sprintf("site %q is run by a different version of plugyard; use that version to control it", e.Site)
+}
+
 // Discover returns a client for every site running under dataDir, sorted by
 // site name. Sockets left behind by processes that died are removed.
 func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
@@ -59,6 +69,11 @@ func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
 	}
 
 	var clients []*Client
+	defer func() {
+		for _, c := range clients {
+			c.Close()
+		}
+	}()
 	for _, path := range paths {
 		c, err := probe(ctx, path)
 		if err != nil {
@@ -69,12 +84,15 @@ func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
 			continue
 		}
 		if c.Info.Protocol != ProtocolVersion {
-			return nil, fmt.Errorf("site %q is run by a different version of plugyard; use that version to control it", c.Info.Site)
+			c.Close()
+			return nil, &VersionError{Site: c.Info.Site, Protocol: c.Info.Protocol}
 		}
 		clients = append(clients, c)
 	}
 	sort.Slice(clients, func(i, j int) bool { return clients[i].Info.Site < clients[j].Info.Site })
-	return clients, nil
+	result := clients
+	clients = nil
+	return result, nil
 }
 
 // Chargers returns the state of every charger in the site.

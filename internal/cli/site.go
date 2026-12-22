@@ -17,6 +17,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
@@ -485,10 +486,10 @@ type siteRow struct {
 
 // siteRows lists the running sites and, with all, the stopped and the down
 // ones too, sorted by name.
-func siteRows(w *world, all bool) []siteRow {
+func siteRows(w *operations.Session, all bool) []siteRow {
 	rows := []siteRow{}
 	running := map[string]bool{}
-	for _, client := range w.clients {
+	for _, client := range w.Clients {
 		running[client.Info.Site] = true
 		rows = append(rows, siteRow{
 			Site:     client.Info.Site,
@@ -501,7 +502,7 @@ func siteRows(w *world, all bool) []siteRow {
 	if !all {
 		return rows
 	}
-	for _, s := range w.saved {
+	for _, s := range w.Saved {
 		if running[s.Meta.Name] {
 			continue
 		}
@@ -540,11 +541,11 @@ func newSiteLs(name string) *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), "")
+			w, err := operations.Open(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
 			rows := siteRows(w, all)
 

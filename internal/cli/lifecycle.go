@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -76,16 +77,16 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 		return err
 	}
 	for _, arg := range args {
-		if err := checkPattern(arg); err != nil {
+		if err := operations.CheckPattern(arg); err != nil {
 			return err
 		}
 	}
 	ctx := cmd.Context()
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return err
 	}
-	defer w.close()
+	defer w.Close()
 
 	results, started, err := powerOn(ctx, w, op, args, force)
 	if err != nil {
@@ -106,7 +107,7 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 	} else {
 		writeExecResults(out, results, failed)
 		for _, info := range started {
-			reportBackground(out, w.dir, info)
+			reportBackground(out, w.Dir, info)
 		}
 	}
 	if failed > 0 {
@@ -117,12 +118,12 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 
 // powerOn resolves every selector before acting. It returns one result per
 // charger, sorted by charge point ID, and the sites started in the background.
-func powerOn(ctx context.Context, w *world, op string, args []string, force bool) ([]control.ExecResult, []control.Info, error) {
-	var targets []target
+func powerOn(ctx context.Context, w *operations.Session, op string, args []string, force bool) ([]control.ExecResult, []control.Info, error) {
+	var targets []operations.Target
 	type chargerKey struct{ site, id string }
 	seen := map[chargerKey]bool{}
 	for _, arg := range args {
-		matches, err := w.match(arg, nil)
+		matches, err := w.Match(arg, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -130,7 +131,7 @@ func powerOn(ctx context.Context, w *world, op string, args []string, force bool
 			return nil, nil, fmt.Errorf("no charger matches %q", arg)
 		}
 		for _, match := range matches {
-			key := chargerKey{match.state.Site, match.state.ChargePointID}
+			key := chargerKey{match.State.Site, match.State.ChargePointID}
 			if !seen[key] {
 				seen[key] = true
 				targets = append(targets, match)
@@ -147,13 +148,13 @@ func powerOn(ctx context.Context, w *world, op string, args []string, force bool
 	groups := map[string]*group{}
 	var order []string
 	for _, t := range targets {
-		g := groups[t.state.Site]
+		g := groups[t.State.Site]
 		if g == nil {
-			g = &group{client: t.client}
-			groups[t.state.Site] = g
-			order = append(order, t.state.Site)
+			g = &group{client: t.Client}
+			groups[t.State.Site] = g
+			order = append(order, t.State.Site)
 		}
-		g.ids = append(g.ids, t.state.ChargePointID)
+		g.ids = append(g.ids, t.State.ChargePointID)
 	}
 
 	var results []control.ExecResult
@@ -187,14 +188,14 @@ func powerOn(ctx context.Context, w *world, op string, args []string, force bool
 		case control.OpKill:
 			failAll(g.ids, "the charger is not running")
 		case control.OpStart, control.OpRestart:
-			st, err := store.OpenExisting(w.dir, name)
+			st, err := store.OpenExisting(w.Dir, name)
 			if err == nil {
 				err = st.SetPower(g.ids)
 				st.Close()
 			}
 			var info control.Info
 			if err == nil {
-				info, err = startBackground(ctx, w.dir, name)
+				info, err = startBackground(ctx, w.Dir, name)
 			}
 			if err != nil {
 				failAll(g.ids, err.Error())
@@ -203,7 +204,7 @@ func powerOn(ctx context.Context, w *world, op string, args []string, force bool
 			started = append(started, info)
 			okAll(g.ids, "started")
 		case control.OpRemove:
-			st, err := store.OpenExisting(w.dir, name)
+			st, err := store.OpenExisting(w.Dir, name)
 			if err == nil {
 				err = st.Apply(store.Change{Remove: g.ids})
 			}
@@ -217,7 +218,7 @@ func powerOn(ctx context.Context, w *world, op string, args []string, force bool
 			left, _ := st.Chargers()
 			st.Close()
 			if len(left) == 0 {
-				_ = store.Delete(w.dir, name)
+				_ = store.Delete(w.Dir, name)
 			}
 			okAll(g.ids, "removed")
 		}

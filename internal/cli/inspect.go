@@ -17,6 +17,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // inspection is everything "plugyard inspect" shows about a charger.
@@ -157,7 +158,7 @@ func newInspect() *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			if isPattern(args[0]) {
+			if operations.IsPattern(args[0]) {
 				return &UsageError{Err: fmt.Errorf("inspect shows one charger, so %q cannot be a pattern", args[0])}
 			}
 			view, err := inspectOne(cmd.Context(), siteName, args[0])
@@ -182,38 +183,38 @@ func newInspect() *cobra.Command {
 // known about it.
 func inspectOne(ctx context.Context, siteName, arg string) (inspection, error) {
 	var none inspection
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return none, err
 	}
-	defer w.close()
-	targets, err := w.match(arg, nil)
+	defer w.Close()
+	targets, err := w.Match(arg, nil)
 	if err != nil {
 		return none, err
 	}
 	if len(targets) == 0 {
-		return none, &matchError{kind: matchNone, text: fmt.Sprintf("no charger matches %q", arg)}
+		return none, operations.NoMatch(arg)
 	}
 	t := targets[0]
 
 	var details control.Inspection
-	if t.client != nil {
-		if details, err = t.client.Inspect(ctx, t.state.ChargePointID); err != nil {
-			return none, fmt.Errorf("site %q did not answer: %w", t.state.Site, err)
+	if t.Client != nil {
+		if details, err = t.Client.Inspect(ctx, t.State.ChargePointID); err != nil {
+			return none, fmt.Errorf("site %q did not answer: %w", t.State.Site, err)
 		}
 	} else {
-		for _, s := range w.saved {
+		for _, s := range w.Saved {
 			for _, c := range s.Chargers {
-				if s.Meta.Name == t.state.Site && c.ID == t.state.ChargePointID {
+				if s.Meta.Name == t.State.Site && c.ID == t.State.ChargePointID {
 					details = control.Inspection{Model: c.Spec.Model, CSMSURL: c.Spec.CSMSURL, State: c.State, Declared: c.Spec.Declared}
 				}
 			}
 		}
 	}
 	if details.Model == nil {
-		return none, fmt.Errorf("charger %s has no saved state to inspect", t.state.ChargePointID)
+		return none, fmt.Errorf("charger %s has no saved state to inspect", t.State.ChargePointID)
 	}
-	return inspect(t.state, details), nil
+	return inspect(t.State, details), nil
 }
 
 // inspect puts together what is known about a charger: what it shows right
@@ -558,21 +559,21 @@ func newInfo() *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), "")
+			w, err := operations.Open(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
-			status, _ := readAPIStatus(cmd.Context(), w.dir)
+			status, _ := readAPIStatus(cmd.Context(), w.Dir)
 			view := infoView{
 				API: status, Warnings: status.warnings(),
 				Version: buildinfo.Version(), OCPP: charger.ReportedVersions(),
 				Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-				DataDirectory: w.dir, Sites: []infoSite{},
+				DataDirectory: w.Dir, Sites: []infoSite{},
 			}
 			powered := map[string]int{}
-			for _, client := range w.clients {
+			for _, client := range w.Clients {
 				powered[client.Info.Site] = client.Info.Powered
 			}
 			counts := map[string]int{}

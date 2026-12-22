@@ -16,6 +16,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 func newExec() *cobra.Command {
@@ -77,7 +78,7 @@ func newExec() *cobra.Command {
 				return err
 			}
 			pattern, action, rest := args[0], args[1], args[2:]
-			if err := checkPattern(pattern); err != nil {
+			if err := operations.CheckPattern(pattern); err != nil {
 				return err
 			}
 			if err := control.CheckAddress(action, givenInt(cmd, "evse", evse), givenInt(cmd, "connector", connector)); err != nil {
@@ -175,11 +176,11 @@ func newExec() *cobra.Command {
 				return &UsageError{Err: errors.New("--ev, --battery, --soc, --max-power, --target-soc and --curve only apply to plug")}
 			}
 
-			w, err := loadWorld(cmd.Context(), siteName)
+			w, err := operations.Open(cmd.Context(), siteName)
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
 			results, err := execOn(cmd.Context(), w, pattern, req)
 			if err != nil {
@@ -240,17 +241,17 @@ func givenInt(cmd *cobra.Command, flag string, value int) *int {
 // execOn runs an action on the running chargers a charger argument names,
 // and returns one result per charger, sorted by charge point ID. An error
 // means the action ran nowhere.
-func execOn(ctx context.Context, w *world, pattern string, req control.ExecRequest) ([]control.ExecResult, error) {
+func execOn(ctx context.Context, w *operations.Session, pattern string, req control.ExecRequest) ([]control.ExecResult, error) {
 	// Actions need a charger that is powered on.
-	matched, err := w.match(pattern, func(t target) bool { return t.state.Powered })
+	matched, err := w.Match(pattern, func(t operations.Target) bool { return t.State.Powered })
 	if err != nil {
 		return nil, err
 	}
 	if len(matched) == 0 {
-		if stopped, _ := w.match(pattern, nil); len(stopped) > 0 && !isPattern(pattern) {
-			return nil, &matchError{kind: matchStopped, text: fmt.Sprintf("charger %q is stopped; start it with \"plugyard start %s\"", pattern, pattern)}
+		if stopped, _ := w.Match(pattern, nil); len(stopped) > 0 && !operations.IsPattern(pattern) {
+			return nil, &operations.Error{Kind: operations.Stopped, Err: fmt.Errorf("charger %q is stopped; start it with \"plugyard start %s\"", pattern, pattern)}
 		}
-		return nil, &matchError{kind: matchNone, text: fmt.Sprintf("no running charger matches %q", pattern)}
+		return nil, &operations.Error{Kind: operations.NotFound, Err: fmt.Errorf("no running charger matches %q", pattern)}
 	}
 
 	// Work out which chargers the argument names, site by site.
@@ -261,13 +262,13 @@ func execOn(ctx context.Context, w *world, pattern string, req control.ExecReque
 	var targets []*group
 	bySite := map[string]*group{}
 	for _, t := range matched {
-		g := bySite[t.state.Site]
+		g := bySite[t.State.Site]
 		if g == nil {
-			g = &group{client: t.client}
-			bySite[t.state.Site] = g
+			g = &group{client: t.Client}
+			bySite[t.State.Site] = g
 			targets = append(targets, g)
 		}
-		g.ids = append(g.ids, t.state.ChargePointID)
+		g.ids = append(g.ids, t.State.ChargePointID)
 	}
 
 	var results []control.ExecResult

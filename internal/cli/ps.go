@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 const (
@@ -46,16 +47,16 @@ func newPs() *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), siteName)
+			w, err := operations.Open(cmd.Context(), siteName)
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
 			chargers := []control.ChargerState{}
-			for _, t := range w.targets {
-				if all || t.state.Powered {
-					chargers = append(chargers, t.state)
+			for _, t := range w.Targets {
+				if all || t.State.Powered {
+					chargers = append(chargers, t.State)
 				}
 			}
 
