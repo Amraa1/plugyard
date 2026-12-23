@@ -12,25 +12,36 @@ import (
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
-// ShutdownSite asks a running site to shut down in an orderly way and waits
-// for it. It reports whether the site was running.
-func ShutdownSite(ctx context.Context, dir, name string) (bool, error) {
+// probeSite returns nil only for a missing or stale socket.
+func probeSite(ctx context.Context, dir, name string) (*control.Client, error) {
 	client, err := control.Probe(ctx, dir, name)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return nil, ctx.Err()
 		}
 		_, statErr := os.Lstat(control.SocketPath(dir, name))
 		if errors.Is(statErr, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-			return false, nil
+			return nil, nil
 		}
-		return false, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", name, err)}
-	}
-	defer client.Close()
-	if client.Info.Protocol != control.ProtocolVersion {
-		return true, &Error{Kind: VersionConflict, Err: &control.VersionError{Site: name, Protocol: client.Info.Protocol}}
+		return nil, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", name, err)}
 	}
 
+	if client.Info.Protocol != control.ProtocolVersion {
+		client.Close()
+		return nil, &Error{Kind: VersionConflict, Err: &control.VersionError{Site: name, Protocol: client.Info.Protocol}}
+	}
+
+	return client, nil
+}
+
+// ShutdownSite asks a running site to shut down in an orderly way and waits
+// for it. It reports whether the site was running.
+func ShutdownSite(ctx context.Context, dir, name string) (bool, error) {
+	client, err := probeSite(ctx, dir, name)
+	if client == nil {
+		return false, err
+	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if err := client.Shutdown(ctx); err != nil {

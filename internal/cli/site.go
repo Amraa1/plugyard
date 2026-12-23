@@ -12,10 +12,8 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/buildinfo"
-	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
-	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
 )
@@ -55,55 +53,14 @@ func loadSiteFile(path string) (*sitefile.Site, error) {
 	return sf, nil
 }
 
-// checkSiteFile makes sure every charger a site file declares can be
-// created, and returns the distinct CSMS URLs they connect to.
-func checkSiteFile(sf *sitefile.Site) ([]string, error) {
-	var members []site.Member
-	for _, entry := range sf.Entries {
-		for _, spec := range entry.Chargers {
-			m := site.Member{ID: spec.ID, Model: spec.Model, CSMS: spec.CSMS, Declared: spec.Declared}
-			if _, err := charger.New(charger.Config{ID: m.ID, Model: m.Model, CSMS: m.CSMS, Declared: m.Declared}); err != nil {
-				return nil, &UsageError{Err: fmt.Errorf("chargers.%s: %w", entry.Name, err)}
-			}
-			members = append(members, m)
-		}
-	}
-	s, err := site.New(site.Config{Name: sf.Name}, members)
-	if err != nil {
-		return nil, &UsageError{Err: err}
-	}
-	return s.CSMS(), nil
-}
-
-// desiredFromFile lists the chargers a site file declares, in the form
-// saved state is compared with.
-func desiredFromFile(sf *sitefile.Site) []desired {
-	var want []desired
-	for _, c := range sf.Chargers() {
-		want = append(want, desired{
-			ID:   c.ID,
-			Name: c.Name,
-			Spec: store.Spec{
-				Model:              c.Model,
-				CSMSURL:            c.CSMS.URL,
-				InsecureSkipVerify: c.CSMS.InsecureSkipVerify,
-				HasPassword:        c.CSMS.Password != "",
-				EV:                 c.EV,
-				Declared:           c.Declared,
-			},
-		})
-	}
-	return want
-}
-
 func newSiteUp() *cobra.Command {
 	var (
-		file        string
-		detach      bool
-		yes         bool
-		speed       float64
-		connectRate float64
-		apiListen   string
+		file            string
+		detach, noStart bool
+		yes             bool
+		speed           float64
+		connectRate     float64
+		apiListen       string
 	)
 
 	cmd := &cobra.Command{
@@ -127,6 +84,9 @@ func newSiteUp() *cobra.Command {
 			"address other machines can reach needs a token first.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if noStart && (detach || yes || cmd.Flags().Changed("api")) {
+				return &UsageError{Err: errors.New("--no-start cannot be used with --detach, --api or --yes")}
+			}
 			if apiListen != "" && detach {
 				return &UsageError{Err: errors.New("--api serves the API while the site runs in the foreground; with -d, start it with \"plugyard api up -d\"")}
 			}
@@ -146,43 +106,31 @@ func newSiteUp() *cobra.Command {
 				}
 				sf.ConnectRate = connectRate
 			}
-			if _, err := checkSiteFile(sf); err != nil {
+			if _, err := operations.CheckSiteFile(sf); err != nil {
 				return err
 			}
 			count := len(sf.Chargers())
-			if err := checkFileLimit(count); err != nil {
-				return err
+			if !noStart {
+				if err := checkFileLimit(count); err != nil {
+					return err
+				}
 			}
-
 			dir, err := datadir.Path()
 			if err != nil {
 				return err
 			}
-			meta := store.Meta{
-				Name:        sf.Name,
-				File:        sf.Path,
-				Speed:       sf.Speed,
-				ConnectRate: sf.ConnectRate,
-				EVs:         sf.EVs,
-				LogMaxSize:  sf.LogMaxSize,
-				LogFiles:    sf.LogFiles,
-
-				AllowUploads:              sf.AllowUploads,
-				UploadsInsecureSkipVerify: sf.UploadsInsecureSkipVerify,
-			}
-			st, err := prepare(cmd.Context(), cmd, dir, meta, desiredFromFile(sf), yes, false)
+			def := operations.SiteDefinition(sf)
+			prepared, err := operations.Prepare(cmd.Context(), dir, def, operations.PrepareOptions{NoStart: noStart, Confirm: confirmChanges(cmd.OutOrStdout(), yes)})
 			if err != nil {
 				return err
 			}
 
 			out := cmd.OutOrStdout()
-			// Chargers declared stopped are created and left off.
-			powered := 0
-			for _, c := range sf.Chargers() {
-				if !c.Declared.Stopped() {
-					powered++
-				}
+			st := prepared.Store
+			if noStart {
+				return reportStopped(out, prepared, def)
 			}
+			powered := def.StartCount()
 			if powered == 0 {
 				st.Close()
 				fmt.Fprint(out, nonePoweredOn(sf.Name, count))
@@ -229,6 +177,7 @@ func newSiteUp() *cobra.Command {
 	}
 
 	addFileFlag(cmd, &file)
+	cmd.Flags().BoolVar(&noStart, "no-start", false, "save the site without powering on any chargers")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "run the site in the background")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "reset or delete saved state that no longer fits the files, without asking")
 	cmd.Flags().Float64Var(&speed, "speed", 1, "multiply the rate of EV charging and energy accumulation")
@@ -474,7 +423,7 @@ func newSiteValidate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			urls, err := checkSiteFile(sf)
+			urls, err := operations.CheckSiteFile(sf)
 			if err != nil {
 				return err
 			}

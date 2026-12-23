@@ -27,7 +27,16 @@ A named group of chargers with a shared lifecycle. Every charger belongs to exac
 _Avoid_: Project, stack, fleet, group
 
 **Implicit site**:
-The one-charger site created when a charger is run from a Chargerfile. Its name is the charger's charge point ID.
+The one-charger site created from a Chargerfile without a site file. Its name is the charger's charge point ID.
+
+**Stopped site**:
+A saved site with no running process. Its chargers are visible and can be started individually or together, even before their first boot.
+
+**Down site**:
+A site taken out of the charger inventory. Its saved state can be reused when the site is brought back.
+
+**Declared stopped**:
+A charger startup setting that leaves the charger off when its site starts. The charger can still be powered on individually.
 
 **EVSE**:
 A numbered part of a charger with one or more connectors. It delivers energy to one EV at a time.

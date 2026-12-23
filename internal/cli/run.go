@@ -12,10 +12,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/model"
-	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/operations"
-	"github.com/Amraa1/plugyard/internal/sitefile"
-	"github.com/Amraa1/plugyard/internal/store"
 )
 
 // passwordEnv is read when --password is not given, so that the password
@@ -32,7 +29,7 @@ func newRun() *cobra.Command {
 		name               string
 		remove             bool
 		yes                bool
-		detach             bool
+		detach, noStart    bool
 		allowUploads       []string
 		uploadsInsecure    bool
 	)
@@ -53,6 +50,9 @@ func newRun() *cobra.Command {
 			"  plugyard run Chargerfile --csms ws://localhost:9000/ocpp --id CP-1 -d",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if noStart && (detach || remove || yes) {
+				return &UsageError{Err: errors.New("--no-start cannot be used with --detach, --rm or --yes")}
+			}
 			if detach && remove {
 				return &UsageError{Err: errors.New("--rm saves nothing, and a charger in the background runs from its saved state; use one of --detach and --rm")}
 			}
@@ -66,42 +66,21 @@ func newRun() *cobra.Command {
 			}
 
 			csms := charger.CSMS{URL: csmsURL, Password: password, InsecureSkipVerify: insecureSkipVerify}
-			if _, err := charger.New(charger.Config{ID: id, Model: m, CSMS: csms, Speed: speed}); err != nil {
-				return &UsageError{Err: err}
+			def, err := operations.ChargerDefinition(charger.Config{ID: id, Model: m, CSMS: csms, Speed: speed}, name, allowUploads, uploadsInsecure)
+			if err != nil {
+				return err
 			}
-			if name != "" {
-				if err := names.Validate(name); err != nil {
-					return &UsageError{Err: fmt.Errorf("--name: %w", err)}
-				}
-			}
-
-			// A charger started with run lives in an implicit site named
-			// after its charge point ID. Serving the site's socket is what
-			// lets ps and exec reach it from another terminal, and its saved
-			// state is what brings the same charger back on the next run.
 			dir, err := datadir.Path()
 			if err != nil {
 				return err
 			}
-			for _, host := range allowUploads {
-				if err := sitefile.CheckUploadHost(host); err != nil {
-					return &UsageError{Err: fmt.Errorf("--allow-upload: %w", err)}
-				}
-			}
-			meta := store.Meta{Name: id, Implicit: true, Speed: speed, AllowUploads: allowUploads, UploadsInsecureSkipVerify: uploadsInsecure}
-			want := []desired{{
-				ID:   id,
-				Name: name,
-				Spec: store.Spec{
-					Model:              m,
-					CSMSURL:            csmsURL,
-					InsecureSkipVerify: insecureSkipVerify,
-					HasPassword:        password != "",
-				},
-			}}
-			st, err := prepare(cmd.Context(), cmd, dir, meta, want, yes, remove)
+			prepared, err := operations.Prepare(cmd.Context(), dir, def, operations.PrepareOptions{Memory: remove, NoStart: noStart, Confirm: confirmChanges(cmd.OutOrStdout(), yes)})
 			if err != nil {
 				return err
+			}
+			st := prepared.Store
+			if noStart {
+				return reportStopped(cmd.OutOrStdout(), prepared, def)
 			}
 			if detach {
 				st.Close()
@@ -125,6 +104,7 @@ func newRun() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
+	flags.BoolVar(&noStart, "no-start", false, "save the charger without powering it on")
 	flags.StringVar(&csmsURL, "csms", "", "CSMS URL, ws:// or wss:// (required)")
 	flags.StringVar(&id, "id", "", "charge point ID (required)")
 	flags.StringVar(&name, "name", "", "name for the charger, unique on this machine (default: one is made up)")

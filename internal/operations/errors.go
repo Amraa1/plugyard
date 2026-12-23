@@ -6,6 +6,7 @@ import "fmt"
 type Kind string
 
 const (
+	Conflict        Kind = "conflict"
 	NotFound        Kind = "not_found"
 	Stopped         Kind = "stopped"
 	Ambiguous       Kind = "ambiguous"
