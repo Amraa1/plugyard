@@ -2,6 +2,8 @@
 /plugyard
 /plugyard.exe
 /dist/
+/ui/node_modules/
+/ui/test-results/
 
 # Go
 *.test

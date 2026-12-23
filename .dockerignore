@@ -6,3 +6,8 @@ docs
 examples
 website
 *.md
+ui/node_modules
+ui/test-results
+internal/webui/static
+plugyard
+plugyard.exe

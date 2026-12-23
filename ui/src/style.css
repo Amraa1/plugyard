@@ -1,0 +1,48 @@
+@import "tailwindcss" source("./");
+
+@font-face {
+  font-family: Geist;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --surface: light-dark(#fff, #101513);
+    --panel: light-dark(#f6f8f7, #161d1a);
+    --ink: light-dark(#17231e, #e9f1ec);
+    --muted: light-dark(#596761, #a0afa7);
+    --line: light-dark(#dfe6e2, #2a3530);
+    --hover: light-dark(#e9eeeb, #243029);
+    --accent: light-dark(#14663c, #6ee7a0);
+    --tint: light-dark(#dcf5e6, #183928);
+    --shade: light-dark(#91d9b4, #246344);
+  }
+
+  :root[data-theme="dark"] { color-scheme: dark; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { color-scheme: dark; }
+  }
+
+  * { border-color: var(--line); }
+  body { background: var(--surface); color: var(--ink); }
+  button { cursor: pointer; }
+  aside { width: 14rem; }
+  aside[data-collapsed="true"] { width: 4rem; }
+}
+
+.active-link, .active-link:hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+@theme {
+  --font-sans: Geist, sans-serif;
+  --font-mono: "Geist Mono", monospace;
+}

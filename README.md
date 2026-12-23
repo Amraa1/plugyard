@@ -32,6 +32,12 @@ Other ways:
 
 The programs are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
 
+### Local Web UI preview
+
+In a build that includes the Web UI, run `plugyard ui` to open the overview. If the browser doesn't open, visit [127.0.0.1:7455](http://127.0.0.1:7455/) on the same computer. Keep the terminal open and press Ctrl+C to stop the UI. Closing the tab leaves the listener running.
+
+The preview works offline and includes a theme switcher. It has no site or charger controls. Starting or stopping it leaves your sites alone.
+
 ### Update
 
 If you're upgrading from 0.3.x, review the [upgrade notes](CHANGELOG.md) and stop running sites before updating. Update their Chargerfiles and site files before starting them again.
@@ -523,7 +529,9 @@ Your CSMS may want them to arrive more gently: `plugyard site up --connect-rate 
 
 ## Building from source
 
-Requires Go 1.26 or newer.
+Requires Go 1.26 or newer. The [embedded Web UI](docs/adr/0022-commit-embedded-web-ui-assets.md) is already compiled.
+
+After changing `ui/` or `logo.png`, use Node.js 24 to run `npm ci --prefix ui` and `npm run build --prefix ui` from the repository root. Commit the regenerated `internal/webui/static` files with the source changes. Rebuild the Go binary and run `./plugyard ui` (`.\plugyard.exe ui` in PowerShell) to preview it.
 
 ```sh
 go build .

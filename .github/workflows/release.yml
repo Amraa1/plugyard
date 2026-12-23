@@ -20,6 +20,8 @@ jobs:
           # The release notes are made from the history since the last tag.
           fetch-depth: 0
 
+      - uses: ./.github/actions/build-ui
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
