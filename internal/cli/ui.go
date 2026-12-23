@@ -12,23 +12,24 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const uiAddress = "127.0.0.1:7455"
+
 func newUI() *cobra.Command {
 	return &cobra.Command{
 		Use:   "ui",
 		Short: "Open the local Web UI in your browser",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			const address = "127.0.0.1:7455"
-			listener, err := net.Listen("tcp4", address)
+			listener, err := net.Listen("tcp4", uiAddress)
 			if err != nil {
-				return fmt.Errorf("cannot start Web UI on %s (check whether the port is in use): %w", address, err)
+				return fmt.Errorf("cannot start Web UI on %s (check whether the port is in use): %w", uiAddress, err)
 			}
 			server := &http.Server{Handler: webui.Handler(), ReadHeaderTimeout: 5 * time.Second}
 			done := make(chan error, 1)
 			go func() { done <- server.Serve(listener) }()
 			defer server.Close()
 
-			url := "http://" + address + "/"
+			url := "http://" + uiAddress + "/"
 			fmt.Fprintf(cmd.OutOrStdout(), "Web UI: %s (Ctrl+C to stop)\n", url)
 			opened := make(chan error, 1)
 			go func() { opened <- browserCommand(url).Run() }()
