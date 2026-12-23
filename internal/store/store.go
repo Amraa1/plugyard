@@ -5,7 +5,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -134,25 +133,6 @@ func OutputPath(dataDir, siteName string) string {
 func Exists(dataDir, siteName string) bool {
 	_, err := os.Stat(Path(dataDir, siteName))
 	return err == nil
-}
-
-// LockDefinitions serializes creation across sites, since charger names
-// are unique across databases. Use SQLite's cross-process writer lock on
-// an empty file. No inventory is stored there and a crash releases the lock.
-func LockDefinitions(ctx context.Context, dir string) (func(), error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "definitions.lock")+"?_txlock=immediate&_pragma=busy_timeout(10000)")
-	if err != nil {
-		return nil, err
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return func() { tx.Rollback(); db.Close() }, nil
 }
 
 // Open opens the saved state of a site, creating it when the site has none.
@@ -544,6 +524,7 @@ func (st *Store) writeGroup(group []save) error {
 func (st *Store) Load() (Site, error) {
 	return readSite(st.db)
 }
+
 func readSite(db reader) (Site, error) {
 	meta, err := readMeta(db)
 	if err != nil {
