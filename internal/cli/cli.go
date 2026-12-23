@@ -133,7 +133,7 @@ func newRoot() *cobra.Command {
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
 
-	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUninstall(), newUpdate(), newVersion(), newWait())
+	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
 	root.AddCommand(newPowerCommands()...)
 	root.AddCommand(newAgents(), newAPI(), newCharger(), newSiteLs("sites"))
 

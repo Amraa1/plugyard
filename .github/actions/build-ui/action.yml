@@ -1,0 +1,16 @@
+name: Build embedded Web UI
+description: Rebuild the assets and reject stale bundles before Go embedding
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+
+    - name: Build and verify embedded Web UI
+      shell: bash
+      run: |
+        npm ci --prefix ui
+        npm run build --prefix ui
+        git diff --exit-code -- internal/webui/static
+        test -z "$(git ls-files --others --exclude-standard internal/webui/static)"

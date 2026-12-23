@@ -7,3 +7,5 @@
 *.gif binary
 *.ico binary
 *.db binary
+*.woff2 binary
+internal/webui/static/** linguist-generated=true
