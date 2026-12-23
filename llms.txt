@@ -150,6 +150,7 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 | `plugyard api up`, `api down`, `api status`, `api logs`, `api spec` | Serves the HTTP API and the MCP tools (see below); stops it; says whether it runs; shows who called it; prints its OpenAPI description |
 | `plugyard api token create`, `api token ls`, `api token rm` | Makes a token a caller of the API needs, shown once; lists them; removes them |
 | `plugyard info`, `version` | Shows local sites, API status and warnings, the data directory and build details. `version` prints just the version. |
+| `plugyard ui` | Opens the local Web UI preview on 127.0.0.1:7455. Runs in the foreground until Ctrl+C. No site or charger controls. |
 | `plugyard update`, `uninstall` | Replaces the program with the latest release; removes it. Both stop what is running: ask the user first |
 | `plugyard agents guide`, `agents` | Prints this guide |
 | `plugyard agents skills`, `agents mcp` | Installs the skill or shows MCP availability and setup instructions |
