@@ -159,3 +159,33 @@ func TestNoStartSameIDInTwoSites(t *testing.T) {
 		t.Fatal("started the wrong site")
 	}
 }
+
+func TestNoStartLiteralHint(t *testing.T) {
+	useTempDataDir(t)
+	path := writeSite(t, "ws://localhost:9000", "name: depot\nchargers:\n  first: { model: ./Chargerfile, id: 'CP*', name: spare, state: { connection: stopped } }\n  other: { model: ./Chargerfile, id: CP02, state: { connection: stopped } }\n")
+	if code, out, err := run("site", "up", "-f", path, "--no-start"); code != ExitOK || !strings.Contains(out, "plugyard start -s depot spare") {
+		t.Fatalf("expected a literal selector: %d %s %s", code, out, err)
+	}
+}
+
+func TestNoStartConcurrentName(t *testing.T) {
+	useTempDataDir(t)
+	path := writeChargerfile(t, testChargerfile)
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for _, id := range []string{"CP01", "CP02"} {
+		go func() {
+			<-start
+			code, _, _ := run("run", path, "--csms", "ws://localhost:9000", "--id", id, "--name", "shared", "--no-start")
+			results <- code
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if (a == ExitOK) == (b == ExitOK) {
+		t.Fatalf("expected one successful creation, got %d and %d", a, b)
+	}
+	if _, out, _ := run("ps", "-a"); strings.Count(out, "shared") != 1 {
+		t.Fatalf("inventory: %s", out)
+	}
+}

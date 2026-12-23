@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Amraa1/plugyard/internal/charger"
+	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
@@ -52,24 +53,15 @@ func SiteDefinition(sf *sitefile.Site) Definition {
 func desiredFromFile(sf *sitefile.Site) []Desired {
 	var want []Desired
 	for _, c := range sf.Chargers() {
-		want = append(want, Desired{
-			ID:   c.ID,
-			Name: c.Name,
-			Spec: store.Spec{
-				Model:              c.Model,
-				CSMSURL:            c.CSMS.URL,
-				InsecureSkipVerify: c.CSMS.InsecureSkipVerify,
-				HasPassword:        c.CSMS.Password != "",
-				EV:                 c.EV,
-				Declared:           c.Declared,
-			},
-		})
+		spec := chargerSpec(c.Model, c.CSMS, c.Declared)
+		spec.EV = c.EV
+		want = append(want, Desired{ID: c.ID, Name: c.Name, Spec: spec})
 	}
 	return want
 }
 
 // ChargerDefinition validates a standalone charger and discards its password.
-func ChargerDefinition(config charger.Config, name string, allowUploads []string, uploadsInsecure bool) (Definition, error) {
+func ChargerDefinition(config charger.Config, name string) (Definition, error) {
 	id := config.ID
 	if _, err := charger.New(config); err != nil {
 		return Definition{}, &Error{Kind: InvalidRequest, Err: err}
@@ -80,21 +72,16 @@ func ChargerDefinition(config charger.Config, name string, allowUploads []string
 		}
 	}
 
-	for _, host := range allowUploads {
+	for _, host := range config.AllowUploads {
 		if err := sitefile.CheckUploadHost(host); err != nil {
 			return Definition{}, &Error{Kind: InvalidRequest, Err: fmt.Errorf("--allow-upload: %w", err)}
 		}
 	}
-	meta := store.Meta{Name: id, Implicit: true, Speed: config.Speed, AllowUploads: allowUploads, UploadsInsecureSkipVerify: uploadsInsecure}
+	meta := store.Meta{Name: id, Implicit: true, Speed: config.Speed, AllowUploads: config.AllowUploads, UploadsInsecureSkipVerify: config.UploadsInsecureSkipVerify}
 	want := []Desired{{
 		ID:   id,
 		Name: name,
-		Spec: store.Spec{
-			Model:              config.Model,
-			CSMSURL:            config.CSMS.URL,
-			InsecureSkipVerify: config.CSMS.InsecureSkipVerify,
-			HasPassword:        config.CSMS.Password != "",
-		},
+		Spec: chargerSpec(config.Model, config.CSMS, config.Declared),
 	}}
 	return Definition{Meta: meta, Chargers: want}, nil
 }
@@ -108,4 +95,8 @@ func (d Definition) StartCount() int {
 		}
 	}
 	return n
+}
+
+func chargerSpec(m *model.Model, csms charger.CSMS, declared *charger.Declared) store.Spec {
+	return store.Spec{Model: m, CSMSURL: csms.URL, InsecureSkipVerify: csms.InsecureSkipVerify, HasPassword: csms.Password != "", Declared: declared}
 }

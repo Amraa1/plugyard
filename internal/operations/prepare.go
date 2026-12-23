@@ -19,11 +19,17 @@ type Desired struct {
 	Spec store.Spec
 }
 
+// StateLoss identifies a charger affected by destructive reconciliation.
+type StateLoss struct {
+	ID     string
+	Reason string
+}
+
 // plan is what bringing saved state in line with the files takes.
 type plan struct {
 	change store.Change
 	// confirm lists, per charge point ID, why saved state would be lost.
-	confirm [][2]string
+	confirm []StateLoss
 }
 
 // reconcile compares the chargers the files declare with the ones saved for
@@ -53,7 +59,7 @@ func reconcile(siteName string, want []Desired, have []store.Charger, others []s
 	for _, c := range have {
 		if !wanted[c.ID] {
 			if c.State != nil {
-				p.confirm = append(p.confirm, [2]string{c.ID, "is no longer declared; its saved state will be deleted"})
+				p.confirm = append(p.confirm, StateLoss{c.ID, "is no longer declared; its saved state will be deleted"})
 			}
 			p.change.Remove = append(p.change.Remove, c.ID)
 			continue
@@ -95,7 +101,7 @@ func reconcile(siteName string, want []Desired, have []store.Charger, others []s
 		if exists && old.State != nil {
 			before, after := len(old.Spec.Model.Connectors), len(d.Spec.Model.Connectors)
 			if before != after {
-				p.confirm = append(p.confirm, [2]string{d.ID, fmt.Sprintf("went from %s to %s; its saved state will be reset", countConnectors(before), countConnectors(after))})
+				p.confirm = append(p.confirm, StateLoss{d.ID, fmt.Sprintf("went from %s to %s; its saved state will be reset", countConnectors(before), countConnectors(after))})
 				p.change.Reset = append(p.change.Reset, d.ID)
 			}
 		}
@@ -120,12 +126,13 @@ type Definition struct {
 type PrepareOptions struct {
 	NoStart bool
 	Memory  bool
-	Confirm func(losses [][2]string) error
+	Confirm func(losses []StateLoss) error
 }
 
 // Prepared describes the saved site and its open store.
 type Prepared struct {
 	Store    *store.Store
+	Chargers []store.Charger
 	Site     string
 	Existing bool
 	Restored bool
@@ -136,6 +143,13 @@ type Prepared struct {
 func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOptions) (*Prepared, error) {
 	if opts.Memory && opts.NoStart {
 		return nil, &Error{Kind: InvalidRequest, Err: fmt.Errorf("stopped creation requires persistent storage")}
+	}
+	if !opts.Memory {
+		unlock, err := store.LockDefinitions(ctx, dir)
+		if err != nil {
+			return nil, &Error{Kind: Unavailable, Err: err}
+		}
+		defer unlock()
 	}
 	meta, want := def.Meta, def.Chargers
 	client, err := probeSite(ctx, dir, meta.Name)
@@ -161,9 +175,9 @@ func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOption
 		}
 	}
 	result := &Prepared{Site: meta.Name}
-	if opts.NoStart && (len(have) > 0 || old.Down || old.File != "" || old.Implicit) {
+	if opts.NoStart && hasDefinition(old, have) {
 		if !sameDefinition(def, old, have) {
-			return nil, &Error{Kind: Conflict, Err: fmt.Errorf("site %q has a different saved definition; --no-start cannot change it", meta.Name)}
+			return nil, definitionConflict(meta.Name)
 		}
 		result.Existing = true
 		result.Restored = old.Down
@@ -199,19 +213,27 @@ func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOption
 	}
 
 	result.Store = st
-	if result.Existing {
-		if result.Restored {
-			old.Down = false
-			if err := st.SetMeta(old); err != nil {
-				return fail(err)
-			}
-		}
-		return result, nil
-	}
+	result.Chargers = p.change.Put
 	if opts.NoStart {
-		p.change.CreateOnly = true
 		for i := range p.change.Put {
 			p.change.Put[i].Power = false
+		}
+		if result.Existing && !result.Restored {
+			return result, nil
+		}
+		if result.Restored {
+			// Restore visibility only. Keep every saved charger byte-for-byte.
+			p.change = store.Change{}
+		}
+		p.change.Check = func(current store.Site) error {
+			if result.Restored {
+				if current.Meta.Down && sameDefinition(def, current.Meta, current.Chargers) {
+					return nil
+				}
+			} else if !hasDefinition(current.Meta, current.Chargers) {
+				return nil
+			}
+			return definitionConflict(meta.Name)
 		}
 	} else if len(p.confirm) > 0 {
 		if opts.Confirm == nil {
@@ -227,6 +249,15 @@ func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOption
 	}
 
 	return result, nil
+}
+
+func definitionConflict(name string) error {
+	return &Error{Kind: Conflict, Err: fmt.Errorf("site %q has a different saved definition; --no-start cannot change it", name)}
+}
+
+// A newly opened database has only a site name until its first Apply.
+func hasDefinition(meta store.Meta, chargers []store.Charger) bool {
+	return len(chargers) > 0 || meta.Down || meta.File != "" || meta.Implicit
 }
 
 // Compare only the persisted definition. Runtime state, the last power

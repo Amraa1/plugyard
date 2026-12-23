@@ -48,7 +48,7 @@ func TestReconcile(t *testing.T) {
 	}
 	// Only chargers that would lose state need a yes: not the one that
 	// never ran.
-	if len(p.confirm) != 2 || p.confirm[0][0] != "GONE" || p.confirm[1][0] != "GROW" {
+	if len(p.confirm) != 2 || p.confirm[0].ID != "GONE" || p.confirm[1].ID != "GROW" {
 		t.Errorf("confirm = %v, want GONE and GROW", p.confirm)
 	}
 	names := map[string]string{}

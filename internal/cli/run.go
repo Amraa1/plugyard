@@ -66,7 +66,10 @@ func newRun() *cobra.Command {
 			}
 
 			csms := charger.CSMS{URL: csmsURL, Password: password, InsecureSkipVerify: insecureSkipVerify}
-			def, err := operations.ChargerDefinition(charger.Config{ID: id, Model: m, CSMS: csms, Speed: speed}, name, allowUploads, uploadsInsecure)
+			def, err := operations.ChargerDefinition(charger.Config{
+				ID: id, Model: m, CSMS: csms, Speed: speed,
+				AllowUploads: allowUploads, UploadsInsecureSkipVerify: uploadsInsecure,
+			}, name)
 			if err != nil {
 				return err
 			}

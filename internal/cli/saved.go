@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/logfile"
+	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
@@ -45,14 +47,14 @@ var (
 
 // confirmReset asks before saved state is lost. With yes it does not ask;
 // with nobody to ask it refuses.
-func confirmReset(out io.Writer, yes bool, confirm [][2]string) error {
+func confirmReset(out io.Writer, yes bool, confirm []operations.StateLoss) error {
 	if len(confirm) == 0 {
 		return nil
 	}
 	fmt.Fprintln(out, "The files no longer match the saved state of these chargers:")
 	rows := make([][]cell, 0, len(confirm))
 	for _, c := range confirm {
-		rows = append(rows, []cell{plain("  " + c[0]), plain(c[1])})
+		rows = append(rows, []cell{plain("  " + c.ID), plain(c.Reason)})
 	}
 	writeTable(out, rows)
 	if yes {
@@ -233,8 +235,8 @@ func countChargers(n int) string {
 	return fmt.Sprintf("%d chargers", n)
 }
 
-func confirmChanges(out io.Writer, yes bool) func([][2]string) error {
-	return func(losses [][2]string) error { return confirmReset(out, yes, losses) }
+func confirmChanges(out io.Writer, yes bool) func([]operations.StateLoss) error {
+	return func(losses []operations.StateLoss) error { return confirmReset(out, yes, losses) }
 }
 
 func reportStopped(out io.Writer, p *operations.Prepared, def operations.Definition) error {
@@ -242,10 +244,11 @@ func reportStopped(out io.Writer, p *operations.Prepared, def operations.Definit
 		return err
 	}
 	subject := fmt.Sprintf("site %s with %s", p.Site, countChargers(len(def.Chargers)))
-	start := "plugyard site start -s " + p.Site
+	siteArg := siteArgument(p.Site)
+	start := "plugyard site start -s " + siteArg
 	if def.Meta.Implicit {
 		subject = "charger " + p.Site
-		start = "plugyard start -s " + p.Site + " " + p.Site
+		start = "plugyard start -s " + siteArg + " " + literalSelector(p.Chargers)
 	}
 	switch {
 	case p.Restored:
@@ -266,9 +269,45 @@ func reportStopped(out io.Writer, p *operations.Prepared, def operations.Definit
 		}
 	}
 	if !def.Meta.Implicit && def.StartCount() == 0 {
+		selector := literalSelector(p.Chargers)
+		if selector == "" {
+			fmt.Fprintf(out, "All chargers are declared stopped. Start all with: plugyard start -s %s '*'\n", siteArg)
+			return nil
+		}
 		fmt.Fprintln(out, "All chargers are declared stopped. You can start one individually.")
-		start = "plugyard start -s " + p.Site + " " + def.Chargers[0].ID
+		start = "plugyard start -s " + siteArg + " " + selector
 	}
 	fmt.Fprintf(out, "Start with: %s\n", start)
 	return nil
+}
+
+// A selector matches both IDs and names. Prefer an ID when it is a
+// literal, unambiguous shell argument, otherwise use the saved name.
+func literalSelector(chargers []store.Charger) string {
+	counts := make(map[string]int)
+	for _, c := range chargers {
+		counts[c.ID]++
+		if c.Name != c.ID {
+			counts[c.Name]++
+		}
+	}
+	for _, c := range chargers {
+		for _, arg := range []string{c.ID, c.Name} {
+			if counts[arg] == 1 && names.Validate(arg) == nil {
+				return arg
+			}
+		}
+	}
+	return ""
+}
+
+func siteArgument(site string) string {
+	if names.Validate(site) == nil {
+		return site
+	}
+	escape := "'\\''"
+	if runtime.GOOS == "windows" {
+		escape = "''"
+	}
+	return "'" + strings.ReplaceAll(site, "'", escape) + "'"
 }
