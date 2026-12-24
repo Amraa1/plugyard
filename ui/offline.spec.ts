@@ -10,7 +10,7 @@ const executable = resolve(process.platform === "win32" ? "../plugyard.exe" : ".
 test("the standalone executable renders the Web UI offline", async ({ page }) => {
   const data = await mkdtemp(join(tmpdir(), "py-"))
   const server = spawn(executable, ["ui", "--no-open"], {
-    env: { PLUGYARD_DATA_DIR: data, PATH: "" },
+    env: { PLUGYARD_DATA_DIR: data, TEMP: data, TMP: data, TMPDIR: data, PATH: "" },
   })
   const stopped = once(server, "exit")
   let output = ""

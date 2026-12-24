@@ -16,7 +16,11 @@ In builds with the Web UI, run `plugyard ui` and keep the first terminal open. R
 | Check the address without starting the UI | `plugyard ui status` |
 | Stop the UI | `plugyard ui stop` |
 
-The server tries `127.0.0.1:7455` first and picks a free port if necessary. Check the terminal for the actual address. For manual access, use the link printed by `--no-open` on the same machine. An explicit port must be free or already serving this UI. To switch ports, stop the UI and start it again.
+The server tries `127.0.0.1:7455` first and picks a free port if necessary. Check the terminal for the actual address. An explicit port must be free or already serving this UI. To switch ports, stop the UI and start it again.
+
+For manual access, open the `file://` link printed by `plugyard ui --no-open` on the same computer. It works once and expires after two minutes. Run the command again for a fresh link. Opening the HTTP address alone shows the welcome screen without management access.
+
+A browser session lasts up to 12 hours and survives a page refresh. After it expires, run `plugyard ui` again. Stopping the server ends all its browser sessions.
 
 Closing a tab leaves the UI running. Press Ctrl+C in the first terminal or run `plugyard ui stop` to quit. Sites, active transactions, the API and scenario runs continue independently.
 
