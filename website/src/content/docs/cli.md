@@ -5,6 +5,25 @@ description: Find Plugyard commands for starting sites, controlling chargers, in
 
 Run `plugyard --help` to see commands in your installed version. Add `--help` to a command, for example `plugyard site up --help`, for its arguments and flags.
 
+## Open the local Web UI
+
+In builds with the Web UI, run `plugyard ui` and keep the first terminal open. Run it again from another terminal to reopen the same server. Each user and Plugyard data directory has its own server. Use the same `PLUGYARD_DATA_DIR` for all commands if you set one.
+
+| Task | Command |
+| --- | --- |
+| Start or reopen without launching a browser | `plugyard ui --no-open` |
+| Require a specific port | `plugyard ui --port 8080` |
+| Check the address without starting the UI | `plugyard ui status` |
+| Stop the UI | `plugyard ui stop` |
+
+The server tries `127.0.0.1:7455` first and picks a free port if necessary. Check the terminal for the actual address. An explicit port must be free or already serving this UI. To switch ports, stop the UI and start it again.
+
+For manual access, open the `file://` link printed by `plugyard ui --no-open` on the same computer. It works once and expires after two minutes. Run the command again for a fresh link. Opening the HTTP address alone shows the welcome screen without management access.
+
+A browser session lasts up to 12 hours and survives a page refresh. After it expires, run `plugyard ui` again. Stopping the server ends all its browser sessions.
+
+Closing a tab leaves the UI running. Press Ctrl+C in the first terminal or run `plugyard ui stop` to quit. Sites, active transactions, the API and scenario runs continue independently.
+
 ## Start and stop chargers
 
 | Task | Command |

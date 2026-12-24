@@ -34,7 +34,7 @@ The programs are not code-signed. If you download one by hand, Windows SmartScre
 
 ### Local Web UI preview
 
-In a build that includes the Web UI, run `plugyard ui` to open the overview. If the browser doesn't open, visit [127.0.0.1:7455](http://127.0.0.1:7455/) on the same computer. Keep the terminal open and press Ctrl+C to stop the UI. Closing the tab leaves the listener running.
+In a build that includes the Web UI, run `plugyard ui` to start or reopen the overview. Keep the first terminal open. For manual access, run `plugyard ui --no-open` and follow the printed link on the same computer. Check the address with `plugyard ui status`. Closing a tab leaves the server running. Press Ctrl+C or run `plugyard ui stop` to stop just the UI.
 
 The preview works offline and includes a theme switcher. It has no site or charger controls. Starting or stopping it leaves your sites alone.
 

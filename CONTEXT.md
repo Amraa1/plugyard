@@ -150,6 +150,12 @@ _Avoid_: ID pattern (a pattern selects chargers in a command), naming scheme
 **Web UI**:
 Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI.
 
+**Browser session**:
+Permission for a browser tab to manage a Plugyard environment through the Web UI. Multiple tabs can have separate browser sessions while sharing the same running sites.
+
+**Plugyard environment**:
+The sites, chargers and saved state that one operating system user manages in a single Plugyard data directory.
+
 **API**:
 The HTTP interface through which a caller with no shell on the machine acts on chargers and reads them. It offers the actions and nothing more.
 _Avoid_: REST API (it is not a full one), control API, remote control (a remote start or stop is something the CSMS does)

@@ -4,6 +4,7 @@ import { LayoutGrid, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, Terminal
 import logo from "../../logo.png"
 import { Button } from "./button"
 import { ChargerArt } from "./charger-art"
+import { connect } from "./session"
 import "./style.css"
 
 const version = document.querySelector<HTMLMetaElement>('meta[name="version"]')!.content
@@ -43,7 +44,7 @@ function ThemeSwitcher() {
   )
 }
 
-function App() {
+function App({ connected }: { connected: boolean }) {
   const [collapsed, setCollapsed] = useState(false)
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar"
   return (
@@ -78,7 +79,7 @@ function App() {
         <main className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
           <ChargerArt />
           <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to Plugyard</h1>
-          <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">Your local Web UI is ready.</p>
+          <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">{connected ? "Your local Web UI is ready." : "Run plugyard ui to open a connected tab."}</p>
           <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-[var(--panel)] px-3.5 py-1.5">
             <span className="size-1.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--tint)]" />
             <code className="text-xs">{location.host}</code>
@@ -90,4 +91,6 @@ function App() {
   )
 }
 
-createRoot(document.getElementById("root")!).render(<App />)
+void connect().then(connected => {
+  createRoot(document.getElementById("root")!).render(<App connected={connected} />)
+})

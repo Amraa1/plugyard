@@ -1,13 +1,17 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { resolve } from "node:path"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { expect, test } from "@playwright/test"
 
-const origin = "http://127.0.0.1:7455"
 const executable = resolve(process.platform === "win32" ? "../plugyard.exe" : "../plugyard")
 
 test("the standalone executable renders the Web UI offline", async ({ page }) => {
-  const server = spawn(executable, ["ui"], { env: { PATH: "" } })
+  const data = await mkdtemp(join(tmpdir(), "py-"))
+  const server = spawn(executable, ["ui", "--no-open"], {
+    env: { PLUGYARD_DATA_DIR: data, TEMP: data, TMP: data, TMPDIR: data, PATH: "" },
+  })
   const stopped = once(server, "exit")
   let output = ""
   for (const stream of [server.stdout, server.stderr]) {
@@ -15,7 +19,7 @@ test("the standalone executable renders the Web UI offline", async ({ page }) =>
   }
   try {
     await expect.poll(() => output).toContain("manually")
-    expect(output).toContain(origin)
+    const origin = new URL(output.match(/Web UI: (http:\/\/127\.0\.0\.1:\d+)\//)![1]).origin
     const errors: string[] = []
     page.on("pageerror", error => errors.push(error.message))
     page.on("requestfailed", request => errors.push(request.url()))
@@ -49,5 +53,6 @@ test("the standalone executable renders the Web UI offline", async ({ page }) =>
   } finally {
     server.kill()
     await stopped
+    await rm(data, { recursive: true, force: true })
   }
 })

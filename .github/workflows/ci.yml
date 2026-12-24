@@ -72,11 +72,11 @@ jobs:
       - name: Run plugyard version
         run: ./plugyard version
 
-      - name: Check offline Web UI
-        if: matrix.os == 'ubuntu-latest'
+      - name: Check offline Web UI and browser sessions
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
         working-directory: ui
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
           npm test
 
   release-build:
