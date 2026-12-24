@@ -2,49 +2,95 @@ package cli
 
 import (
 	"fmt"
-	"net"
-	"net/http"
 	"os/exec"
 	"runtime"
-	"time"
 
-	"github.com/Amraa1/plugyard/internal/webui"
+	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/uilifecycle"
 	"github.com/spf13/cobra"
 )
 
-const uiAddress = "127.0.0.1:7455"
-
 func newUI() *cobra.Command {
-	return &cobra.Command{
+	var port int
+	var noOpen bool
+	cmd := &cobra.Command{
 		Use:   "ui",
 		Short: "Open the local Web UI in your browser",
-		Args:  cobra.NoArgs,
+		Long: "Start a foreground Web UI for this data directory, or reopen the running UI.\n" +
+			"Closing the tab leaves the server running. Press Ctrl+C or run 'plugyard ui stop'\n" +
+			"to stop just the UI. Sites and the API run independently.",
+		Example: "  plugyard ui\n  plugyard ui --no-open --port 8080\n  plugyard ui status\n  plugyard ui stop",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			listener, err := net.Listen("tcp4", uiAddress)
-			if err != nil {
-				return fmt.Errorf("cannot start Web UI on %s (check whether the port is in use): %w", uiAddress, err)
+			if cmd.Flags().Changed("port") && (port < 1 || port > 65535) {
+				return &UsageError{Err: fmt.Errorf("--port must be between 1 and 65535")}
 			}
-			server := &http.Server{Handler: webui.Handler(), ReadHeaderTimeout: 5 * time.Second}
-			done := make(chan error, 1)
-			go func() { done <- server.Serve(listener) }()
-			defer server.Close()
-
-			url := "http://" + uiAddress + "/"
-			fmt.Fprintf(cmd.OutOrStdout(), "Web UI: %s (Ctrl+C to stop)\n", url)
-			opened := make(chan error, 1)
-			go func() { opened <- browserCommand(url).Run() }()
-			for {
+			dir, err := datadir.Path()
+			if err != nil {
+				return err
+			}
+			launch, err := uilifecycle.Open(cmd.Context(), dir, port, newBrowser)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if launch.Done == nil {
+				fmt.Fprintf(out, "Web UI: %s (already running)\n", launch.URL)
+			} else {
+				fmt.Fprintf(out, "Web UI: %s (Ctrl+C to stop)\n", launch.URL)
+			}
+			if noOpen {
+				fmt.Fprintf(out, "Open manually: %s\n", launch.File)
+			} else {
+				opened := make(chan error, 1)
+				go func() { opened <- browserCommand(launch.File).Run() }()
 				select {
+				case err := <-launch.Done:
+					return err
 				case err := <-opened:
 					if err != nil {
-						fmt.Fprintf(cmd.ErrOrStderr(), "Could not open the browser (%v). Open %s manually.\n", err, url)
+						fmt.Fprintf(cmd.ErrOrStderr(), "Could not open the browser (%v). Open %s manually.\n", err, launch.File)
 					}
-				case <-cmd.Context().Done():
-					return nil
-				case err := <-done:
-					return err
 				}
 			}
+			if launch.Done != nil {
+				return <-launch.Done
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "print the address without opening a browser")
+	cmd.Flags().IntVar(&port, "port", 0, fmt.Sprintf("require this port (otherwise try %d, then any free port)", uilifecycle.DefaultPort))
+	cmd.AddCommand(uiControl("status", "Report whether the Web UI is running"), uiControl("stop", "Stop the Web UI without stopping sites or the API"))
+	return cmd
+}
+
+func uiControl(action, short string) *cobra.Command {
+	return &cobra.Command{
+		Use: action, Short: short, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			dir, err := datadir.Path()
+			if err != nil {
+				return err
+			}
+			call := uilifecycle.Status
+			if action == "stop" {
+				call = uilifecycle.Stop
+			}
+			url, err := call(cmd.Context(), dir)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			switch {
+			case url == "":
+				fmt.Fprintln(out, "Web UI is not running")
+			case action == "stop":
+				fmt.Fprintf(out, "Stopped the Web UI at %s\n", url)
+			default:
+				fmt.Fprintf(out, "Web UI is running at %s\n", url)
+			}
+			return nil
 		},
 	}
 }
