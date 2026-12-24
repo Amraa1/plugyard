@@ -1151,6 +1151,18 @@ Each launch creates a private, single-use [launch file](adr/0024-authorize-nativ
 
 Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
 
+### Overview inventory
+
+After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), read the existing CLI environment on opening Overview and on manual refresh. Show the observation time. Follow [ADR 0025](adr/0025-read-inventory-without-changing-it.md). Discovery never changes site files, saved state or sockets, powers a charger on or off, reconnects it or initiates recovery. Keep this operation private to the local Web UI. Preserve CLI, public API and MCP contracts.
+
+- Group expandable charger rows by site. Use the welcome illustration for a confirmed empty inventory. Show running and stopped sites, including never-started chargers. Mark a confirmed implicit site Standalone. List down sites separately in a collapsed section without charger rows.
+- Match chargers by site and charge point ID. Use live membership and readings when available. Enrich with verified saved metadata. Show ID, name, model, OCPP version and power even for stopped chargers where known. Use a dash for missing values. A powered-off charger has no live connectivity, registration or EVSE readings.
+- Show simulator connectivity separately from the last BootNotification response. Pending and Rejected can occur while connecting. Mark retained replies as historical when they cannot establish current registration. Group connectors by EVSE, using one line for a single connector. Keep active charging and any other connector faults visible together, including while offline.
+- Show site lifecycle, speed and charger counts in the header. Count each charger once per applicable category (online, charging, faulted). Include charger and connector faults. Mark incomplete totals and exclude stale readings from current counts. Expand to see CSMS destinations. Send only scheme, host and port to the browser, excluding credentials, paths, queries and fragments.
+- Isolate failures by site. A socket that does not answer means Unresponsive. Show Stopped only for a saved, non-down site with no evidence of a process. A control protocol mismatch means Incompatible. Show verified saved identities as saved. Explain how to use a compatible Plugyard version, check transactions, stop with the original version and deliberately start with the current one. Warn that stopping ends active transactions.
+- Distinguish older schemas requiring explicit upgrade, newer schemas requiring newer Plugyard and unreadable saved state requiring investigation. Give recovery guidance and a safe diagnostic reference if the site cannot be identified. Never infer a release version from a protocol number.
+- On refresh failure retain previous readings in page memory with a stale label and their original observation time. Replace them on a verified update, clear them on confirmed removal or page reload, and never persist them. A partial result cannot establish removal by omission.
+
 ### Shared state and configuration
 
 Both interfaces apply the same validation and address the same site, charge point ID and applicable EVSE and connector. Keep connectivity, EVSE state, action delivery and CSMS acceptance distinct. Report partial results per target. Reconnect a stale view from a fresh snapshot. See [ADR 0018](adr/0018-share-cli-and-web-ui-operations.md) and [ADR 0019](adr/0019-serve-the-web-ui-locally.md).

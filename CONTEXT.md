@@ -26,6 +26,12 @@ The user's chosen home for site definitions and charger models created through t
 A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.
 _Avoid_: Project, stack, fleet, group
 
+**Inventory**:
+The **Sites** and **Chargers** known to Plugyard in one environment. A **Down site** remains visible as a site while its chargers are out of the inventory.
+
+**Stale reading**:
+The last observation of a **Charger** or **EVSE** that Plugyard can no longer confirm. It describes the moment it was observed.
+
 **Implicit site**:
 The one-charger site created from a Chargerfile without a site file. Its name is the charger's charge point ID.
 
