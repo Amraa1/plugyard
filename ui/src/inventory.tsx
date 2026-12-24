@@ -25,6 +25,11 @@ const statuses = {
   unresponsive: "Unresponsive",
   unknown: "Unknown",
 }
+const issueTitles = {
+  upgrade: "Upgrade required",
+  newer: "Newer Plugyard required",
+  unreadable: "Saved state unavailable",
+}
 const savedIssues = {
   upgrade: "Upgrade required. Back up the saved site before upgrading it with a compatible Plugyard CLI.",
   newer: "Newer Plugyard required. Open this site with the version that saved it or a newer compatible release.",
@@ -39,7 +44,7 @@ type Site = {
   standalone?: boolean
   chargers: Charger[]
 }
-type Observation = Site & { observed: Date; stale?: boolean }
+type Observation = Site & { observed: Date; stale?: boolean; previousReadings?: Charger[] }
 type Snapshot = { sites: Observation[]; time: Date }
 
 function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
@@ -49,12 +54,15 @@ function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
     time,
     sites: sites.map((site) => {
       const last = prior.get(site.ref)
-      if (last && (site.status === "unresponsive" || site.status === "unknown") && last.chargers.length) {
+      const readings =
+        last?.previousReadings ??
+        (last?.status === "running" || last?.status === "stopped" ? last.chargers : undefined)
+      if (last && readings?.length && ["unresponsive", "unknown", "incompatible"].includes(site.status)) {
         return {
           ...site,
           name: site.name || last.name,
           observed: last.observed,
-          chargers: last.chargers,
+          previousReadings: readings,
           stale: true,
         }
       }
@@ -147,6 +155,7 @@ function ChargerRow({ charger: c }: { charger: Charger }) {
           </div>
         </div>
         <div>
+          <span className="compact-label">Saved model · </span>
           {c.model || "—"}
           <small>{c.protocol ? "OCPP " + (c.protocol === "1.6" ? "1.6J" : c.protocol) : "—"}</small>
         </div>
@@ -166,7 +175,7 @@ function ChargerRow({ charger: c }: { charger: Charger }) {
         </div>
       </summary>
       <div className="endpoint">
-        CSMS <code>{c.endpoint || "—"}</code>
+        Saved CSMS <code>{c.endpoint || "—"}</code>
       </div>
     </details>
   )
@@ -199,19 +208,33 @@ function SitePanel({ site }: { site: Observation }) {
       )}
       {site.chargers.length > 0 && (
         <>
-          <div className="unit labels">
-            <span>Charger</span>
-            <span>Model</span>
-            <span>Power</span>
-            <span>Connection / last boot</span>
-            <span>EVSE state</span>
-          </div>
-          {site.chargers.map((row) => (
-            <ChargerRow key={row.id} charger={row} />
-          ))}
+          {site.status !== "running" && site.status !== "stopped" && <p className="notice">Saved identities</p>}
+          <ChargerList rows={site.chargers} />
+        </>
+      )}
+      {site.previousReadings && (
+        <>
+          <p className="notice">Last readings · {site.observed.toLocaleTimeString()}</p>
+          <ChargerList rows={site.previousReadings} />
         </>
       )}
     </section>
+  )
+}
+function ChargerList({ rows }: { rows: Charger[] }) {
+  return (
+    <>
+      <div className="unit labels">
+        <span>Charger</span>
+        <span>Saved model</span>
+        <span>Power</span>
+        <span>Connection / last boot</span>
+        <span>EVSE state</span>
+      </div>
+      {rows.map((row) => (
+        <ChargerRow key={row.id} charger={row} />
+      ))}
+    </>
   )
 }
 
@@ -280,7 +303,7 @@ export function Inventory({ connected, children }: { connected: boolean; childre
                 {displayName(site)}
                 <small>
                   {site.savedIssue && site.status === "unknown"
-                    ? savedIssues[site.savedIssue].split(".")[0]
+                    ? issueTitles[site.savedIssue]
                     : statuses[site.status]}
                   {site.stale ? " · Stale" : ""}
                 </small>

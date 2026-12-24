@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -46,8 +45,6 @@ type InventoryConnector struct {
 	Fault     bool   `json:"fault,omitempty"`
 }
 
-var inventoryFile = regexp.MustCompile("^s-[0-9a-f]{12}[.](db|sock)$")
-
 // ReadInventory reports a failure of one site alongside the remaining results.
 func ReadInventory(ctx context.Context) ([]InventorySite, error) {
 	dir, err := datadir.Path()
@@ -62,10 +59,10 @@ func ReadInventory(ctx context.Context) ([]InventorySite, error) {
 	sources := map[string]source{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !inventoryFile.MatchString(name) {
+		ref, ext, _ := strings.Cut(name, ".")
+		if !datadir.IsSiteRef(ref) || (ext != "db" && ext != "sock") {
 			continue
 		}
-		ref, ext, _ := strings.Cut(name, ".")
 		paths := sources[ref]
 		path := filepath.Join(dir, name)
 		if ext == "sock" {
@@ -194,7 +191,7 @@ func (s *InventorySite) enrich(ctx context.Context, path string) {
 		}
 		if m := row.Spec.Model; m != nil {
 			c.Model = m.Name
-			if c.Protocol == "" {
+			if s.Status != SiteRunning {
 				c.Protocol = m.OCPPVersion()
 			}
 		}

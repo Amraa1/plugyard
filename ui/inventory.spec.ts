@@ -31,6 +31,7 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
           "  " + site.toLowerCase() + ":",
           "    model: ./Chargerfile",
           "    id: CP-1",
+          "    state: { connection: offline }",
         ].join("\n"),
       )
       await cli("site", "up", "-f", file, "--no-start")
@@ -59,12 +60,16 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
       await page.getByRole("button", { name: /North Running/ }).click({ timeout: 5000 })
       await expect(page.getByText(/Power · On/)).toBeVisible()
       await expect(page.getByText("EVSE 1", { exact: true }).first()).toBeVisible()
+      await expect(page.getByText("Offline", { exact: true })).toBeVisible()
+      let failure = "unresponsive"
       await page.route("**/_ui/inventory", async (route) => {
         const response = await route.fetch()
         const rows = await response.json()
         await route.fulfill({
           json: rows.map((s: { name: string }) =>
-            s.name === "North" ? { ...s, status: "unresponsive", chargers: [] } : s,
+            s.name === "North"
+              ? { ...s, status: failure, chargers: [{ id: "CP-2", name: "saved", power: null }] }
+              : s,
           ),
         })
       })
@@ -72,6 +77,16 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
       await expect(page.getByText(/Stale · Last seen/)).toBeVisible()
       await expect(page.getByText(/Power · On/)).toBeVisible()
       await expect(page.getByRole("button", { name: /South Stopped/ })).toBeVisible()
+      await expect(page.getByText("CP-2", { exact: true })).toBeVisible()
+      failure = "incompatible"
+      await refresh.click()
+      await expect(page.getByText(/Show restart/)).toBeVisible()
+      await expect(page.getByText(/Stale · Last seen/)).toBeVisible()
+      await expect(page.getByText("CP-2", { exact: true })).toBeVisible()
+      await page.reload()
+      await expect(page.getByText("CP-2", { exact: true })).toBeVisible()
+      await expect(page.getByText(/Stale/)).toHaveCount(0)
+      await expect(page.getByText("CP-1", { exact: true })).toHaveCount(0)
       await page.unroute("**/_ui/inventory")
     } finally {
       await cli("site", "stop", "-s", "North")
@@ -84,6 +99,6 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
   } finally {
     if (server.exitCode === null) server.kill()
     await stopped
-    await rm(dir, { recursive: true, force: true })
+    await rm(dir, { recursive: true, force: true, maxRetries: 10 })
   }
 })
