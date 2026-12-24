@@ -147,7 +147,12 @@ func Open(dataDir, siteName string) (*Store, error) {
 		return nil, err
 	}
 	if statErr != nil {
-		if err := st.SetMeta(Meta{Name: siteName}); err != nil {
+		// A concurrent creator may already have committed the full definition.
+		data, err := json.Marshal(Meta{Name: siteName})
+		if err == nil {
+			_, err = st.db.Exec("INSERT OR IGNORE INTO meta (id, data) VALUES (1, ?)", string(data))
+		}
+		if err != nil {
 			st.Close()
 			return nil, err
 		}
@@ -272,9 +277,19 @@ func (st *Store) Close() error {
 
 // Meta returns what is saved about the site as a whole.
 func (st *Store) Meta() (Meta, error) {
+	return readMeta(st.db)
+}
+
+// Both a database and an open transaction can read a site's definition.
+type reader interface {
+	QueryRow(string, ...any) *sql.Row
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func readMeta(db reader) (Meta, error) {
 	var data string
 	var meta Meta
-	if err := st.db.QueryRow("SELECT data FROM meta WHERE id = 1").Scan(&data); err != nil {
+	if err := db.QueryRow("SELECT data FROM meta WHERE id = 1").Scan(&data); err != nil {
 		return meta, err
 	}
 	err := json.Unmarshal([]byte(data), &meta)
@@ -283,17 +298,27 @@ func (st *Store) Meta() (Meta, error) {
 
 // SetMeta replaces what is saved about the site as a whole.
 func (st *Store) SetMeta(meta Meta) error {
+	return setMeta(st.db, meta)
+}
+
+func setMeta(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, meta Meta) error {
 	data, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
-	_, err = st.db.Exec("INSERT INTO meta (id, data) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", string(data))
+	_, err = db.Exec("INSERT INTO meta (id, data) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data", string(data))
 	return err
 }
 
 // Chargers returns the site's chargers, sorted by charge point ID.
 func (st *Store) Chargers() ([]Charger, error) {
-	rows, err := st.db.Query("SELECT id, name, power, spec, state FROM chargers ORDER BY id")
+	return readChargers(st.db)
+}
+
+func readChargers(db reader) ([]Charger, error) {
+	rows, err := db.Query("SELECT id, name, power, spec, state FROM chargers ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -324,6 +349,11 @@ func (st *Store) Chargers() ([]Charger, error) {
 // Change is a set of changes to a site's chargers that is applied as a
 // whole or not at all.
 type Change struct {
+	// Check runs under the write lock before any changes. Returning an
+	// error leaves the whole site untouched.
+	Check func(Site) error
+	// Meta, when supplied, is committed with the charger changes.
+	Meta *Meta
 	// Put creates chargers or replaces their name, power and spec. The
 	// state of an existing charger is kept.
 	Put []Charger
@@ -341,6 +371,20 @@ func (st *Store) Apply(change Change) error {
 	}
 	defer tx.Rollback()
 
+	if change.Check != nil {
+		current, err := readSite(tx)
+		if err != nil {
+			return err
+		}
+		if err := change.Check(current); err != nil {
+			return err
+		}
+	}
+	if change.Meta != nil {
+		if err := setMeta(tx, *change.Meta); err != nil {
+			return err
+		}
+	}
 	for _, id := range change.Remove {
 		if _, err := tx.Exec("DELETE FROM chargers WHERE id = ?", id); err != nil {
 			return err
@@ -478,11 +522,15 @@ func (st *Store) writeGroup(group []save) error {
 
 // Load reads the whole saved state of the site.
 func (st *Store) Load() (Site, error) {
-	meta, err := st.Meta()
+	return readSite(st.db)
+}
+
+func readSite(db reader) (Site, error) {
+	meta, err := readMeta(db)
 	if err != nil {
 		return Site{}, err
 	}
-	chargers, err := st.Chargers()
+	chargers, err := readChargers(db)
 	return Site{Meta: meta, Chargers: chargers}, err
 }
 

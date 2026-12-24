@@ -23,6 +23,30 @@ Run `plugyard --help` to see commands in your installed version. Add `--help` to
 
 Site commands normally use `site.yaml` in the current directory. Use `--file <path>` to select a site file or `-s <name>` to select an existing site where the command supports it. `site up` reads the site file and applies configuration changes. `site start` brings back a stopped site using its saved configuration. See the [site file reference](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#6-site-file) for configuration fields and examples.
 
+## Create now and connect later
+
+Use `--no-start` to prepare chargers before the CSMS is ready. For a standalone charger, run the first two commands to save it and check its name. Run the third when you want it to connect.
+
+```sh
+plugyard run Chargerfile --csms ws://localhost:9000/ocpp --id CP-1 --no-start
+plugyard ps -a
+plugyard start -s CP-1 CP-1
+```
+
+The first `CP-1` selects the implicit site. The second selects its charger. If the charger uses a password, set `PLUGYARD_CSMS_PASSWORD` before starting it. Plugyard does not save the password.
+
+For a site named `depot` in `site.yaml`, use the same workflow.
+
+```sh
+plugyard site up -f site.yaml --no-start
+plugyard ps -a
+plugyard site start -s depot
+```
+
+Keep the original site file available if it supplies passwords. Chargers declared `connection: stopped` stay off when the site starts. Use `plugyard start -s depot CP-1` to power on one of them by ID.
+
+Repeating the same creation command preserves saved state and brings a site taken down with `site down` back into view. A running site or a changed definition causes the command to fail without changing any chargers. To apply changes, use normal `run` or `site up`, which also starts the eligible chargers.
+
 ## Inspect and control chargers
 
 | Task | Command |

@@ -91,9 +91,9 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 | Command | Effect |
 |---|---|
-| `plugyard site up [-d] [-y] [--speed N] [--connect-rate N] [--api <address>]` | Read the site file, create the site's chargers, reusing saved state, and start all of them but those declared `stopped` (section 6). Runs in the foreground showing the log of every charger, as `docker compose up` does; `-d` runs it in the background. `--api` also serves the API while the site runs (section 13). |
+| `plugyard site up [--no-start] [-d] [-y] [--speed N] [--connect-rate N] [--api <address>]` | Read the site file, create the site's chargers, reusing saved state, and start all of them but those declared `stopped` (section 6). Runs in the foreground showing the log of every charger, as `docker compose up` does; `-d` runs it in the background. `--api` also serves the API while the site runs (section 13). |
 | `plugyard site stop` | Power off all chargers. They stay listed in `ps -a`. State is kept. |
-| `plugyard site start` | Power on every charger of a stopped site, in the background, as saved, or in its declared state where it has one. Those declared `stopped` stay off. No file is read. |
+| `plugyard site start` | Power on every charger of a stopped site, in the background, as saved, or in its declared state where it has one. Those declared `stopped` stay off. Passwords are read from the original site file when needed. |
 | `plugyard site down [--reset]` | Stop and remove the chargers from the listing. Saved state is kept unless `--reset` is given, which wipes it. |
 | `plugyard site ls [-a]` | List running sites. `-a` includes sites that are `stopped` or `down`. `plugyard site list` and `plugyard sites` are equivalent. |
 | `plugyard site logs [-f] [--events] [--since <when>] [--tail N]` | Show the log of every charger of the site. Here `-f` follows, as in `docker compose logs`; another site file is named with `--file`. |
@@ -101,7 +101,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 - `site up -d` starts a background copy of plugyard, waits until it reports the site running, and returns (see ADR 0005). Its chargers log to the site's log files like those of any other site; `site logs -f` follows them. It keeps running after the terminal closes, and ends when the user signs out.
 - `site stop` and `site down` shut a site down in an orderly way: transactions end with `StopTransaction`, then connections close. They work on a site in the foreground of another terminal as well as one in the background. Pressing Ctrl+C in a foreground `site up` does the same as `site stop`.
-- `site up` and `site start` differ as in Docker compose. `site up` reads the site file again and applies what changed. `site start` reads nothing and works from any directory with `-s <name>`. A site that was taken down is refused by `site start`, with a message to use `site up`.
+- `site up` and `site start` differ as in Docker compose. `site up` reads the site file again and applies what changed. `site start` restores the saved definition and works from any directory with `-s <name>`. A site that was taken down is refused by `site start`, with a message to use `site up`.
 - A site is `running` while its process lives, `stopped` when it has saved state and no process, and `down` after `site down`. A site whose process was killed or crashed shows as `stopped`.
 - `site down --reset` does not ask for confirmation.
 - Every charger connects at once by default. `--connect-rate N`, or `connectRate:` in the site file, limits new connections to N per second; `0` means no limit.
@@ -122,7 +122,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 | `plugyard restart <charger>...` | `stop` then `start`. |
 | `plugyard kill <charger>...` | Power cut. State is kept as it was last saved. |
 | `plugyard rm [-f] <charger>...` | Wipe the charger's saved state. Refuses a running charger unless `-f`, which stops it first. The charger is recreated fresh on the next `site up` if the site file still declares it. |
-| `plugyard run <Chargerfile> --csms <url> --id <charge point ID> [-d]` | Start one charger without a site file, in an implicit site named after the ID. |
+| `plugyard run <Chargerfile> --csms <url> --id <charge point ID> [-d] [--no-start]` | Start one charger without a site file, in an implicit site named after the ID. |
 
 **The `charger` suite.** Every charger command also exists under `plugyard charger`, as Docker has `docker container ls` beside `docker ps`. A suite command is the short command under a second name, with the same flags, output and exit codes:
 
@@ -143,6 +143,10 @@ The command line thus has three suites: `site`, `charger` and `api` (section 14)
 - `start` on a charger whose site has no process starts the site in the background with only the named chargers powered on. The others stay stopped until they are started or `site start` is run.
 - `stop` on a charger that is already stopped succeeds. `kill` on one fails.
 - `rm` does not ask for confirmation. Removing the last charger of a site removes the site.
+
+With `--no-start`, `run` and `site up` save the definition and return without launching a site process or opening a CSMS connection. The chargers appear in `ps -a`. A later `site start` honors declared startup states. Speed and connection rate overrides persist. Combining `--no-start` with `--detach`, `--yes`, `--rm` or `--api` is a usage error.
+
+An identical retry preserves saved state and names. It restores visibility for a down site. A running site or any change to the resolved definition, including membership or the absolute site file path, rejects the entire request. Use ordinary `run` or `site up` for configuration changes. See [ADR 0023](adr/0023-create-stopped-sites-without-reconfiguration.md).
 
 `run` stays in the foreground printing the charger's log until interrupted, then shuts the charger down in an orderly way. With `-d, --detach` it starts the charger in the background as `site up -d` does, prints how to follow its log and how to stop it, and returns; `plugyard stop <ID>` shuts it down. `--detach` and `--rm` cannot be used together, since a charger in the background runs from its saved state. Its state is saved like that of any other charger: running the same charge point ID again brings the same charger back, and `plugyard rm <ID>` wipes it. `--name <name>` gives the charger its name. `--rm` saves nothing, for a throwaway charger. `-y` answers the question `site up` asks when the Chargerfile no longer fits the saved state. It also accepts `--speed N`, with the same meaning as on `site up`, `--password <password>` for HTTP Basic Auth, which falls back to the `PLUGYARD_CSMS_PASSWORD` environment variable so the password can stay off the command line, `--insecure-skip-verify`, and `--allow-upload <host>`, which may be repeated, and `--upload-insecure-skip-verify`, which mean what `uploads.allow` and `uploads.insecureSkipVerify` mean in a site file.
 

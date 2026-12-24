@@ -7,16 +7,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/logfile"
 	"github.com/Amraa1/plugyard/internal/names"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
@@ -38,106 +39,6 @@ func siteNameFromFlags(file, siteName string) (string, error) {
 	return name, nil
 }
 
-// desired is a charger as the files declare it.
-type desired struct {
-	ID string
-	// Name is the name the user gave, or empty.
-	Name string
-	Spec store.Spec
-}
-
-// plan is what bringing saved state in line with the files takes.
-type plan struct {
-	change store.Change
-	// confirm lists, per charge point ID, why saved state would be lost.
-	confirm [][2]string
-}
-
-// reconcile compares the chargers the files declare with the ones saved for
-// the site. others is the saved state of every site, used to keep names
-// unique on the machine.
-func reconcile(siteName string, want []desired, have []store.Charger, others []store.Site) (plan, error) {
-	var p plan
-	saved := map[string]store.Charger{}
-	for _, c := range have {
-		saved[c.ID] = c
-	}
-	wanted := map[string]bool{}
-	for _, d := range want {
-		wanted[d.ID] = true
-	}
-
-	// taken maps each name in use to where it is used.
-	taken := map[string]string{}
-	for _, s := range others {
-		if s.Meta.Name == siteName {
-			continue
-		}
-		for _, c := range s.Chargers {
-			taken[c.Name] = fmt.Sprintf("charger %s of site %s", c.ID, s.Meta.Name)
-		}
-	}
-	for _, c := range have {
-		if !wanted[c.ID] {
-			if c.State != nil {
-				p.confirm = append(p.confirm, [2]string{c.ID, "is no longer declared; its saved state will be deleted"})
-			}
-			p.change.Remove = append(p.change.Remove, c.ID)
-			continue
-		}
-		taken[c.Name] = "charger " + c.ID
-	}
-
-	// Names the user gave come first, so that a made-up name never takes
-	// one of them.
-	for _, d := range want {
-		if d.Name == "" {
-			continue
-		}
-		old, exists := saved[d.ID]
-		if exists && old.Name == d.Name {
-			continue
-		}
-		if where, used := taken[d.Name]; used {
-			return p, fmt.Errorf("the name %q is already used by %s", d.Name, where)
-		}
-		if exists {
-			delete(taken, old.Name)
-		}
-		taken[d.Name] = "charger " + d.ID
-	}
-
-	for _, d := range want {
-		old, exists := saved[d.ID]
-		name := d.Name
-		switch {
-		case name != "":
-		case exists:
-			name = old.Name
-		default:
-			name = names.Generate(func(n string) bool { _, used := taken[n]; return used })
-			taken[name] = "charger " + d.ID
-		}
-
-		if exists && old.State != nil {
-			before, after := len(old.Spec.Model.Connectors), len(d.Spec.Model.Connectors)
-			if before != after {
-				p.confirm = append(p.confirm, [2]string{d.ID, fmt.Sprintf("went from %s to %s; its saved state will be reset", countConnectors(before), countConnectors(after))})
-				p.change.Reset = append(p.change.Reset, d.ID)
-			}
-		}
-		p.change.Put = append(p.change.Put, store.Charger{ID: d.ID, Name: name, Power: !d.Spec.Declared.Stopped(), Spec: d.Spec})
-	}
-	return p, nil
-}
-
-func countConnectors(n int) string {
-	if n == 1 {
-		return "1 connector"
-	}
-	return fmt.Sprintf("%d connectors", n)
-}
-
 // stdin and stdinIsTerminal are variables so that tests can answer prompts.
 var (
 	stdin           io.Reader = os.Stdin
@@ -146,14 +47,14 @@ var (
 
 // confirmReset asks before saved state is lost. With yes it does not ask;
 // with nobody to ask it refuses.
-func confirmReset(out io.Writer, yes bool, confirm [][2]string) error {
+func confirmReset(out io.Writer, yes bool, confirm []operations.StateLoss) error {
 	if len(confirm) == 0 {
 		return nil
 	}
 	fmt.Fprintln(out, "The files no longer match the saved state of these chargers:")
 	rows := make([][]cell, 0, len(confirm))
 	for _, c := range confirm {
-		rows = append(rows, []cell{plain("  " + c[0]), plain(c[1])})
+		rows = append(rows, []cell{plain("  " + c.ID), plain(c.Reason)})
 	}
 	writeTable(out, rows)
 	if yes {
@@ -174,67 +75,6 @@ func confirmReset(out io.Writer, yes bool, confirm [][2]string) error {
 		return nil
 	}
 	return errors.New("nothing was changed and nothing was started")
-}
-
-// prepare brings the saved state of a site in line with what the files
-// declare, asking before any of it is lost, and returns the open store with
-// every declared charger marked to be powered on.
-func prepare(ctx context.Context, cmd *cobra.Command, dir string, meta store.Meta, want []desired, yes, memory bool) (*store.Store, error) {
-	if client, err := control.Probe(ctx, dir, meta.Name); err == nil {
-		client.Close()
-		return nil, fmt.Errorf("site %q: %w", meta.Name, control.ErrAlreadyRunning)
-	}
-	others, err := store.All(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	var st *store.Store
-	if memory {
-		if store.Exists(dir, meta.Name) {
-			return nil, fmt.Errorf("charger %s has saved state, which --rm would not use; remove it with \"plugyard rm %s\" or leave --rm out", meta.Name, meta.Name)
-		}
-		st, err = store.OpenMemory(meta.Name)
-	} else {
-		st, err = store.Open(dir, meta.Name)
-	}
-	if err != nil {
-		return nil, err
-	}
-	fail := func(err error) (*store.Store, error) {
-		st.Close()
-		return nil, err
-	}
-
-	old, err := st.Meta()
-	if err != nil {
-		return fail(err)
-	}
-	have, err := st.Chargers()
-	if err != nil {
-		return fail(err)
-	}
-	if len(have) > 0 && old.Implicit != meta.Implicit {
-		if old.Implicit {
-			return fail(fmt.Errorf("the name %q is taken by a charger started with \"plugyard run\"; remove it with \"plugyard rm %s\" or give the site another name", meta.Name, meta.Name))
-		}
-		return fail(fmt.Errorf("a site named %q already exists; use another charge point ID, or wipe the site with \"plugyard site down --reset -s %s\"", meta.Name, meta.Name))
-	}
-
-	p, err := reconcile(meta.Name, want, have, others)
-	if err != nil {
-		return fail(&UsageError{Err: err})
-	}
-	if err := confirmReset(cmd.OutOrStdout(), yes, p.confirm); err != nil {
-		return fail(err)
-	}
-	if err := st.Apply(p.change); err != nil {
-		return fail(err)
-	}
-	if err := st.SetMeta(meta); err != nil {
-		return fail(err)
-	}
-	return st, nil
 }
 
 // nonePoweredOn says that a site came up with nothing running.
@@ -393,4 +233,81 @@ func countChargers(n int) string {
 		return "1 charger"
 	}
 	return fmt.Sprintf("%d chargers", n)
+}
+
+func confirmChanges(out io.Writer, yes bool) func([]operations.StateLoss) error {
+	return func(losses []operations.StateLoss) error { return confirmReset(out, yes, losses) }
+}
+
+func reportStopped(out io.Writer, p *operations.Prepared, def operations.Definition) error {
+	if err := p.Store.Close(); err != nil {
+		return err
+	}
+	subject := fmt.Sprintf("site %s with %s", p.Site, countChargers(len(def.Chargers)))
+	siteArg := siteArgument(p.Site)
+	start := "plugyard site start -s " + siteArg
+	if def.Meta.Implicit {
+		subject = "charger " + p.Site
+		start = "plugyard start -s " + siteArg + " " + literalSelector(p.Chargers)
+	}
+	switch {
+	case p.Restored:
+		fmt.Fprintf(out, "Restored %s (stopped)\n", subject)
+	case p.Existing:
+		fmt.Fprintf(out, "The %s already exists (stopped)\n", subject)
+	default:
+		fmt.Fprintf(out, "Created %s (stopped)\n", subject)
+	}
+	for _, c := range def.Chargers {
+		if c.Spec.HasPassword {
+			if def.Meta.Implicit {
+				fmt.Fprintf(out, "The password is not saved. Set %s before starting.\n", passwordEnv)
+			} else {
+				fmt.Fprintln(out, "Passwords are read from the original site file at startup.")
+			}
+			break
+		}
+	}
+	if !def.Meta.Implicit && def.StartCount() == 0 {
+		selector := literalSelector(p.Chargers)
+		if selector == "" {
+			fmt.Fprintf(out, "All chargers are declared stopped. Start all with: plugyard start -s %s '*'\n", siteArg)
+			return nil
+		}
+		fmt.Fprintln(out, "All chargers are declared stopped. You can start one individually.")
+		start = "plugyard start -s " + siteArg + " " + selector
+	}
+	fmt.Fprintf(out, "Start with: %s\n", start)
+	return nil
+}
+
+// A selector matches both IDs and names. Prefer an ID when it is a
+// literal, unambiguous shell argument, otherwise use the saved name.
+func literalSelector(chargers []store.Charger) string {
+	counts := make(map[string]int)
+	for _, c := range chargers {
+		counts[c.ID]++
+		if c.Name != c.ID {
+			counts[c.Name]++
+		}
+	}
+	for _, c := range chargers {
+		for _, arg := range []string{c.ID, c.Name} {
+			if counts[arg] == 1 && names.Validate(arg) == nil {
+				return arg
+			}
+		}
+	}
+	return ""
+}
+
+func siteArgument(site string) string {
+	if names.Validate(site) == nil {
+		return site
+	}
+	escape := "'\\''"
+	if runtime.GOOS == "windows" {
+		escape = "''"
+	}
+	return "'" + strings.ReplaceAll(site, "'", escape) + "'"
 }
