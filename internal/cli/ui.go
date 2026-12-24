@@ -11,6 +11,10 @@ import (
 )
 
 func newUI() *cobra.Command {
+	return newUIWithOpener((*exec.Cmd).Run)
+}
+
+func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 	var port int
 	var noOpen bool
 	cmd := &cobra.Command{
@@ -43,7 +47,7 @@ func newUI() *cobra.Command {
 				fmt.Fprintf(out, "Open manually: %s\n", launch.File)
 			} else {
 				opened := make(chan error, 1)
-				go func() { opened <- browserCommand(launch.File).Run() }()
+				go func() { opened <- open(browserCommand(launch.File)) }()
 				select {
 				case err := <-launch.Done:
 					return err
