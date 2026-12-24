@@ -6,5 +6,5 @@ import (
 )
 
 func newBrowser(addr string) uilifecycle.Browser {
-	return webui.NewServer(addr, nil)
+	return webui.NewServer(addr, webui.Management())
 }

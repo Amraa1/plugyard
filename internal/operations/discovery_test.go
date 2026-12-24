@@ -83,3 +83,50 @@ func TestScopedInventory(t *testing.T) {
 		t.Fatalf("scoped inventory: %+v", got)
 	}
 }
+
+func TestReadInventoryIsolatesProcesses(t *testing.T) {
+	dir := socketDir(t)
+	for _, name := range []string{"old", "busy", "north", "south"} {
+		serve(t, dir, name, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" {
+				t.Errorf("unexpected %s", r.Method)
+			}
+			switch r.URL.Path {
+			case "/v1/info":
+				if name == "busy" {
+					http.Error(w, "busy", 503)
+					return
+				}
+				version := control.ProtocolVersion
+				if name == "old" {
+					version--
+				}
+				json.NewEncoder(w).Encode(control.Info{Site: name, Protocol: version, Chargers: 1})
+			case "/v1/chargers":
+				if name == "old" {
+					t.Error("read incompatible process")
+				}
+				json.NewEncoder(w).Encode([]map[string]any{{"site": name, "chargePointId": "CP-1", "powered": true, "state": "offline", "connectors": []map[string]any{{"state": "charging"}}}})
+			default:
+				t.Errorf("unexpected %s", r.URL)
+			}
+		})
+	}
+	sites, err := operations.ReadInventory(t.Context())
+	if err != nil || len(sites) != 4 {
+		t.Fatalf("%+v %v", sites, err)
+	}
+	counts := map[string]int{}
+	for _, s := range sites {
+		counts[s.Status]++
+		if s.Status == "running" && (len(s.Chargers) != 1 || s.Chargers[0].ID != "CP-1" || s.Chargers[0].Connection != "offline" || s.Chargers[0].Connectors[0].State != "charging") {
+			t.Errorf("%+v", s)
+		}
+	}
+	if counts["incompatible"] != 1 || counts["unresponsive"] != 1 || counts["running"] != 2 {
+		t.Fatal(counts)
+	}
+	if _, err := os.Stat(control.SocketPath(dir, "busy")); err != nil {
+		t.Fatal(err)
+	}
+}
