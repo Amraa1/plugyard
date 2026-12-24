@@ -1145,6 +1145,10 @@ These requirements extend the command reference and distribution rules above. Se
 | `plugyard ui stop` | Quit the UI server, equivalent to Quit in the browser or tray. |
 | `plugyard run <Chargerfile> --csms <url> --id <ID> --no-start` | Create a stopped charger in its implicit site without connecting. List it in `ps -a` and allow either interface to start it. |
 
+The first native `plugyard ui` stays in the foreground. Later launches for the same user and data directory reuse it and exit. If an explicit port is unavailable or differs from the running server's port, explain the conflict and leave the running server alone.
+
+Each launch creates a private, single-use [launch file](adr/0024-authorize-native-web-ui-launches.md). With `--no-open` or if opening the browser fails, print its location and the listener address. The file expires after two minutes. Status reports the address without issuing a browser session.
+
 Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
 
 ### Shared state and configuration
