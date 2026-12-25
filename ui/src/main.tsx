@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { LayoutGrid, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, Terminal } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "./button"
+import { Inventory } from "./inventory"
 import { ChargerArt } from "./charger-art"
 import { connect } from "./session"
 import "./style.css"
@@ -76,16 +77,18 @@ function App({ connected }: { connected: boolean }) {
           <span className="flex-1 text-sm font-medium md:border-l md:pl-4">Overview</span>
           <ThemeSwitcher />
         </header>
-        <main className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
-          <ChargerArt />
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to Plugyard</h1>
-          <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">{connected ? "Your local Web UI is ready." : "Run plugyard ui to open a connected tab."}</p>
-          <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-[var(--panel)] px-3.5 py-1.5">
-            <span className="size-1.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--tint)]" />
-            <code className="text-xs">{location.host}</code>
+        <Inventory connected={connected}>
+          <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
+            <ChargerArt />
+            <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to Plugyard</h1>
+            <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">{connected ? "Your local Web UI is ready." : "Run plugyard ui to open a connected tab."}</p>
+            <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-[var(--panel)] px-3.5 py-1.5">
+              <span className="size-1.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--tint)]" />
+              <code className="text-xs">{location.host}</code>
+            </div>
+            <code className="mt-5 text-xs text-[var(--muted)] md:hidden">{version}</code>
           </div>
-          <code className="mt-5 text-xs text-[var(--muted)] md:hidden">{version}</code>
-        </main>
+        </Inventory>
       </div>
     </div>
   )

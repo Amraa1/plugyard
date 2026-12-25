@@ -198,3 +198,25 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 	}
 	return json.NewDecoder(resp.Body).Decode(result)
 }
+
+// Observe reads one matching site's control channel without cleaning up a failed socket.
+func Observe(ctx context.Context, path string) (Info, []ChargerState, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	c, err := probe(ctx, path)
+	if err != nil {
+		return Info{}, nil, err
+	}
+	defer c.Close()
+	if c.Info.Site == "" || SocketPath(filepath.Dir(path), c.Info.Site) != path {
+		return Info{}, nil, fmt.Errorf("unexpected site identity")
+	}
+	if c.Info.Protocol != ProtocolVersion {
+		return c.Info, nil, &VersionError{Site: c.Info.Site, Protocol: c.Info.Protocol}
+	}
+	rows, err := c.Chargers(ctx)
+	if err == nil && len(rows) != c.Info.Chargers {
+		err = fmt.Errorf("incomplete inventory")
+	}
+	return c.Info, rows, err
+}
