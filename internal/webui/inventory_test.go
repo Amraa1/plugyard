@@ -2,13 +2,22 @@ package webui
 
 import (
 	"bufio"
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Amraa1/plugyard/internal/charger"
+	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
+	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/ev"
+	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/ocpp/v16"
+	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -149,4 +158,199 @@ func TestInventoryEventsSnapshotAndReconnect(t *testing.T) {
 	if event != "inventory" || !strings.Contains(data, `"name":"north"`) || !strings.Contains(data, `"CP-2"`) {
 		t.Fatalf("incremental event = %q data = %q", event, data)
 	}
+}
+
+func TestInventoryEventsTrackTransactionOutage(t *testing.T) {
+	dir, err := os.MkdirTemp("", "py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv(datadir.Env, dir)
+
+	csms := csmstest.Start(t)
+	m := &model.Model{
+		Vendor: "Acme", Name: "Wallbox", Firmware: "1.0",
+		Connectors: []model.Connector{{ID: 1, Type: "Type2", MaxPower: 7400}},
+		Config:     map[string]string{},
+		OnEvFull:   model.OnEvFullStop,
+		StartOn:    model.StartOnTap,
+	}
+	s, err := site.New(site.Config{
+		Name:   "North",
+		Timing: charger.Timing{CallTimeout: 2 * time.Second, Tick: 10 * time.Millisecond},
+	}, []site.Member{{ID: "CP-1", Name: "charger", Model: m, CSMS: charger.CSMS{URL: csms.URL()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_ = s.Run(runCtx, nil)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	csms.WaitForCalls(t, "CP-1", v16.ActionStatusNotification, 1)
+	controlServer, err := control.Serve(dir, s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controlServer.Close()
+
+	srv := NewServer("127.0.0.1:7082", Management())
+	defer srv.Close()
+	httpServer := httptest.NewUnstartedServer(srv)
+	httpServer.Start()
+	defer httpServer.Close()
+	srv.addr = strings.TrimPrefix(httpServer.URL, "http://")
+	_, key := readLaunch(t, srv)
+	token := srv.exchange(key)
+
+	openStream := func() (*http.Response, *bufio.Scanner) {
+		request, requestErr := http.NewRequest(http.MethodGet, httpServer.URL+"/_ui/events", nil)
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set("Accept", "text/event-stream")
+		response, requestErr := httpServer.Client().Do(request)
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		return response, bufio.NewScanner(response.Body)
+	}
+	first, firstScanner := openStream()
+	defer first.Body.Close()
+	second, secondScanner := openStream()
+	defer second.Body.Close()
+
+	readSnapshot := func(scanner *bufio.Scanner) {
+		event, data := "", ""
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if strings.HasPrefix(line, "data: ") {
+				data = strings.TrimPrefix(line, "data: ")
+			}
+			if line == "" && event == "snapshot" {
+				if !strings.Contains(data, `"CP-1"`) {
+					t.Fatalf("snapshot missing CP-1: %s", data)
+				}
+				return
+			}
+		}
+		t.Fatal("missing SSE snapshot")
+	}
+	readSnapshot(firstScanner)
+	readSnapshot(secondScanner)
+
+	client, err := control.Probe(context.Background(), dir, "North")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	soc := 0.5
+	results, err := client.Exec(context.Background(), control.ExecRequest{
+		ChargePointIDs: []string{"CP-1"}, Action: control.ActionPlug, Connector: 1, EV: ev.Overrides{SoC: &soc},
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("plug = %+v, %v", results, err)
+	}
+	results, err = client.Exec(context.Background(), control.ExecRequest{
+		ChargePointIDs: []string{"CP-1"}, Action: control.ActionTap, Connector: 1, Tag: "TAG-A",
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("tap = %+v, %v", results, err)
+	}
+	csms.WaitForCalls(t, "CP-1", v16.ActionStartTransaction, 1)
+
+	results, err = client.Exec(context.Background(), control.ExecRequest{
+		ChargePointIDs: []string{"CP-1"}, Action: control.ActionOffline, For: time.Hour,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("offline = %+v, %v", results, err)
+	}
+
+	waitForOffline := func(scanner *bufio.Scanner) {
+		event, data := "", ""
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case <-deadline:
+				t.Fatal("timed out waiting for offline inventory event")
+			default:
+			}
+			if !scanner.Scan() {
+				t.Fatal("SSE stream ended before offline inventory event")
+			}
+			line := scanner.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if strings.HasPrefix(line, "data: ") {
+				data = strings.TrimPrefix(line, "data: ")
+			}
+			if line == "" && event == "inventory" && strings.Contains(data, `"connection":"offline"`) {
+				return
+			}
+		}
+	}
+	waitForOffline(firstScanner)
+	waitForOffline(secondScanner)
+
+	results, err = client.Exec(context.Background(), control.ExecRequest{
+		ChargePointIDs: []string{"CP-1"}, Action: control.ActionOnline,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("online = %+v, %v", results, err)
+	}
+
+	waitForOnline := func(scanner *bufio.Scanner) {
+		event, data := "", ""
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case <-deadline:
+				t.Fatal("timed out waiting for recovered inventory event")
+			default:
+			}
+			if !scanner.Scan() {
+				t.Fatal("SSE stream ended before recovered inventory event")
+			}
+			line := scanner.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if strings.HasPrefix(line, "data: ") {
+				data = strings.TrimPrefix(line, "data: ")
+			}
+			if line == "" && event == "inventory" && strings.Contains(data, `"connection":"online"`) {
+				return
+			}
+		}
+	}
+	waitForOnline(firstScanner)
+	waitForOnline(secondScanner)
+
+	states, err := client.Chargers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range states {
+		if state.ChargePointID == "CP-1" {
+			if state.Connection != "online" {
+				t.Fatalf("recovered connection = %q", state.Connection)
+			}
+			if len(state.Connectors) == 0 || !state.Connectors[0].TransactionRunning {
+				t.Fatal("transaction ended after network recovery")
+			}
+			return
+		}
+	}
+	t.Fatal("CP-1 missing after network recovery")
 }
