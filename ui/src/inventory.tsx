@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { ChevronRight, CircleAlert, CircleCheck, Clock, PauseCircle, RefreshCw, WifiOff, Zap } from "lucide-react"
 import { Button } from "./button"
-import { managementRequest } from "./session"
+import { managementRequest, managementStream } from "./session"
 import "./inventory.css"
 
 type Connector = { evse: number; connector: number; state: string; fault?: boolean }
@@ -46,6 +46,8 @@ type Site = {
 }
 type Observation = Site & { observed: Date; stale?: boolean; previousReadings?: Charger[] }
 type Snapshot = { sites: Observation[]; time: Date }
+type InventorySnapshot = { revision: number; sites: Site[] }
+type InventoryDelta = { revision: number; removed?: string[]; upserted?: Site[] }
 
 function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
   const time = new Date()
@@ -66,9 +68,23 @@ function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
           stale: true,
         }
       }
+
       return { ...site, observed: time }
     }),
   }
+}
+
+function applyDelta(previous: Snapshot | undefined, delta: InventoryDelta): Snapshot {
+  if (!previous) return reconcile(delta.upserted ?? [])
+  const removed = new Set(delta.removed ?? [])
+  const upserted = new Map((delta.upserted ?? []).map((site) => [site.ref, site]))
+  const rows = previous.sites
+    .filter((site) => !removed.has(site.ref))
+    .map((site) => upserted.get(site.ref) ?? site)
+  for (const site of upserted.values()) {
+    if (!rows.some((row) => row.ref === site.ref)) rows.push(site)
+  }
+  return reconcile(rows, previous)
 }
 
 function displayName(site: Site) {
@@ -265,7 +281,45 @@ export function Inventory({ connected, children }: { connected: boolean; childre
     }
   }
   useEffect(() => {
-    if (connected) void refresh()
+    if (!connected) return
+    const controller = new AbortController()
+    let stopped = false
+    void refresh()
+    async function follow() {
+      while (!stopped) {
+        try {
+          await managementStream(
+            "/_ui/events",
+            (event, data) => {
+              if (event === "snapshot") {
+                const snapshot = data as InventorySnapshot
+                setSnapshot((previous) => reconcile(snapshot.sites, previous))
+                setFailed(false)
+                setBusy(false)
+              } else if (event === "inventory") {
+                setSnapshot((previous) => applyDelta(previous, data as InventoryDelta))
+                setFailed(false)
+              }
+            },
+            controller.signal,
+          )
+          if (!stopped) setFailed(true)
+        } catch (error) {
+          if (error instanceof Error && error.message === "unauthorized") {
+            setSnapshot(undefined)
+            setExpired(true)
+            return
+          }
+          if (!stopped) setFailed(true)
+        }
+        if (!stopped) await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
+    void follow()
+    return () => {
+      stopped = true
+      controller.abort()
+    }
   }, [connected])
   if (!connected) return <main className="flex flex-1">{children}</main>
   if (expired)

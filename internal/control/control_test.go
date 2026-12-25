@@ -100,6 +100,36 @@ func discover(t *testing.T, dataDir string) []*control.Client {
 	return clients
 }
 
+func TestSubscribeReceivesPowerChanges(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	startSite(t, dir, "depot-north", csms, "N-1")
+
+	client, err := control.Probe(ctx, dir, "depot-north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+
+	results, err := client.Power(ctx, control.PowerRequest{ChargePointIDs: []string{"N-1"}, Op: control.OpStop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !results[0].OK {
+		t.Fatalf("Power = %+v", results)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report the power change")
+	}
+}
+
 func TestDiscoverFindsRunningSites(t *testing.T) {
 	csms := csmstest.Start(t)
 	dir := shortTempDir(t)
@@ -188,6 +218,50 @@ func TestExecRunsAnActionAndReportsEachCharger(t *testing.T) {
 		t.Errorf("tap = %+v", results[0])
 	}
 	csms.WaitForCalls(t, "A", v16.ActionStartTransaction, 1)
+
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	results, err = client.Exec(ctx, control.ExecRequest{
+		ChargePointIDs: []string{"A"}, Action: control.ActionOffline, For: time.Hour,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("offline = %+v, %v", results, err)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report the outage")
+	}
+	states, err := client.Chargers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states[0].Connection != charger.Offline || !states[0].Connectors[0].TransactionRunning {
+		t.Fatalf("outage transaction state = %+v", states[0])
+	}
+	results, err = client.Exec(ctx, control.ExecRequest{
+		ChargePointIDs: []string{"A"}, Action: control.ActionOnline,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("online = %+v, %v", results, err)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report reconnect")
+	}
+	states, err = client.Chargers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states[0].Connectors[0].TransactionRunning {
+		t.Log("transaction remains active after reconnect")
+	} else {
+		t.Error("transaction ended during network recovery")
+	}
 
 	results, err = client.Exec(ctx, control.ExecRequest{
 		ChargePointIDs: []string{"A"}, Action: "dance", Connector: 1,

@@ -32,6 +32,9 @@ type Server struct {
 	path     string
 	listener net.Listener
 	http     *http.Server
+
+	subscriberMu sync.Mutex
+	subscribers  map[chan struct{}]struct{}
 }
 
 // Serve starts answering commands for s on its socket in dataDir. shutdown
@@ -62,11 +65,15 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	}
 	_ = os.Chmod(path, 0o600)
 
-	srv := &Server{site: s, shutdown: shutdown, path: path, listener: listener}
+	srv := &Server{
+		site: s, shutdown: shutdown, path: path, listener: listener,
+		subscribers: make(map[chan struct{}]struct{}),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/info", srv.handleInfo)
 	mux.HandleFunc("GET /v1/chargers", srv.handleChargers)
 	mux.HandleFunc("GET /v1/inspect", srv.handleInspect)
+	mux.HandleFunc("GET /v1/events", srv.handleEvents)
 	mux.HandleFunc("POST /v1/exec", srv.handleExec)
 	mux.HandleFunc("POST /v1/power", srv.handlePower)
 	mux.HandleFunc("POST /v1/shutdown", srv.handleShutdown)
@@ -83,7 +90,65 @@ func (srv *Server) Close() {
 	if err := srv.http.Shutdown(ctx); err != nil {
 		_ = srv.http.Close()
 	}
+	srv.subscriberMu.Lock()
+	for subscriber := range srv.subscribers {
+		delete(srv.subscribers, subscriber)
+		close(subscriber)
+	}
+	srv.subscriberMu.Unlock()
 	_ = os.Remove(srv.path)
+}
+
+func (srv *Server) broadcast() {
+	srv.subscriberMu.Lock()
+	defer srv.subscriberMu.Unlock()
+	for subscriber := range srv.subscribers {
+		select {
+		case subscriber <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming is unavailable.", http.StatusInternalServerError)
+		return
+	}
+	subscriber := make(chan struct{}, 1)
+	srv.subscriberMu.Lock()
+	srv.subscribers[subscriber] = struct{}{}
+	srv.subscriberMu.Unlock()
+	defer func() {
+		srv.subscriberMu.Lock()
+		delete(srv.subscribers, subscriber)
+		srv.subscriberMu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case _, ok := <-subscriber:
+			if !ok {
+				return
+			}
+			if _, err := w.Write([]byte("event: changed\ndata: {}\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-heartbeat.C:
+			if _, err := w.Write([]byte("event: ping\ndata: {}\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 func (srv *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
@@ -100,6 +165,7 @@ func (srv *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 
 func (srv *Server) handleShutdown(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, struct{}{})
+	srv.broadcast()
 	if srv.shutdown != nil {
 		// Answer first: shutting down closes this very connection.
 		go srv.shutdown()
@@ -152,6 +218,7 @@ func (srv *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
+	srv.broadcast()
 	writeJSON(w, results)
 }
 
@@ -225,6 +292,7 @@ func (srv *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
+	srv.broadcast()
 	writeJSON(w, results)
 }
 

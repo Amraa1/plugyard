@@ -83,11 +83,11 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
       await expect(page.getByText(/Show restart/)).toBeVisible()
       await expect(page.getByText(/Stale · Last seen/)).toBeVisible()
       await expect(page.getByText("CP-2", { exact: true })).toBeVisible()
-      await page.reload()
-      await expect(page.getByText("CP-2", { exact: true })).toBeVisible()
-      await expect(page.getByText(/Stale/)).toHaveCount(0)
-      await expect(page.getByText("CP-1", { exact: true })).toHaveCount(0)
       await page.unroute("**/_ui/inventory")
+      await page.reload()
+      await expect(page.getByText("CP-1", { exact: true }).first()).toBeVisible()
+      await expect(page.getByText(/Stale/)).toHaveCount(0)
+      await expect(page.getByText("CP-2", { exact: true })).toHaveCount(0)
     } finally {
       await cli("site", "stop", "-s", "North")
     }

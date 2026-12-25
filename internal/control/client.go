@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -24,6 +25,63 @@ type Client struct {
 	// Info describes the site behind the socket.
 	Info Info
 	http *http.Client
+}
+
+// Subscription follows control-channel changes for one running site.
+type Subscription struct {
+	Changes <-chan struct{}
+	cancel  context.CancelFunc
+	body    io.ReadCloser
+}
+
+// Subscribe opens a control-channel event stream for this running site.
+func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
+	subCtx, cancel := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(subCtx, http.MethodGet, "http://plugyard/v1/events", nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	response, err := c.http.Do(req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		cancel()
+		return nil, fmt.Errorf("site returned %s", response.Status)
+	}
+	changes := make(chan struct{}, 1)
+	subscription := &Subscription{Changes: changes, cancel: cancel, body: response.Body}
+	go func() {
+		defer close(changes)
+		defer response.Body.Close()
+		scanner := bufio.NewScanner(response.Body)
+		event := ""
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if line == "" {
+				if event == "changed" {
+					select {
+					case changes <- struct{}{}:
+					default:
+					}
+				}
+				event = ""
+			}
+		}
+	}()
+	return subscription, nil
+}
+
+// Close stops following control-channel changes.
+func (s *Subscription) Close() {
+	s.cancel()
+	_ = s.body.Close()
 }
 
 func newHTTPClient(path string) *http.Client {
@@ -162,6 +220,11 @@ func (c *Client) Shutdown(ctx context.Context) error {
 // under dataDir.
 func Probe(ctx context.Context, dataDir, siteName string) (*Client, error) {
 	return probe(ctx, SocketPath(dataDir, siteName))
+}
+
+// ProbePath returns a client for a running site's known control socket path.
+func ProbePath(ctx context.Context, path string) (*Client, error) {
+	return probe(ctx, path)
 }
 
 // Close releases the client's connection.

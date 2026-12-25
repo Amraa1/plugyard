@@ -37,13 +37,13 @@ test("launch authorizes one tab and reuses the server after the tab closes", asy
       const page = await context.newPage()
       await page.goto(message.match(/file:\/\/\S+\.html/)![0])
       await page.waitForURL(origin + "/")
-      await expect(page.getByText("Your local Web UI is ready.")).toBeVisible()
+      await expect(page.getByText(/Your local Web UI is ready\./)).toBeVisible()
       return page
     }
 
     const first = await launch(output)
     await first.reload()
-    await expect(first.getByText("Your local Web UI is ready.")).toBeVisible()
+    await expect(first.getByText(/Your local Web UI is ready\./)).toBeVisible()
     const other = await context.newPage()
     await other.goto(origin)
     await expect(other.getByText("Run plugyard ui to open a connected tab.")).toBeVisible()

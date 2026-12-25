@@ -1,17 +1,32 @@
 package webui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
+	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // Management is mounted only behind Server's browser session checks.
 func Management() http.Handler {
+	live := &liveInventory{
+		subscribers: make(map[chan inventoryEvent]struct{}),
+		sources:     make(map[string]*control.Subscription),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_ui/inventory", func(w http.ResponseWriter, r *http.Request) {
-		sites, err := operations.ReadInventory(r.Context())
+		sites, err := live.refresh(r.Context())
 		if err != nil {
 			http.Error(w, "Unable to read the local inventory.", http.StatusServiceUnavailable)
 			return
@@ -19,5 +34,296 @@ func Management() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(sites)
 	})
-	return mux
+	mux.HandleFunc("GET /_ui/events", live.serveEvents)
+	return &inventoryManagement{Handler: mux, live: live}
+}
+
+type inventoryManagement struct {
+	http.Handler
+	live *liveInventory
+}
+
+func (m *inventoryManagement) Close() { m.live.close() }
+
+type inventoryEvent struct {
+	name string
+	data inventoryEventData
+}
+
+type inventoryEventData struct {
+	Revision uint64                     `json:"revision"`
+	Sites    []operations.InventorySite `json:"sites"`
+	Removed  []string                   `json:"removed,omitempty"`
+	Upserted []operations.InventorySite `json:"upserted,omitempty"`
+}
+
+type liveInventory struct {
+	mu          sync.Mutex
+	revision    uint64
+	sites       []operations.InventorySite
+	subscribers map[chan inventoryEvent]struct{}
+	ticker      *time.Ticker
+	stop        chan struct{}
+	closeOnce   sync.Once
+	startOnce   sync.Once
+	sources     map[string]*control.Subscription
+}
+
+func (l *liveInventory) start() {
+	l.startOnce.Do(func() {
+		l.ticker = time.NewTicker(5 * time.Second)
+		l.stop = make(chan struct{})
+		l.syncSources(context.Background())
+		go l.reconcile()
+	})
+}
+
+func (l *liveInventory) syncSources(ctx context.Context) {
+	dir, err := datadir.Path()
+	if err != nil {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	wanted := make(map[string]struct{})
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".sock") {
+			continue
+		}
+		ref := strings.TrimSuffix(name, ".sock")
+		if !datadir.IsSiteRef(ref) {
+			continue
+		}
+		wanted[filepath.Join(dir, name)] = struct{}{}
+	}
+
+	l.mu.Lock()
+	for path, subscription := range l.sources {
+		if _, ok := wanted[path]; ok {
+			continue
+		}
+		subscription.Close()
+		delete(l.sources, path)
+	}
+	existing := make(map[string]struct{}, len(l.sources))
+	for path := range l.sources {
+		existing[path] = struct{}{}
+	}
+	l.mu.Unlock()
+
+	for path := range wanted {
+		if _, ok := existing[path]; ok {
+			continue
+		}
+		client, err := control.ProbePath(ctx, path)
+		if err != nil {
+			continue
+		}
+		subscription, err := client.Subscribe(ctx)
+		client.Close()
+		if err != nil {
+			continue
+		}
+		l.mu.Lock()
+		if l.stop == nil {
+			subscription.Close()
+			l.mu.Unlock()
+			continue
+		}
+		l.sources[path] = subscription
+		l.mu.Unlock()
+		go func(changes <-chan struct{}) {
+			for {
+				if _, ok := <-changes; !ok {
+					return
+				}
+				_, _ = l.refresh(context.Background())
+			}
+		}(subscription.Changes)
+	}
+}
+
+func (l *liveInventory) close() {
+	l.closeOnce.Do(func() {
+		l.mu.Lock()
+		if l.ticker != nil {
+			l.ticker.Stop()
+		}
+		if l.stop != nil {
+			close(l.stop)
+		}
+		for subscriber := range l.subscribers {
+			delete(l.subscribers, subscriber)
+			close(subscriber)
+		}
+		for path, subscription := range l.sources {
+			subscription.Close()
+			delete(l.sources, path)
+		}
+		l.mu.Unlock()
+	})
+}
+
+func (l *liveInventory) reconcile() {
+	for {
+		select {
+		case <-l.ticker.C:
+			l.syncSources(context.Background())
+			_, _ = l.refresh(context.Background())
+		case <-l.stop:
+			return
+		}
+	}
+}
+
+func (l *liveInventory) refresh(ctx context.Context) ([]operations.InventorySite, error) {
+	sites, err := operations.ReadInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if reflect.DeepEqual(l.sites, sites) {
+		return copySites(l.sites), nil
+	}
+	previous := make(map[string]operations.InventorySite, len(l.sites))
+	for _, site := range l.sites {
+		previous[site.Ref] = site
+	}
+	current := make(map[string]operations.InventorySite, len(sites))
+	for _, site := range sites {
+		current[site.Ref] = site
+	}
+	removed := make([]string, 0)
+	upserted := make([]operations.InventorySite, 0)
+	for ref := range previous {
+		if _, ok := current[ref]; !ok {
+			removed = append(removed, ref)
+		}
+	}
+	sort.Strings(removed)
+	for _, site := range sites {
+		before, exists := previous[site.Ref]
+		if !exists || !reflect.DeepEqual(before, site) {
+			upserted = append(upserted, site)
+		}
+	}
+	l.sites = copySites(sites)
+	l.revision++
+	event := inventoryEvent{name: "inventory", data: inventoryEventData{
+		Revision: l.revision,
+		Removed:  removed,
+		Upserted: upserted,
+	}}
+	for subscriber := range l.subscribers {
+		select {
+		case subscriber <- event:
+		default:
+			select {
+			case <-subscriber:
+			default:
+			}
+			select {
+			case subscriber <- inventoryEvent{name: "snapshot", data: inventoryEventData{
+				Revision: l.revision,
+				Sites:    copySites(l.sites),
+			}}:
+			default:
+			}
+		}
+	}
+	return copySites(l.sites), nil
+}
+
+func copySites(sites []operations.InventorySite) []operations.InventorySite {
+	result := make([]operations.InventorySite, len(sites))
+	copy(result, sites)
+	for i := range result {
+		result[i].Chargers = append([]operations.InventoryCharger(nil), sites[i].Chargers...)
+	}
+	return result
+}
+
+func (l *liveInventory) serveEvents(w http.ResponseWriter, r *http.Request) {
+	l.start()
+	sites, revision, subscriber, err := l.subscribe(r.Context())
+	if err != nil {
+		http.Error(w, "Unable to read the local inventory.", http.StatusServiceUnavailable)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming is unavailable.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	_ = writeInventoryEvent(w, flusher, inventoryEvent{name: "snapshot", data: inventoryEventData{
+		Revision: revision,
+		Sites:    sites,
+	}})
+	defer func() {
+		l.mu.Lock()
+		delete(l.subscribers, subscriber)
+		l.mu.Unlock()
+	}()
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case event, ok := <-subscriber:
+			if !ok {
+				return
+			}
+			_ = writeInventoryEvent(w, flusher, event)
+		case <-heartbeat.C:
+			_ = writeInventoryEvent(w, flusher, inventoryEvent{name: "ping", data: inventoryEventData{Revision: l.currentRevision()}})
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func (l *liveInventory) currentRevision() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.revision
+}
+
+func (l *liveInventory) subscribe(ctx context.Context) ([]operations.InventorySite, uint64, chan inventoryEvent, error) {
+	if _, err := l.refresh(ctx); err != nil {
+		return nil, 0, nil, err
+	}
+	subscriber := make(chan inventoryEvent, 4)
+	l.mu.Lock()
+	l.subscribers[subscriber] = struct{}{}
+	sites := copySites(l.sites)
+	revision := l.revision
+	l.mu.Unlock()
+	return sites, revision, subscriber, nil
+}
+
+func writeInventoryEvent(w http.ResponseWriter, flusher http.Flusher, event inventoryEvent) error {
+	data, err := json.Marshal(event.data)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte("event: " + event.name + "\n")); err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte("data: " + string(data) + "\n")); err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte("id: " + strconv.FormatUint(event.data.Revision, 10) + "\n\n")); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
 }

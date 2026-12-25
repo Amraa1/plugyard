@@ -138,4 +138,7 @@ func (s *Server) Close() {
 	for token := range s.launches {
 		s.removeLaunch(token)
 	}
+	if closer, ok := s.management.(interface{ Close() }); ok {
+		closer.Close()
+	}
 }
