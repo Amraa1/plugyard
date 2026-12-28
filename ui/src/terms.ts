@@ -10,6 +10,8 @@ export const terms = {
   ps: "plugyard ps -a",
   siteUp: "plugyard site up",
   run: "plugyard run",
+  runPassword: "plugyard run --password",
+  exampleID: "CP-1",
   help: "plugyard --help",
   ocpp: "OCPP",
   ws: "ws://",

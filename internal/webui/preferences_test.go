@@ -220,7 +220,7 @@ func TestPreferencesReachOtherTabs(t *testing.T) {
 func TestPageAddresses(t *testing.T) {
 	b := openTab(t, t.TempDir())
 	for path, status := range map[string]int{
-		"/": 200, "/preferences": 200, "/help": 200,
+		"/": 200, "/create": 200, "/preferences": 200, "/help": 200,
 		"/settings": 404, "/help/": 404, "/preferences/x": 404, "/index.html": 404,
 	} {
 		res := b.do("GET", path, "")
