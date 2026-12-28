@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Play, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
+import { Play, PowerOff, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -14,7 +14,7 @@ import { terms } from "./terms"
 
 const text = messages.lifecycle
 
-export type Op = "start" | "stop" | "restart" | "remove"
+export type Op = "start" | "stop" | "restart" | "remove" | "kill"
 // An action on a whole site, or on chargers of one or more sites.
 export type Action = { op: Op; site: string } | { op: Op; chargers: ChargerRef[] }
 type Target = { site: Site; charger: Charger }
@@ -111,7 +111,7 @@ function Consequences({ op, whole, sites }: { op: Op; whole: boolean; sites: Sit
     <>
       {unsaved.length < sites.length && (
         <p>
-          {op === "stop" ? text.stopKeeps : op === "restart" ? text.restartBoots
+          {op === "stop" ? text.stopKeeps : op === "kill" ? text.killDrops : op === "restart" ? text.restartBoots
             : <Rich text={text.removeDeletes} values={{ command: <code>{terms.siteUp}</code> }} />}
         </p>
       )}
@@ -221,9 +221,10 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
   )
 }
 
-const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2 }
+const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2, kill: PowerOff }
 
 // The actions that would change at least one of the chargers.
+// Cutting the power is a simulated interruption, offered where asked for.
 export function Actions({ label, names, chargers, only = ["start", "stop", "restart", "remove"], busy, onAct }: {
   label: string; names: Record<Op, string>; chargers: Charger[]; only?: Op[]; busy: boolean; onAct: (op: Op) => void
 }) {

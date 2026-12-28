@@ -1218,6 +1218,13 @@ The details of a running charger hold what a driver can do at each connector: pl
 - Disable what cannot work and explain why: plugging in while another connector of the EVSE has an EV, stopping without a transaction, and unlocking during a transaction on an OCPP 2.0.1 charger. Say that unlocking an OCPP 1.6 charger ends its transaction.
 - Offer no actions on a stopped charger or on stale readings.
 
+### Faults and interruptions
+
+The details of a running charger also interrupt it, in a part that is closed at first. A connector and the whole charger can each report and clear a fault, with the kinds and details of `plugyard exec <charger> fault`. The charger can go offline, for a time or until it is brought back, and online again. It can reboot, and the next firmware or diagnostics step can fail.
+
+- Tell apart an orderly reboot, which ends transactions, and a power cut, which does what `plugyard kill` does. A power cut leaves the charger off, so confirm it like the [lifecycle actions](#lifecycle-actions).
+- Offer the firmware signature check on OCPP 2.0.1 chargers only, and say so on the others.
+
 ### Creating a standalone charger
 
 **Create** in the header opens a form at its own address. It asks for a charge point ID, CSMS URL and model, with name, simulation speed and TLS verification as advanced settings. The URL and the order of the models come from the [preferences](#workspace-and-preferences). The model decides the OCPP version.

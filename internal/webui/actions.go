@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
+	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/charger/core"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
@@ -19,6 +21,7 @@ const refused operations.Outcome = "refused"
 
 var browserActions = []string{
 	control.ActionPlug, control.ActionUnplug, control.ActionTap, control.ActionStop, control.ActionUnlock,
+	control.ActionFault, control.ActionClear, control.ActionOffline, control.ActionOnline, control.ActionReboot, control.ActionFail,
 }
 
 type chargerAction struct {
@@ -30,6 +33,11 @@ type chargerAction struct {
 	// Preset names an EV of the site file. EV describes one instead.
 	Preset string          `json:"preset"`
 	EV     *preferences.EV `json:"ev"`
+	Fault  charger.Fault   `json:"fault"`
+	// Seconds is how long an offline action lasts, or 0 for until online.
+	Seconds int `json:"seconds"`
+	// Fail is the firmware or diagnostics step that fails next.
+	Fail string `json:"fail"`
 }
 
 // servePresets names the EVs that a site file defines.
@@ -55,6 +63,7 @@ func (l *liveInventory) serveAction(w http.ResponseWriter, r *http.Request) {
 		}
 		exec := control.ExecRequest{
 			Action: request.Action, EVSE: request.EVSE, Connector: request.Connector, Tag: request.Tag, EVPreset: request.Preset,
+			Fault: request.Fault, For: time.Duration(request.Seconds) * time.Second, Fail: request.Fail,
 		}
 		if request.EV != nil {
 			var err error

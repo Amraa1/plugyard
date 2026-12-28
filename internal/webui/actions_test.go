@@ -3,6 +3,7 @@ package webui
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Amraa1/plugyard/internal/control"
 )
@@ -19,6 +20,29 @@ func TestActionsReachOneConnectorOfTheNamedCharger(t *testing.T) {
 	expect(t, got["results"], `[{"site":"North","id":"CP-1","outcome":"succeeded","message":"EV plugged in (60 kWh, 20%)"}]`)
 	if north.requests() != "plug:CP-1:2/1:" || south.requests() != "" {
 		t.Errorf("North was asked %q, South %q", north.requests(), south.requests())
+	}
+}
+
+func TestInterruptionsKeepTheirDetails(t *testing.T) {
+	var asked control.ExecRequest
+	north := &process{name: "North", chargers: twoChargers, exec: func(req control.ExecRequest) []control.ExecResult {
+		asked = req
+		return []control.ExecResult{{ChargePointID: "CP-1", OK: true, Message: "done"}}
+	}}
+	b, _ := lifecycleTab(t, north)
+	const target = `"chargers":[{"site":"North","id":"CP-1"}]`
+	b.send("/_ui/chargers/action", `{"action":"offline","seconds":90,`+target+`}`, http.StatusOK)
+	if asked.Action != control.ActionOffline || asked.For != 90*time.Second {
+		t.Errorf("offline: %+v", asked)
+	}
+	b.send("/_ui/chargers/action", `{"action":"fail","fail":"upload",`+target+`}`, http.StatusOK)
+	if asked.Action != control.ActionFail || asked.Fail != "upload" {
+		t.Errorf("fail: %+v", asked)
+	}
+	b.send("/_ui/chargers/action",
+		`{"action":"fault","fault":{"kind":"other","info":"RCD","vendorCode":"E42","stopsCharging":false},"evse":2,"connector":1,`+target+`}`, http.StatusOK)
+	if f := asked.Fault; f.Kind != "other" || f.Info != "RCD" || f.VendorCode != "E42" || f.StopsCharging == nil || *f.StopsCharging || asked.EVSE != 2 {
+		t.Errorf("fault: %+v", asked)
 	}
 }
 
