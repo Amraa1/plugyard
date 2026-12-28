@@ -29,6 +29,8 @@ type Values struct {
 	Protocol string `json:"protocol"`
 	// ChargerView is how the Chargers page lists chargers.
 	ChargerView string `json:"chargerView"`
+	// Guide is whether Overview offers the guide to a first charge.
+	Guide string `json:"guide"`
 	// Tags and EVs are the test tags and EVs that the Web UI offers by name.
 	Tags []Tag `json:"tags"`
 	EVs  []EV  `json:"evs"`
@@ -147,7 +149,7 @@ func (s *Store) load() (fields map[string]json.RawMessage, damaged bool, err err
 }
 
 func (s *Store) reading(fields map[string]json.RawMessage, damaged bool) Reading {
-	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table", Tags: []Tag{}, EVs: []EV{}}
+	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table", Guide: "offered", Tags: []Tag{}, EVs: []EV{}}
 	for name, raw := range fields {
 		v.set(name, raw)
 	}
@@ -220,6 +222,8 @@ func (v *Values) set(name string, raw json.RawMessage) string {
 		return choose(&v.Sidebar, "expanded", "collapsed")
 	case "chargerView":
 		return choose(&v.ChargerView, "table", "cards")
+	case "guide":
+		return choose(&v.Guide, "offered", "dismissed")
 	case "protocol":
 		return choose(&v.Protocol, "1.6", "2.0.1")
 	case "csmsUrl":

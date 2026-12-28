@@ -39,7 +39,7 @@ let last: { key: string; value: Details; at: Date } | undefined
 // useDetails reads one charger again and again while the tab is visible,
 // because the inventory carries states but no meter readings. The last
 // readings stay when the charger cannot be read.
-function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => void) {
+export function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => void) {
   const key = chargerKey({ site, id })
   const [details, setDetails] = useState(() => (last?.key === key ? last : undefined))
   const [problem, setProblem] = useState<"gone" | "unread">()

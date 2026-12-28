@@ -1242,6 +1242,15 @@ A selection in the charger list takes the lifecycle actions, a power cut, and th
 - Before running, list every charger by site with its state at that connector. Say which are stopped, have no such connector or have an active transaction. The preview follows the live state.
 - A charger that cannot take the action does not hold back the others. Name each one that failed, was refused by the CSMS or could not be confirmed, with its reason. Nothing is rolled back, and the selection stays for the next action.
 
+### First charge
+
+The page First charge takes one charger through a whole transaction. The welcome page, Help and the command palette open it. Overview offers it until it is dismissed or completed, which the preferences remember.
+
+- Take the steps from the state of the charger and never from what was pressed: set up, boot and register, plug in, present a tag, charge, and unplug. An action from the CLI or from the CSMS moves the guide on as well. A charger that loses its registration goes back to that step.
+- Set up through the usual form, or choose an existing charger.
+- For a charger that is not registered, say why: stopped, offline, connecting, waiting, or refused by the CSMS. Offer to try again, which restarts it after the usual confirmation, and to show its log. List its recent failures from the log, without credentials.
+- A charger that the guide created can be corrected while it is not registered. Saving replaces it along with its state. The server only replaces standalone chargers, and checks the new settings before it deletes anything.
+
 ### Command palette
 
 Ctrl+K or Cmd+K, or the search button in the header, opens a palette over any page.

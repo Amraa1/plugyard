@@ -2,10 +2,12 @@ package webui
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
 
+	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -89,5 +91,53 @@ func TestCreateSavesAStoppedChargerOnce(t *testing.T) {
 	expect(t, b.send("/_ui/chargers", taken, http.StatusUnprocessableEntity)["errors"], `{"name":"taken"}`)
 	if again, _ := store.All(dir); len(again) != 1 || again[0].Chargers[0].Spec.CSMSURL != c.Spec.CSMSURL {
 		t.Errorf("saved after conflicts: %+v", again)
+	}
+}
+
+func TestCorrectingAChargerReplacesOnlyAStandaloneOne(t *testing.T) {
+	b, dir := lifecycleTab(t)
+	form := func(id, url, replaces string) string {
+		return fmt.Sprintf(`{"id":%q,"csmsUrl":%q,"model":%q,"name":"","speed":"1","replaces":%q}`, id, url, model.Generics()[0].ID, replaces)
+	}
+	address := func(id string) string {
+		saved, issue := store.Observe(t.Context(), store.Path(dir, id))
+		if issue != "" {
+			return ""
+		}
+		return saved.Chargers[0].Spec.CSMSURL
+	}
+	b.send("/_ui/chargers", form("CP-1", "ws://localhost:1", ""), http.StatusOK)
+	b.send("/_ui/chargers", form("CP-1", "ws://localhost:2", ""), http.StatusConflict)
+	// Settings that cannot work delete nothing.
+	b.send("/_ui/chargers", form("CP-1", "http://localhost:2", "CP-1"), http.StatusUnprocessableEntity)
+	if got := address("CP-1"); got != "ws://localhost:1" {
+		t.Fatalf("address = %q", got)
+	}
+	b.send("/_ui/chargers", form("CP-1", "ws://localhost:2", "CP-1"), http.StatusOK)
+	if got := address("CP-1"); got != "ws://localhost:2" {
+		t.Errorf("address = %q", got)
+	}
+	// Another charger is in the way of the new ID.
+	b.send("/_ui/chargers", form("CP-2", "ws://localhost:1", ""), http.StatusOK)
+	b.send("/_ui/chargers", form("CP-2", "ws://localhost:3", "CP-1"), http.StatusConflict)
+	if address("CP-1") == "" || address("CP-2") != "ws://localhost:1" {
+		t.Error("a conflict changed a charger")
+	}
+	b.send("/_ui/chargers", form("CP-3", "ws://localhost:3", "CP-1"), http.StatusOK)
+	if address("CP-1") != "" || address("CP-3") == "" {
+		t.Error("the corrected ID did not replace the old one")
+	}
+	// A site from a file is not the guide's to replace.
+	site, err := store.Open(dir, "Depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := site.Apply(store.Change{Put: []store.Charger{{ID: "D-1", Name: "one"}}}); err != nil {
+		t.Fatal(err)
+	}
+	site.Close()
+	b.send("/_ui/chargers", form("CP-4", "ws://localhost:3", "Depot"), http.StatusConflict)
+	if !store.Exists(dir, "Depot") || store.Exists(dir, "CP-4") {
+		t.Error("a site from a file was replaced")
 	}
 }

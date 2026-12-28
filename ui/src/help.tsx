@@ -1,7 +1,8 @@
-import { ExternalLink } from "lucide-react"
+import { ExternalLink, Route } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { format, messages } from "./messages"
+import { PageLink, type Address } from "./router"
 import { terms } from "./terms"
 
 const text = messages.help
@@ -13,10 +14,23 @@ const commands = [
   [terms.help, text.all],
 ]
 
-export function Help({ version }: { version: string }) {
+export function Help({ version, navigate }: { version: string; navigate?: (to: Address) => void }) {
   return (
     <div className="page">
       <h1>{messages.pages.help}</h1>
+      {navigate && (
+        <Card>
+          <CardHeader>
+            <CardTitle><h2>{messages.pages.guide}</h2></CardTitle>
+            <CardDescription>{format(messages.guide.intro, { csms: terms.csms })}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline" size="sm">
+              <PageLink page="guide" navigate={navigate}><Route />{messages.guide.open}</PageLink>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle><h2>{text.docs}</h2></CardTitle>

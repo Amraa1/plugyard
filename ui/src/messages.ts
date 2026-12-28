@@ -1,7 +1,7 @@
 // All English interface text. Names in braces are filled in by the caller, so
 // that commands and protocol names from terms.ts stay out of translation.
 export const messages = {
-  pages: { overview: "Overview", chargers: "Chargers", create: "Create charger", logs: "Logs", preferences: "Preferences", help: "Help" },
+  pages: { overview: "Overview", chargers: "Chargers", create: "Create charger", guide: "First charge", logs: "Logs", preferences: "Preferences", help: "Help" },
   shell: {
     title: "{page} · {product}",
     skip: "Skip to content",
@@ -71,6 +71,7 @@ export const messages = {
   },
   create: {
     action: "Create",
+    correct: "Correct the settings of {id}. Saving replaces the charger, along with its state and log.",
     intro: "A standalone charger gets a site of its own, named after its charge point ID.",
     charger: "Charger",
     id: "Charge point ID",
@@ -412,6 +413,50 @@ export const messages = {
       "internal-error": "Internal error", "reader-failure": "Reader failure", "weak-signal": "Weak signal",
       "local-list-conflict": "Local list conflict", "reset-failure": "Reset failure", "other": "Other",
     },
+  },
+  guide: {
+    offer: "New to {product}? Let it take you through one charge.",
+    open: "Start a first charge",
+    intro: "Take one charger from its first boot to a finished transaction, and see what your {csms} receives.",
+    dismiss: "Not now",
+    progress: "Step {number} of {count}: {step}",
+    complete: "Your first charge is complete.",
+    steps: {
+      setup: "Set up a charger", boot: "Boot and register", plug: "Plug in an EV", tag: "Present a tag", charge: "Charge", unplug: "Unplug",
+    },
+    done: "Done",
+    current: "Now",
+    setup: "Create a charger with the address of your {csms}, or use one that you have.",
+    create: "Create a charger",
+    existing: "Existing charger",
+    choose: "Choose a charger",
+    use: "Use this charger",
+    other: "Use another charger",
+    gone: "{id} is gone. Choose another charger.",
+    reading: "Reading the charger…",
+    unread: "The charger does not answer. This page goes on as soon as it does.",
+    stopped: "{id} is stopped. Start it to connect to your {csms}.",
+    start: "Start charger",
+    offline:
+      "{id} cannot reach {endpoint}. Check that your {csms} runs and that the address is right. The charger keeps trying by itself. If you took it offline yourself, bring it back online.",
+    online: "Go online",
+    connecting: "{id} is connecting to {endpoint}. This takes a moment.",
+    waiting: "{id} is connected and waits for the answer to its {message}.",
+    refused:
+      "Your {csms} answered {status}. Most systems refuse a charge point ID that they do not know: add {id} there. The charger asks again by itself.",
+    retry: "Try again now",
+    edit: "Edit settings",
+    log: "Show log",
+    plug: "{id} is registered. Plug a simulated EV into {evse} {number}.",
+    tag: "The EV is plugged in. Present a tag that your {csms} accepts, and the transaction starts.",
+    faulted: "This connector has a fault. Clear it on the page of the charger to go on.",
+    charging: "The transaction runs and energy flows. Your {csms} receives meter values. Stop charging when you have seen enough.",
+    idle: "The transaction runs, but no energy flows now.",
+    unplug: "The transaction has ended. Take out the cable to free the connector.",
+    finished: "Your {csms} has the whole transaction now, from the first tag to the last meter value.",
+    see: "Open {id}",
+    again: "Start over",
+    problems: "What went wrong ({count})",
   },
   palette: {
     open: "Search and act",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { ChargerArt } from "./charger-art"
 import { ChargersPage, useChargerList } from "./chargers"
 import { CreatePage } from "./create"
 import { ChargerPage } from "./details"
+import { Guide, noGuide, type GuideState } from "./guide"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
 import { ReportNotice, useLifecycle } from "./lifecycle"
@@ -93,7 +94,7 @@ function Navigation({ page: address, navigate, collapsed }: {
   )
 }
 
-function Welcome({ connected }: { connected: boolean }) {
+function Welcome({ connected, navigate }: { connected: boolean; navigate?: (to: Address) => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
       <ChargerArt />
@@ -103,6 +104,9 @@ function Welcome({ connected }: { connected: boolean }) {
       <p className="mt-3 text-sm text-muted-foreground sm:text-base">
         {connected ? messages.welcome.ready : format(messages.welcome.disconnected, { command: terms.ui })}
       </p>
+      {navigate && (
+        <Button asChild className="mt-6"><PageLink page="guide" navigate={navigate}><Route />{messages.guide.open}</PageLink></Button>
+      )}
       <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-muted px-3.5 py-1.5">
         <span className="size-1.5 rounded-full bg-primary ring-4 ring-tint" />
         <code className="text-xs">{location.host}</code>
@@ -136,6 +140,12 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     onExpired: expire,
   })
 
+  const [guide, setGuide] = useState<GuideState>(noGuide)
+  // Creating belongs to the guide only while that page is open.
+  useEffect(() => {
+    if (page !== "create") setGuide((previous) => (previous.creating ? { ...previous, creating: undefined } : previous))
+  }, [page])
+
   const title = typeof page === "string" ? messages.pages[page] : format(messages.details.title, page)
   useEffect(() => {
     document.title = format(text.title, { page: title, product: terms.product })
@@ -152,7 +162,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   )
 
   let content: ReactNode
-  if (page === "help") content = <Help version={version} />
+  if (page === "help") content = <Help version={version} navigate={connected && !expired ? navigate : undefined} />
   else if (!connected) content = <Welcome connected={false} />
   else if (page === "preferences") {
     // Stays after the session expires, so unsaved edits can still be copied.
@@ -161,17 +171,27 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
       : <div className="page"><h1>{title}</h1></div>
   } else if (page === "create") {
     content = (
-      <CreatePage defaults={snapshot?.values} onExpired={expire} onCancel={() => navigate("overview")}
-        onCreated={(ref, report) => {
+      <CreatePage defaults={snapshot?.values} corrected={guide.creating === "correct" ? guide.values : undefined}
+        onExpired={expire} onCancel={() => navigate(guide.creating ? "guide" : "overview")}
+        onCreated={(ref, report, site, values) => {
           inventory.select(ref)
           inventory.setReport(report)
           void inventory.refresh()
-          navigate("overview")
+          // A standalone charger has a site of its own name.
+          if (guide.creating) setGuide({ charger: { site, id: site }, values })
+          navigate(guide.creating ? "guide" : "overview")
         }} />
     )
   } else if (expired) content = null
   else if (typeof page === "object") {
     content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+  } else if (page === "guide") {
+    content = (
+      <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} navigate={navigate}
+        onDismiss={() => {
+          if (preferences.guide !== "dismissed") void preferences.choose({ guide: "dismissed" })
+        }} />
+    )
   } else if (page === "logs") content = <LogsPage state={inventory} />
   else if (page === "chargers") {
     content = (
@@ -179,7 +199,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
-    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected /></Inventory>
+    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected navigate={navigate} /></Inventory>
   }
 
   return (
@@ -241,6 +261,11 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         )}
         {damageNotice && snapshot?.damaged && (
           <Notice role="status" action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
+        )}
+        {connected && !expired && page === "overview" && preferences.guide === "offered" && !!inventory.snapshot?.sites.length && (
+          <Notice role="status" action={dismiss(() => void preferences.choose({ guide: "dismissed" }))}>
+            {format(messages.guide.offer, terms)} <PageLink page="guide" navigate={navigate} className="underline underline-offset-2">{messages.guide.open}</PageLink>
+          </Notice>
         )}
         {expired && (
           <Notice role="alert">
