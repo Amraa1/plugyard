@@ -1,5 +1,9 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react"
-import { Button } from "./button"
+import { useState, type FormEvent, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { format, messages } from "./messages"
 import { Rich } from "./rich"
 import { protocolName, terms } from "./terms"
@@ -9,7 +13,7 @@ const text = messages.preferences
 
 // The fields saved with the button. A draft remembers the saved value it
 // started from, to notice when another tab changes that value.
-type Field = "csmsUrl" | "protocol" | "port"
+type FieldName = "csmsUrl" | "protocol" | "port"
 type Draft = { value: string; base: string }
 
 function errorText(reason: string) {
@@ -17,18 +21,24 @@ function errorText(reason: string) {
   return Object.hasOwn(text.errors, reason) ? text.errors[reason as keyof typeof text.errors] : text.errors.other
 }
 
+function focusField(field: FieldName) {
+  const element = document.getElementById(field)
+  const choice = element?.querySelector<HTMLElement>('[role="radio"][data-state="checked"]')
+  ;(choice ?? element)?.focus()
+}
+
 function Section({ title, hint, reset, onReset, children }: {
   title: string; hint?: string; reset: string; onReset: () => void; children: ReactNode
 }) {
   return (
-    <section className="card">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto">{title}</h2>
-        <Button type="button" size="text" onClick={onReset}>{reset}</Button>
-      </div>
-      {hint && <p className="hint">{hint}</p>}
-      <div className="mt-4 grid gap-5">{children}</div>
-    </section>
+    <Card>
+      <CardHeader className="flex flex-wrap items-center">
+        <CardTitle className="mr-auto"><h2>{title}</h2></CardTitle>
+        <Button type="button" variant="outline" size="sm" onClick={onReset}>{reset}</Button>
+        {hint && <CardDescription className="basis-full">{hint}</CardDescription>}
+      </CardHeader>
+      <CardContent><FieldGroup>{children}</FieldGroup></CardContent>
+    </Card>
   )
 }
 
@@ -37,33 +47,32 @@ function Choices({ name, label, hint, value, options, onChange, children }: {
   onChange: (value: string) => void; children?: ReactNode
 }) {
   return (
-    <fieldset aria-describedby={hint ? name + "-hint" : undefined}>
-      <legend>{label}</legend>
-      <div className="mt-1.5 flex flex-wrap gap-2">
+    <FieldSet>
+      <FieldLegend id={name + "-label"} variant="label">{label}</FieldLegend>
+      <RadioGroup id={name} value={value} onValueChange={onChange} className="flex flex-wrap gap-2"
+        aria-labelledby={name + "-label"} aria-describedby={hint ? name + "-hint" : undefined}>
         {options.map(([option, title]) => (
-          <label key={option} className="choice">
-            <input type="radio" name={name} value={option} checked={value === option}
-              onChange={() => onChange(option)} />
+          <FieldLabel key={option} className="h-9 cursor-pointer items-center rounded-md border border-input px-3">
+            <RadioGroupItem value={option} />
             {title}
-          </label>
+          </FieldLabel>
         ))}
-      </div>
-      {hint && <p id={name + "-hint"} className="hint">{hint}</p>}
+      </RadioGroup>
+      {hint && <FieldDescription id={name + "-hint"}>{hint}</FieldDescription>}
       {children}
-    </fieldset>
+    </FieldSet>
   )
 }
 
 export function PreferencesPage({ state, saved }: { state: PreferencesState; saved: Preferences }) {
-  const [drafts, setDrafts] = useState<Partial<Record<Field, Draft>>>({})
+  const [drafts, setDrafts] = useState<Partial<Record<FieldName, Draft>>>({})
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
   const [status, setStatus] = useState("")
   const [busy, setBusy] = useState(false)
-  const form = useRef<HTMLFormElement>(null)
 
-  const savedText = (field: Field) => String(saved[field])
-  const shown = (field: Field) => drafts[field]?.value ?? savedText(field)
-  function edit(field: Field, value: string) {
+  const savedText = (field: FieldName) => String(saved[field])
+  const shown = (field: FieldName) => drafts[field]?.value ?? savedText(field)
+  function edit(field: FieldName, value: string) {
     // An edit that was undone is no longer a change to save.
     const undone = value === savedText(field)
     setDrafts((previous) => ({
@@ -73,7 +82,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
     setErrors((previous) => ({ ...previous, [field]: undefined }))
     setStatus("")
   }
-  function discard(...fields: Field[]) {
+  function discard(...fields: FieldName[]) {
     setDrafts((previous) => ({ ...previous, ...Object.fromEntries(fields.map((field) => [field, undefined])) }))
     setErrors((previous) => ({ ...previous, ...Object.fromEntries(fields.map((field) => [field, undefined])) }))
   }
@@ -83,13 +92,13 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
     if (busy) return
     const changes: Changes = {}
     const sent = { ...drafts }
-    for (const field of Object.keys(sent) as Field[]) {
+    for (const field of Object.keys(sent) as FieldName[]) {
       const value = sent[field]?.value.trim()
       if (value === undefined || value === savedText(field)) continue
       changes[field] = field === "port" && /^\d+$/.test(value) ? Number(value) : value
     }
     if (!Object.keys(changes).length) {
-      discard(...(Object.keys(sent) as Field[]))
+      discard(...(Object.keys(sent) as FieldName[]))
       setStatus(text.unchanged)
       return
     }
@@ -101,38 +110,38 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
     if (result !== "saved") {
       setErrors(result.errors)
       const first = (["csmsUrl", "protocol", "port"] as const).find((field) => result.errors[field])
-      if (first) form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
+      if (first) focusField(first)
       return
     }
     setErrors({})
     // Keep anything typed while the save was on its way, now based on it.
     setDrafts((previous) => Object.fromEntries(
-      (Object.entries(previous) as [Field, Draft | undefined][])
+      (Object.entries(previous) as [FieldName, Draft | undefined][])
         .filter(([field, draft]) => draft && draft.value !== sent[field]?.value)
         .map(([field, draft]) => [field, field in changes ? { ...draft!, base: String(changes[field]) } : draft]),
     ))
     setStatus(text.saved)
   }
 
-  async function reset(changes: Changes, ...fields: Field[]) {
+  async function reset(changes: Changes, ...fields: FieldName[]) {
     setStatus("")
     if ((await state.save(changes)) !== "saved") return
     discard(...fields)
     setStatus(text.reset)
   }
 
-  function changedElsewhere(field: Field, display = (value: string) => value) {
+  function changedElsewhere(field: FieldName, display = (value: string) => value) {
     const draft = drafts[field]
     const current = savedText(field)
     if (!draft || current === draft.base || current === draft.value.trim()) return null
     return (
-      <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-[var(--amber)]">
+      <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-warning">
         <span className="break-all">
           {current ? format(text.changedElsewhere, { value: display(current) }) : text.clearedElsewhere}
         </span>
-        <Button type="button" size="text" onClick={() => {
+        <Button type="button" variant="outline" size="sm" onClick={() => {
           discard(field)
-          form.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus()
+          focusField(field)
         }}>{text.useSaved}</Button>
       </div>
     )
@@ -141,22 +150,22 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
   function input(field: "csmsUrl" | "port", label: string, hint: ReactNode, inputMode: "url" | "numeric") {
     const error = errors[field]
     return (
-      <div>
-        <label htmlFor={field}>{label}</label>
-        <input id={field} name={field} className="input" inputMode={inputMode} autoComplete="off" spellCheck={false}
+      <Field data-invalid={!!error}>
+        <FieldLabel htmlFor={field}>{label}</FieldLabel>
+        <Input id={field} name={field} inputMode={inputMode} autoComplete="off" spellCheck={false}
           value={shown(field)} onChange={(event) => edit(field, event.target.value)}
           aria-invalid={!!error} aria-describedby={(error ? field + "-error " : "") + field + "-hint"} />
-        {error && <p id={field + "-error"} className="error">{errorText(error)}</p>}
-        <p id={field + "-hint"} className="hint">{hint}</p>
+        {error && <FieldError id={field + "-error"}>{errorText(error)}</FieldError>}
+        <FieldDescription id={field + "-hint"}>{hint}</FieldDescription>
         {changedElsewhere(field)}
-      </div>
+      </Field>
     )
   }
 
   return (
     <div className="page">
       <h1>{messages.pages.preferences}</h1>
-      <p className="hint">{text.intro}</p>
+      <p className="text-sm text-muted-foreground">{text.intro}</p>
       <Section title={text.appearance} reset={text.resetAppearance}
         onReset={() => void reset({ theme: null, sidebar: null })}>
         <Choices name="theme" label={text.theme} value={state.theme}
@@ -166,7 +175,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
           options={[["expanded", text.expanded], ["collapsed", text.collapsed]]}
           onChange={(sidebar) => void state.choose({ sidebar: sidebar as Preferences["sidebar"] })} />
       </Section>
-      <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="contents">
+      <form noValidate onSubmit={(event) => void submit(event)} className="contents">
         <Section title={text.connection} hint={text.connectionHint} reset={text.resetConnection}
           onReset={() => void reset({ csmsUrl: null, protocol: null }, "csmsUrl", "protocol")}>
           {input("csmsUrl", format(text.url, { csms: terms.csms }),
@@ -174,7 +183,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
           <Choices name="protocol" label={text.protocol} hint={text.protocolHint} value={shown("protocol")}
             options={["1.6", "2.0.1"].map((version) => [version, protocolName(version)])}
             onChange={(protocol) => edit("protocol", protocol)}>
-            {errors.protocol && <p className="error">{errorText(errors.protocol)}</p>}
+            {errors.protocol && <FieldError>{errorText(errors.protocol)}</FieldError>}
             {changedElsewhere("protocol", protocolName)}
           </Choices>
         </Section>
@@ -182,7 +191,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
           {input("port", text.port, format(text.portHint, { address: location.host }), "numeric")}
         </Section>
         <div className="flex items-center gap-3">
-          <Button type="submit" size="primary" aria-disabled={busy}>{text.save}</Button>
+          <Button type="submit" className="px-5 aria-disabled:opacity-60" aria-disabled={busy}>{text.save}</Button>
           <span role="status" className="text-sm">{status}</span>
         </div>
       </form>

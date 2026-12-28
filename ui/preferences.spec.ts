@@ -252,3 +252,22 @@ test("a failed read or an expired session keeps the page usable", async ({ page,
   await page.getByRole("button", { name: "Try again" }).click()
   await expect(url).toBeVisible()
 })
+
+test("every page follows the content security policy", async ({ page, plugyard }) => {
+  const violations: string[] = []
+  page.on("console", (message) => {
+    if (/Content Security Policy/i.test(message.text())) violations.push(message.text())
+  })
+  await page.setViewportSize({ width: 360, height: 700 })
+  await page.goto(await plugyard.start())
+  await openPreferencesFromMenu(page)
+  await page.getByRole("radio", { name: "Dark" }).check()
+  await page.goto(new URL("/help", page.url()).href)
+  await expect(page.getByRole("heading", { level: 1, name: "Help" })).toBeVisible()
+  expect(violations).toEqual([])
+})
+
+async function openPreferencesFromMenu(page: Page) {
+  await page.getByRole("button", { name: "Open navigation" }).click()
+  await page.getByRole("dialog").getByRole("link", { name: "Preferences" }).click()
+}

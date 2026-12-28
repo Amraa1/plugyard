@@ -10,7 +10,7 @@
 .endpoint,
 .labels,
 .down {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 12px;
   display: block;
 }
@@ -47,20 +47,20 @@
   font-weight: 550;
 }
 .site-index button:hover {
-  background: var(--hover);
+  background: var(--accent);
 }
 .site-index button[aria-pressed="true"] {
   background: var(--tint);
-  color: var(--accent);
+  color: var(--primary);
 }
 .site {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
   container-type: inline-size;
 }
 .site-title {
-  background: var(--panel);
+  background: var(--muted);
   padding: 15px 18px;
 }
 .site-title h2 {
@@ -74,7 +74,7 @@
 }
 .status {
   font-size: 12px;
-  color: var(--amber);
+  color: var(--warning);
   font-weight: 550;
   gap: 6px;
 }
@@ -98,7 +98,7 @@
   transform: rotate(90deg);
 }
 .charger summary:hover {
-  background: var(--panel);
+  background: var(--muted);
 }
 .unit {
   display: grid;
@@ -106,7 +106,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   font-size: 13px;
 }
 .unit.labels {
@@ -122,24 +122,19 @@
   font-weight: 500;
 }
 .inventory :is([data-state="online"], [data-state="running"], [data-state="idle"]) {
-  color: var(--accent);
+  color: var(--primary);
 }
 .inventory [data-state="charging"] {
   color: light-dark(#175cc4, #83baff);
 }
 .inventory :is([data-state="offline"], [data-state="off"], [data-state="stopped"]) {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .inventory :is([data-state="connecting"], [data-state="Pending"]) {
-  color: var(--amber);
+  color: var(--warning);
 }
 .inventory :is([data-state="faulted"], [data-state="Rejected"], .fault) {
-  color: var(--red);
-}
-.notice p {
-  color: var(--ink);
-  max-width: 70ch;
-  margin-top: 6px;
+  color: var(--destructive);
 }
 .down {
   padding: 16px 0;
@@ -168,7 +163,7 @@
 @container (max-width:680px) {
   .compact-label {
     display: inline;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
   .unit.labels {
     display: none;

@@ -7,24 +7,23 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "lucide-react": "^0.577.0",
     "@fontsource-variable/geist": "^5",
     "@fontsource-variable/geist-mono": "^5",
     "class-variance-authority": "^0.7.1",
-    "clsx": "^2",
-    "tailwind-merge": "^3",
-    "@radix-ui/react-slot": "^1"
+    "cn": "^0.5.2",
+    "lucide-react": "^0.577.0",
+    "radix-ui": "^1.10.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.58",
+    "@tailwindcss/vite": "^4.2",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@tailwindcss/vite": "^4.2",
     "tailwindcss": "^4.2",
-    "vite": "^7.3",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vite": "^7.3"
   }
 }
