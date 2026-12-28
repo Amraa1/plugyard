@@ -17,6 +17,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
+	"github.com/Amraa1/plugyard/internal/store"
 )
 
 // Management is mounted only behind Server's browser session checks. A
@@ -70,6 +71,8 @@ type inventoryEventData struct {
 	Upserted []operations.InventorySite `json:"upserted,omitempty"`
 }
 
+const retryUnread = 300 * time.Millisecond
+
 type liveInventory struct {
 	preferences *Preferences
 	mu          sync.Mutex
@@ -81,6 +84,9 @@ type liveInventory struct {
 	closeOnce   sync.Once
 	startOnce   sync.Once
 	sources     map[string]*control.Subscription
+	// reads counts the readings that began, and shown is the one that sites
+	// holds, since readings can overtake each other.
+	reads, shown uint64
 }
 
 func (l *liveInventory) start() {
@@ -194,12 +200,20 @@ func (l *liveInventory) reconcile() {
 }
 
 func (l *liveInventory) refresh(ctx context.Context) ([]operations.InventorySite, error) {
+	l.mu.Lock()
+	l.reads++
+	read := l.reads
+	l.mu.Unlock()
 	sites, err := operations.ReadInventory(ctx)
 	if err != nil {
 		return nil, err
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if read < l.shown {
+		return copySites(l.sites), nil
+	}
+	l.shown = read
 	if reflect.DeepEqual(l.sites, sites) {
 		return copySites(l.sites), nil
 	}
@@ -224,6 +238,13 @@ func (l *liveInventory) refresh(ctx context.Context) ([]operations.InventorySite
 		if !exists || !reflect.DeepEqual(before, site) {
 			upserted = append(upserted, site)
 		}
+	}
+	// A site that starts or stops cannot be read for a moment. Look again soon
+	// instead of at the next tick, but only once for each such change.
+	if slices.ContainsFunc(upserted, func(site operations.InventorySite) bool {
+		return site.SavedIssue == string(store.Unreadable) || site.Status == "unresponsive"
+	}) {
+		time.AfterFunc(retryUnread, func() { _, _ = l.refresh(context.Background()) })
 	}
 	l.sites = copySites(sites)
 	l.revision++

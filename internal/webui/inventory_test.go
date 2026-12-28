@@ -356,3 +356,42 @@ func TestInventoryEventsTrackTransactionOutage(t *testing.T) {
 	}
 	t.Fatal("CP-1 missing after network recovery")
 }
+
+// A site cannot be read for a moment while its process opens the database.
+func TestInventoryLooksAgainAtASiteItCouldNotRead(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(datadir.Env, dir)
+	db, err := store.Open(dir, "north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Apply(store.Change{Put: []store.Charger{{ID: "CP-1", Name: "visitor"}}}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	path := store.Path(dir, "north")
+	if err := os.Rename(path, path+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not yet"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live := Management(nil).(*inventoryManagement).live
+	sites, err := live.refresh(t.Context())
+	if err != nil || len(sites) != 1 || sites[0].Name != "" {
+		t.Fatalf("first reading = %+v, %v", sites, err)
+	}
+	if err := os.Rename(path+".away", path); err != nil {
+		t.Fatal(err)
+	}
+	name := func() string {
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		return live.sites[0].Name
+	}
+	for deadline := time.Now().Add(3 * time.Second); name() != "north"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the site was not read again")
+		}
+	}
+}
