@@ -19,6 +19,12 @@ func (w *Session) Exec(ctx context.Context, sel Selection, req control.ExecReque
 	if err := control.CheckAddress(req.Action, evse, connector); err != nil {
 		return nil, &Error{Kind: InvalidRequest, Err: err}
 	}
+	var results batch
+	if sel.Partial {
+		if sel.Refs, results = w.reachable(sel.Refs); len(sel.Refs) == 0 && len(results) > 0 {
+			return results.sorted(), nil
+		}
+	}
 	targets, err := w.resolve(sel, true)
 	if err != nil {
 		return nil, err
@@ -26,7 +32,6 @@ func (w *Session) Exec(ctx context.Context, sel Selection, req control.ExecReque
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var results batch
 	for _, g := range groupBySite(targets) {
 		if err := ctx.Err(); err != nil {
 			results.all(g, Rejected, err.Error(), err)

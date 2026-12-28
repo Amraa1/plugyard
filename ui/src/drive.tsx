@@ -70,19 +70,36 @@ export function useAct(charger: ChargerRef, place: { evse?: number; connector?: 
 }
 
 // The tag presented last, to try it on another charger.
-let lastTag = ""
+export const lastTag = { value: "" }
+
+export function TagInput({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  const { tags } = useSaved()
+  return (
+    <>
+      {tags.length > 0 && (
+        <NativeSelect size="sm" aria-label={text.savedTags} value={tags.find((saved) => saved.tag === value)?.name ?? ""}
+          onChange={(event) => onChange(tags.find((saved) => saved.name === event.target.value)?.tag ?? "")}>
+          <NativeSelectOption value="">{text.chooseTag}</NativeSelectOption>
+          {tags.map(({ name }) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+        </NativeSelect>
+      )}
+      <Input id={id} aria-label={text.tag} placeholder={text.tagHint} autoComplete="off" spellCheck={false}
+        className="h-8 min-w-32 flex-1 font-mono" value={value} onChange={(event) => onChange(event.target.value)} />
+    </>
+  )
+}
 
 // Drive holds what a driver can do at one connector.
 export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
   charger: Details; connector: Connector; siblings: Connector[]; presets: string[]; onExpired: () => void
 }) {
   const { busy, run, setReport, result } = useAct(charger, { evse: k.evse, connector: k.connector }, onExpired)
-  const [tag, setTag] = useState(lastTag)
+  const [tag, setTag] = useState(lastTag.value)
   // The EV to plug in: nothing for the default, or a kind and a name.
   const [choice, setChoice] = useState("")
   const [custom, setCustom] = useState(newEV)
   const [errors, setErrors] = useState<Partial<Record<keyof EV, string>>>({})
-  const { tags, evs, manage } = useSaved()
+  const { evs, manage } = useSaved()
   const id = useId()
   const sibling = siblings.some((other) => other !== k && other.ev)
   const legacy = charger.protocol === "1.6"
@@ -108,8 +125,8 @@ export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
   function present(event: FormEvent) {
     event.preventDefault()
     if (tag.trim()) {
-      lastTag = tag.trim()
-      return void run("tap", { tag: lastTag })
+      lastTag.value = tag.trim()
+      return void run("tap", { tag: lastTag.value })
     }
     setReport({ ok: false, text: text.noTag })
     document.getElementById(id + "tag")?.focus()
@@ -156,15 +173,7 @@ export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
         </Button>
       </div>
       <form noValidate className="flex flex-wrap gap-2" onSubmit={present}>
-        {tags.length > 0 && (
-          <NativeSelect size="sm" aria-label={text.savedTags} value={tags.find((saved) => saved.tag === tag)?.name ?? ""}
-            onChange={(event) => setTag(tags.find((saved) => saved.name === event.target.value)?.tag ?? "")}>
-            <NativeSelectOption value="">{text.chooseTag}</NativeSelectOption>
-            {tags.map(({ name }) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
-          </NativeSelect>
-        )}
-        <Input id={id + "tag"} aria-label={text.tag} placeholder={text.tagHint} autoComplete="off" spellCheck={false}
-          className="h-8 min-w-32 flex-1 font-mono" value={tag} onChange={(event) => setTag(event.target.value)} />
+        <TagInput id={id + "tag"} value={tag} onChange={setTag} />
         <Button size="sm" type="submit" variant="outline" aria-disabled={busy}>
           <CreditCard data-icon="inline-start" />{text.present}
         </Button>

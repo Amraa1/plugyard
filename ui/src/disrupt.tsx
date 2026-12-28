@@ -9,9 +9,9 @@ import { format, messages } from "./messages"
 import { terms } from "./terms"
 
 const text = messages.disrupt
-type Run = (action: string, more?: Partial<ActionRequest>) => void
+export type Run = (action: string, more?: Partial<ActionRequest>) => void
 
-function Choice<Key extends string>({ label, options, value, onChange }: {
+export function Choice<Key extends string>({ label, options, value, onChange }: {
   label: string; options: Partial<Record<Key, string>>; value: Key; onChange: (value: Key) => void
 }) {
   return (
@@ -21,25 +21,37 @@ function Choice<Key extends string>({ label, options, value, onChange }: {
   )
 }
 
-function FaultFields({ fault, busy, run }: { fault: unknown; busy: boolean; run: Run }) {
+// useFault holds a fault to report and the fields that describe it.
+export function useFault() {
   const [kind, setKind] = useState<keyof typeof text.kinds>("ground-failure")
   const [effect, setEffect] = useState<keyof typeof text.effects>("usual")
   const [info, setInfo] = useState("")
   const [vendorCode, setVendorCode] = useState("")
-  return (
-    <form className="flex flex-wrap gap-2" onSubmit={(event) => {
-      event.preventDefault()
-      run("fault", { fault: {
-        kind, info: info.trim(), vendorCode: vendorCode.trim(),
-        stopsCharging: effect === "usual" ? undefined : effect === "stops",
-      } })
-    }}>
+  const fault = {
+    kind, info: info.trim(), vendorCode: vendorCode.trim(),
+    stopsCharging: effect === "usual" ? undefined : effect === "stops",
+  }
+  const fields = (
+    <>
       <Choice label={text.fault} options={text.kinds} value={kind} onChange={setKind} />
       <Choice label={text.effect} options={text.effects} value={effect} onChange={setEffect} />
       <Input aria-label={text.info} placeholder={text.info} className="h-8 min-w-32 flex-1" maxLength={50}
         value={info} onChange={(event) => setInfo(event.target.value)} />
       <Input aria-label={text.vendorCode} placeholder={text.vendorCode} className="h-8 min-w-32 flex-1" maxLength={50}
         value={vendorCode} onChange={(event) => setVendorCode(event.target.value)} />
+    </>
+  )
+  return { fault, fields }
+}
+
+function FaultFields({ fault, busy, run }: { fault: unknown; busy: boolean; run: Run }) {
+  const report = useFault()
+  return (
+    <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+      event.preventDefault()
+      run("fault", { fault: report.fault })
+    }}>
+      {report.fields}
       <Button size="sm" type="submit" variant="outline" aria-disabled={busy}>
         <TriangleAlert data-icon="inline-start" />{text.report}
       </Button>

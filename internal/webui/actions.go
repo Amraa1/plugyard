@@ -80,7 +80,7 @@ func (l *liveInventory) serveAction(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		defer session.Close()
-		results, err := session.Exec(ctx, operations.Selection{Refs: refs}, exec)
+		results, err := session.Exec(ctx, operations.Selection{Refs: refs, Partial: len(refs) > 1}, exec)
 		if err != nil {
 			return nil, err
 		}

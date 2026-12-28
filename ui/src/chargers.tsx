@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { ArrowDown, ArrowUp, LayoutGrid, Table2 } from "lucide-react"
+import { ArrowDown, ArrowUp, FlaskConical, LayoutGrid, Table2 } from "lucide-react"
 import {
   columnFilteringFeature, createColumnHelper, createFilteredRowModel, createSortedRowModel, globalFilteringFeature,
   rowSortingFeature, tableFeatures, useTable,
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Bulk } from "./bulk"
 import { chargerRows, type ChargerState, type Row } from "./charger-rows"
 import { Inspector, inspectorWidth, ResizeHandle } from "./details"
 import { compare, displayName, unreadable, type InventoryState } from "./inventory"
@@ -47,6 +48,9 @@ const columns = helper.columns([
     id: "model", sortFn: (a, b, id) => compare(a.getValue(id), b.getValue(id)),
     filterFn: (row, _, protocol) => row.original.charger.protocol === protocol,
   }),
+  helper.accessor((row) => row.charger.model ?? "", {
+    id: "product", filterFn: (row, _, model) => row.original.charger.model === model,
+  }),
   helper.accessor((row) => row.states[0] ?? "", {
     id: "connection",
     sortFn: (a, b) => rank(a.original) - rank(b.original),
@@ -72,7 +76,7 @@ type Place = { view: View; order: string; columns: number; offset: number; sizes
 // that looking at a charger and coming back changes nothing.
 export function useChargerList() {
   const [choices, setChoices] = useState({
-    search: "", site: "", state: "", protocol: "", sort: { column: "site", desc: false } as Sort,
+    search: "", site: "", state: "", protocol: "", model: "", sort: { column: "site", desc: false } as Sort,
     picked: new Set<string>() as ReadonlySet<string>, open: undefined as ChargerRef | undefined,
     width: inspectorWidth.initial,
   })
@@ -111,8 +115,9 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
   navigate: (to: Address) => void
 }) {
   const { snapshot, failed, refresh, report, setReport } = state
-  const { search, site, state: chargerState, protocol, sort, picked, open, width, change } = list
+  const { search, site, state: chargerState, protocol, model, sort, picked, open, width, change } = list
   const isWide = useWide()
+  const [bulk, setBulk] = useState(false)
   const rows = useMemo(() => chargerRows(snapshot?.sites, failed), [snapshot, failed])
   const lifecycle = useLifecycle({ sites: snapshot?.sites ?? [], refresh, expire: state.expire, setReport })
 
@@ -123,13 +128,13 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
     globalFilterFn: (row, _, value) => matches(row.original, value),
     state: {
       globalFilter: search.trim(),
-      columnFilters: [["site", site], ["connection", chargerState], ["model", protocol]]
+      columnFilters: [["site", site], ["connection", chargerState], ["model", protocol], ["product", model]]
         .filter(([, value]) => value).map(([id, value]) => ({ id, value })),
       sorting: [{ id: sort.column, desc: sort.desc }],
     },
   })
   const shown = table.getRowModel().rows.map((row) => row.original)
-  const filtered = !!(search.trim() || site || chargerState || protocol)
+  const filtered = !!(search.trim() || site || chargerState || protocol || model)
 
   const selectable = shown.filter((row) => row.live)
   const visible = new Set(selectable.map((row) => row.key))
@@ -141,6 +146,9 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
   const unread = snapshot?.sites.filter(unreadable) ?? []
   const siteOptions = [...new Map(rows.map((row) => [row.site.ref, displayName(row.site)]))]
   if (site && !siteOptions.some(([ref]) => ref === site)) siteOptions.push([site, "—"])
+  const models = new Set(rows.map((row) => row.charger.model ?? "").filter(Boolean))
+  if (model) models.add(model)
+  const modelOptions = [...models].sort(compare)
   const count = rows.length === 1 ? text.one : text.count
 
   function pickShown(on: boolean) {
@@ -184,6 +192,8 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
             onChange={(site) => change({ site })} />
           <Filter label={text.state} value={chargerState} all={text.allStates} options={Object.entries(text.states)}
             onChange={(state) => change({ state })} />
+          <Filter label={text.model} value={model} all={text.allModels} options={modelOptions.map((name) => [name, name])}
+            onChange={(model) => change({ model })} />
           <Filter label={text.protocol} value={protocol} all={text.allProtocols}
             options={["1.6", "2.0.1"].map((version) => [version, protocolName(version)])}
             onChange={(protocol) => change({ protocol })} />
@@ -219,6 +229,12 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
         )}
         <ReportNotice report={report} setReport={setReport} />
         {lifecycle.dialog}
+        {bulk && (
+          <Bulk rows={chosen} onClose={() => setBulk(false)} onExpired={state.expire} onReport={(report) => {
+            setReport(report)
+            void refresh()
+          }} />
+        )}
         {rows.length > 0 && (
           <div className="selection">
             <Checkbox aria-label={text.selectMatching} disabled={selectable.length === 0}
@@ -232,10 +248,13 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
             {chosen.length > 0 && (
               <>
                 <Actions label={messages.inventory.selection} names={messages.lifecycle.actions} busy={lifecycle.busy}
-                  chargers={chosen.map((row) => row.charger)}
+                  chargers={chosen.map((row) => row.charger)} only={["start", "stop", "restart", "kill", "remove"]}
                   onAct={(op) => lifecycle.act({
                     op, chargers: chosen.map((row) => ({ site: row.site.name, id: row.charger.id })),
                   }, () => change({ picked: new Set() }))} />
+                <Button variant="outline" size="sm" disabled={lifecycle.busy} onClick={() => setBulk(true)}>
+                  <FlaskConical data-icon="inline-start" />{messages.bulk.open}
+                </Button>
                 <Button variant="ghost" size="sm" onClick={() => change({ picked: new Set() })}>{text.clearSelection}</Button>
               </>
             )}
@@ -243,7 +262,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
         )}
         {shown.length > 0 ? (
           <VirtualRows key={view} view={view} rows={shown} sort={sort} place={list.place} picked={picked} open={isWide ? open : undefined}
-            order={[search, site, chargerState, protocol, sort.column, sort.desc].join("\n")}
+            order={[search, site, chargerState, protocol, model, sort.column, sort.desc].join("\n")}
             onSort={(column) => change({ sort: { column, desc: sort.column === column && !sort.desc } })}
             onPick={toggle} navigate={(to) => {
               // Narrow windows have no room for a panel beside the list.
@@ -256,7 +275,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
           <div className="grid justify-items-center gap-3 py-16 text-sm text-muted-foreground">
             <p>{rows.length > 0 ? text.noMatch : text.none}</p>
             {filtered && (
-              <Button variant="outline" size="sm" onClick={() => change({ search: "", site: "", state: "", protocol: "" })}>
+              <Button variant="outline" size="sm" onClick={() => change({ search: "", site: "", state: "", protocol: "", model: "" })}>
                 {text.clear}
               </Button>
             )}
