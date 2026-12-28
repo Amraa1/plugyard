@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
 import { ChargerArt } from "./charger-art"
+import { CreatePage } from "./create"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
 import { useLive } from "./live"
@@ -141,6 +142,16 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     content = snapshot
       ? <PreferencesPage state={preferences} saved={snapshot.values} />
       : <div className="page"><h1>{title}</h1></div>
+  } else if (page === "create") {
+    content = (
+      <CreatePage defaults={snapshot?.values} onExpired={expire} onCancel={() => navigate("overview")}
+        onCreated={(ref, report) => {
+          inventory.select(ref)
+          inventory.setReport(report)
+          void inventory.refresh()
+          navigate("overview")
+        }} />
+    )
   } else if (!expired) {
     content = <Inventory state={inventory}><Welcome connected /></Inventory>
   }
@@ -181,6 +192,13 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
           </Button>
           <img src={logo} alt={terms.product} className="size-7 rounded-md md:hidden" />
           <span className="flex-1 text-sm font-medium md:border-l md:pl-4">{title}</span>
+          {connected && !expired && page !== "create" && (
+            <Button asChild size="sm">
+              <PageLink page="create" navigate={navigate}>
+                <Plus data-icon="inline-start" /><span className="max-sm:sr-only">{messages.create.action}</span>
+              </PageLink>
+            </Button>
+          )}
           <ThemeSwitcher theme={preferences.theme} onChange={(theme) => void preferences.choose({ theme })} />
         </header>
         {portNotice && snapshot && snapshot.server.port !== snapshot.server.preferredPort && (

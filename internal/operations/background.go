@@ -63,6 +63,11 @@ func StartBackground(ctx context.Context, dir, siteName string) (control.Info, e
 		}
 		select {
 		case <-exited:
+			// Another start at the same moment may have won.
+			if client, err := control.Probe(ctx, dir, siteName); err == nil {
+				client.Close()
+				return none, fmt.Errorf("site %q: %w", siteName, control.ErrAlreadyRunning)
+			}
 			return none, fmt.Errorf("the site did not start:\n%s", strings.TrimSpace(TailFrom(logPath, before, 20)))
 		case <-deadline:
 			return none, fmt.Errorf("the site did not report as running within %s; see %s", DetachTimeout, logPath)

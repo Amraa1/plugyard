@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 
 // Keep these addresses in step with the pages in internal/webui/webui.go.
-export const routes = { overview: "/", preferences: "/preferences", help: "/help" } as const
+export const routes = { overview: "/", create: "/create", preferences: "/preferences", help: "/help" } as const
 export type Page = keyof typeof routes
 
 function currentPage(): Page {

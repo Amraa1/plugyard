@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/store"
 )
+
+// ErrNameTaken marks a charger name that another charger on the machine has.
+var ErrNameTaken = errors.New("already used")
 
 // Desired is a charger as the files declare it.
 type Desired struct {
@@ -78,7 +82,7 @@ func reconcile(siteName string, want []Desired, have []store.Charger, others []s
 			continue
 		}
 		if where, used := taken[d.Name]; used {
-			return p, fmt.Errorf("the name %q is already used by %s", d.Name, where)
+			return p, fmt.Errorf("the name %q is %w by %s", d.Name, ErrNameTaken, where)
 		}
 		if exists {
 			delete(taken, old.Name)
