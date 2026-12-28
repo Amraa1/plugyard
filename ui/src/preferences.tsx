@@ -16,7 +16,7 @@ const text = messages.preferences
 type FieldName = "csmsUrl" | "protocol" | "port"
 type Draft = { value: string; base: string }
 
-function errorText(reason: string) {
+export function errorText(reason: string) {
   if (reason === "scheme") return format(text.errors.scheme, { ws: terms.ws, wss: terms.wss })
   return Object.hasOwn(text.errors, reason) ? text.errors[reason as keyof typeof text.errors] : text.errors.other
 }

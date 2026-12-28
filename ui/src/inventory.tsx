@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { ChevronRight, CircleAlert, CircleCheck, Clock, PauseCircle, RefreshCw, WifiOff, Zap } from "lucide-react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import {
+  ChevronRight, CircleAlert, CircleCheck, Clock, PauseCircle, Play, RefreshCw, RotateCw, Square, Trash2, WifiOff, X, Zap,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Confirm, perform, targets, type Action, type Op, type Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { managementRequest } from "./session"
@@ -9,8 +13,8 @@ import "./inventory.css"
 
 const text = messages.inventory
 
-type Connector = { evse: number; connector: number; state: string; fault?: boolean }
-type Charger = {
+type Connector = { evse: number; connector: number; state: string; fault?: boolean; transaction?: boolean }
+export type Charger = {
   id: string
   name: string
   model?: string
@@ -22,13 +26,14 @@ type Charger = {
   fault?: boolean
   connectors?: Connector[]
 }
-type Site = {
+export type Site = {
   ref: string
   name: string
   status: keyof typeof text.statuses
   savedIssue?: keyof typeof text.issues
   speed?: number
   standalone?: boolean
+  unsaved?: boolean
   chargers: Charger[]
 }
 type Observation = Site & { observed: Date; stale?: boolean; previousReadings?: Charger[] }
@@ -187,7 +192,32 @@ function ChargerRow({ charger: c }: { charger: Charger }) {
   )
 }
 
-function SitePanel({ site }: { site: Observation }) {
+const actionIcons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2 }
+
+// The actions that would change at least one of the chargers.
+function Actions({ label, names, chargers, only = ["start", "stop", "restart", "remove"], busy, onAct }: {
+  label: string; names: Record<Op, string>; chargers: Charger[]; only?: Op[]; busy: boolean; onAct: (op: Op) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {only.filter((op) => targets(op, chargers).length > 0).map((op) => {
+        const Icon = actionIcons[op]
+        return (
+          <Button key={op} variant="outline" size="sm" disabled={busy} onClick={() => onAct(op)}>
+            <Icon data-icon="inline-start" />
+            {names[op]}
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+type Controls = { busy: boolean; picked: string[]; pick: (ids: string[]) => void; act: (op: Op, ids?: string[]) => void }
+
+function SitePanel({ site, controls }: { site: Observation; controls: Controls }) {
+  // Only a verified current reading can say what an action would affect.
+  const controllable = !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
   return (
     <section className="site" aria-label={displayName(site)}>
       <div className="site-title">
@@ -197,6 +227,11 @@ function SitePanel({ site }: { site: Observation }) {
           {text.statuses[site.status]}
         </span>
         <small className="counts">{totals(site)}</small>
+        {controllable && (
+          <Actions label={text.siteActions} names={messages.lifecycle.siteActions} chargers={site.chargers}
+            only={site.status === "running" ? ["stop", "restart", "remove"] : ["start", "remove"]}
+            busy={controls.busy} onAct={(op) => controls.act(op)} />
+        )}
       </div>
       {site.savedIssue && <Notice>{text.issues[site.savedIssue]}</Notice>}
       {site.status === "incompatible" && (
@@ -211,7 +246,7 @@ function SitePanel({ site }: { site: Observation }) {
       {site.chargers.length > 0 && (
         <>
           {site.status !== "running" && site.status !== "stopped" && <Notice>{text.savedIdentities}</Notice>}
-          <ChargerList rows={site.chargers} />
+          <ChargerList rows={site.chargers} controls={controllable ? controls : undefined} />
         </>
       )}
       {site.previousReadings && (
@@ -223,9 +258,25 @@ function SitePanel({ site }: { site: Observation }) {
     </section>
   )
 }
-function ChargerList({ rows }: { rows: Charger[] }) {
+
+function ChargerList({ rows, controls }: { rows: Charger[]; controls?: Controls }) {
+  const picked = rows.filter((row) => controls?.picked.includes(row.id))
+  const toggle = (id: string, on: boolean) =>
+    controls!.pick(picked.map((row) => row.id).filter((other) => other !== id).concat(on ? id : []))
   return (
-    <>
+    <div className={controls ? "selectable" : undefined}>
+      {controls && (
+        <div className="selection">
+          <Checkbox aria-label={text.selectAll}
+            checked={picked.length === 0 ? false : picked.length === rows.length || "indeterminate"}
+            onCheckedChange={(on) => controls.pick(on === true ? rows.map((row) => row.id) : [])} />
+          <small role="status">{picked.length > 0 ? format(text.selected, { count: picked.length }) : text.selectAll}</small>
+          {picked.length > 0 && (
+            <Actions label={text.selection} names={messages.lifecycle.actions} chargers={picked} busy={controls.busy}
+              onAct={(op) => controls.act(op, picked.map((row) => row.id))} />
+          )}
+        </div>
+      )}
       <div className="unit labels">
         <span>{text.chargerColumn}</span>
         <span>{text.modelColumn}</span>
@@ -234,9 +285,15 @@ function ChargerList({ rows }: { rows: Charger[] }) {
         <span>{format(text.stateColumn, { evse: terms.evse })}</span>
       </div>
       {rows.map((row) => (
-        <ChargerRow key={row.id} charger={row} />
+        <div key={row.id} className="charger-line">
+          {controls && (
+            <Checkbox aria-label={format(text.select, { id: row.id })} checked={picked.includes(row)}
+              onCheckedChange={(on) => toggle(row.id, on === true)} />
+          )}
+          <ChargerRow charger={row} />
+        </div>
       ))}
-    </>
+    </div>
   )
 }
 
@@ -247,6 +304,7 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   const [selected, select] = useState("")
   const [busy, setBusy] = useState(connected)
   const [failed, setFailed] = useState(false)
+  const [report, setReport] = useState<Report>()
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -280,14 +338,47 @@ export function useInventory(connected: boolean, onExpired: () => void) {
       setFailed(false)
     }
   }
-  return { snapshot, selected, select, busy, failed, refresh, receive, lost: () => setFailed(true) }
+  return { snapshot, selected, select, busy, failed, refresh, receive, lost: () => setFailed(true), expire: onExpired, report, setReport }
 }
 
 export function Inventory({ state, children }: { state: ReturnType<typeof useInventory>; children: ReactNode }) {
-  const { snapshot, selected, select, busy, failed, refresh } = state
+  const { snapshot, selected, select, busy, failed, refresh, report, setReport } = state
   const sites = snapshot?.sites.filter((s) => s.status !== "down") ?? []
   const down = snapshot?.sites.filter((s) => s.status === "down") ?? []
   const current = sites.find((s) => s.ref === selected) ?? sites[0]
+  const [picked, setPicked] = useState({ ref: "", ids: [] as string[] })
+  const [action, setAction] = useState<Action>()
+  const [working, setWorking] = useState(false)
+  const outcome = useRef<HTMLDivElement>(null)
+  // The button that led here may be gone, so the result takes the focus.
+  useEffect(() => {
+    if (report) outcome.current?.focus()
+  }, [report])
+  // A result is news only once, so it does not wait for the next visit.
+  useEffect(() => () => setReport(undefined), [setReport])
+
+  async function run(action: Action, affected: Charger[], reset = false) {
+    setWorking(true)
+    setReport(undefined)
+    const result = await perform(action, affected, reset)
+    setWorking(false)
+    setAction(undefined)
+    if (!result) return state.expire()
+    if (result.ok) setPicked({ ref: "", ids: [] })
+    setReport(result)
+    void refresh()
+  }
+  const controls: Controls = {
+    busy: working,
+    picked: picked.ref === current?.ref ? picked.ids : [],
+    pick: (ids) => setPicked({ ref: current.ref, ids }),
+    act(op, ids) {
+      const next = { op, site: current.name, ids }
+      const chosen = current.chargers.filter((c) => !ids || ids.includes(c.id))
+      if (op === "start") void run(next, targets(op, chosen))
+      else setAction(next)
+    },
+  }
   return (
     <div className="inventory" aria-busy={busy}>
       <div className="toolbar">
@@ -301,6 +392,27 @@ export function Inventory({ state, children }: { state: ReturnType<typeof useInv
         </Button>
       </div>
       {failed && <Notice role="alert">{snapshot ? text.failedStale : text.failed}</Notice>}
+      {report && (
+        <div ref={outcome} tabIndex={-1} className="mb-5 overflow-hidden rounded-lg border outline-none">
+          <Notice role={report.ok ? "status" : "alert"} tone={report.ok ? "plain" : "warning"} action={
+            <Button variant="ghost" size="icon-sm" title={messages.shell.dismiss} aria-label={messages.shell.dismiss}
+              onClick={() => {
+                setReport(undefined)
+                document.getElementById("content")!.focus()
+              }}><X /></Button>
+          }>
+            {report.summary}
+            {report.details.length > 0 && (
+              <ul className="max-h-52 overflow-auto">{report.details.map((line) => <li key={line}>{line}</li>)}</ul>
+            )}
+          </Notice>
+        </div>
+      )}
+      {action && (
+        <Confirm action={action} site={sites.find((s) => s.name === action.site)} busy={working}
+          onCancel={() => setAction(undefined)}
+          onConfirm={(affected, reset) => void run(action, affected, reset)} />
+      )}
       {!failed && snapshot?.sites.length === 0 && children}
       {current && (
         <div className="split">
@@ -317,7 +429,7 @@ export function Inventory({ state, children }: { state: ReturnType<typeof useInv
               </button>
             ))}
           </div>
-          <SitePanel key={current.ref} site={failed ? { ...current, stale: true } : current} />
+          <SitePanel key={current.ref} site={failed ? { ...current, stale: true } : current} controls={controls} />
         </div>
       )}
       {down.length > 0 && (

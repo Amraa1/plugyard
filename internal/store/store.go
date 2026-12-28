@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"syscall"
+	"time"
 
 	_ "modernc.org/sqlite" // the pure-Go SQLite driver
 
@@ -558,13 +560,35 @@ func All(dataDir string) ([]Site, error) {
 	return sites, nil
 }
 
+// releaseTimeout is how long Delete waits for other processes to let go of a
+// site's files.
+const releaseTimeout = 5 * time.Second
+
+// sharingViolation is the Windows error for a file that is open elsewhere.
+// Other systems remove such a file.
+const sharingViolation = syscall.Errno(32)
+
+// onceReleased repeats a removal on Windows until a site that has just shut
+// down has closed its files.
+func onceReleased(deadline time.Time, remove func() error) error {
+	for {
+		err := remove()
+		if !errors.Is(err, sharingViolation) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // Delete wipes the saved state of a site, and its log.
 func Delete(dataDir, siteName string) error {
 	path := Path(dataDir, siteName)
+	deadline := time.Now().Add(releaseTimeout)
 	for _, file := range []string{path + "-wal", path + "-shm", OutputPath(dataDir, siteName), path} {
-		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		err := onceReleased(deadline, func() error { return os.Remove(file) })
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	return logfile.Remove(LogPath(dataDir, siteName))
+	return onceReleased(deadline, func() error { return logfile.Remove(LogPath(dataDir, siteName)) })
 }

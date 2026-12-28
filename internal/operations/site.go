@@ -95,7 +95,7 @@ func StartSite(ctx context.Context, dir, name string) (control.Info, int, error)
 	}
 	meta, err := st.Meta()
 	if err == nil && meta.Down {
-		err = fmt.Errorf("site %q was taken down; bring it back with \"plugyard site up\"", name)
+		err = &Error{Kind: Conflict, Err: fmt.Errorf("site %q was taken down; bring it back with \"plugyard site up\"", name)}
 	}
 	powered, total := 0, 0
 	if err == nil {

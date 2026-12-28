@@ -1186,6 +1186,34 @@ After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), rea
 - Distinguish older schemas requiring explicit upgrade, newer schemas requiring newer Plugyard and unreadable saved state requiring investigation. Give recovery guidance and a safe diagnostic reference if the site cannot be identified. Never infer a release version from a protocol number.
 - On refresh failure retain previous readings in page memory with a stale label and their original observation time. Replace them on a verified update, clear them on confirmed removal or page reload, and never persist them. A partial result cannot establish removal by omission.
 
+### Creating a standalone charger
+
+**Create** in the header opens a form at its own address. It asks for a charge point ID, CSMS URL and model, with name, simulation speed and TLS verification as advanced settings. The URL and the order of the models come from the [preferences](#workspace-and-preferences). The model decides the OCPP version.
+
+- Offer generic 7.4 and 22 kW AC and 50, 150 and 350 kW DC models for each OCPP version. Each has one connector.
+- Show the full connection address while typing, as the charger will use it. Previewing saves nothing.
+- Apply the URL rules of the CSMS URL preference. Passwords are never saved, so point to `plugyard run --password`.
+- **Create** behaves as `plugyard run --no-start`. **Create & start** then behaves as `plugyard site start`. If only the start fails, keep the saved charger and say so.
+- Never change a saved charger. An identical request finds the existing one. The same ID with other settings is refused.
+- Explain each invalid value beside its field. Keep the input after any failure.
+
+### Lifecycle actions
+
+Start, stop, restart or remove the selected site, or chargers chosen within it. Offer only the actions that would change something, and only where the current state is verified. Stale, unresponsive and incompatible sites offer none.
+
+| Action | On chargers | On a site |
+| --- | --- | --- |
+| Start | `plugyard start` | `plugyard site start` |
+| Stop | `plugyard stop` | `plugyard site stop` |
+| Restart | `plugyard restart` | `plugyard restart` for its running chargers, so the site keeps its process and stopped chargers stay off |
+| Remove | `plugyard rm`, with `-f` only for chargers shown as running | `plugyard site down`, with `--reset` only if the user chooses to delete saved state |
+
+- Starting needs no confirmation. Before the other actions, list the affected chargers, their active transactions and what happens to saved state. Say when a site runs only in memory, because stopping it deletes its chargers. Follow live changes until the user confirms. Cancel is focused first, and cancelling changes nothing.
+- Address chargers by site and charge point ID. Never match names or patterns.
+- Finish an accepted operation even if its tab closes. Report each charger that was refused or could not be confirmed. Never retry automatically.
+- On a control protocol mismatch, change nothing and explain it. As in the CLI, an incompatible site also blocks charger actions on other sites. Starting, stopping and removing another site still work.
+- Reduce CSMS addresses in messages to scheme, host and port.
+
 ### Shared state and configuration
 
 Both interfaces apply the same validation and address the same site, charge point ID and applicable EVSE and connector. Keep connectivity, EVSE state, action delivery and CSMS acceptance distinct. Report partial results per target. Reconnect a stale view from a fresh snapshot. See [ADR 0018](adr/0018-share-cli-and-web-ui-operations.md) and [ADR 0019](adr/0019-serve-the-web-ui-locally.md).

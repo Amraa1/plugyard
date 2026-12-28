@@ -83,7 +83,19 @@
     width: 17rem;
   }
   .sheet::backdrop { background: rgb(0 0 0 / 45%); }
-  :root:has(.sheet[open]) { overflow: hidden; }
+  .confirm {
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    color: inherit;
+    margin: auto;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    width: min(calc(100% - 2rem), 30rem);
+  }
+  .confirm::backdrop { background: rgb(0 0 0 / 45%); }
+  :root:has(:is(.sheet, .confirm)[open]) { overflow: hidden; }
 }
 
 .active-link, .active-link:hover {
