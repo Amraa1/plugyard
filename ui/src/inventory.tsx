@@ -164,6 +164,8 @@ function SitePanel({ site, controls, navigate }: {
 }) {
   // Only a verified current reading can say what an action would affect.
   const controllable = verified(site)
+  const refused = controllable && site.status === "running"
+    ? site.chargers.filter((c) => c.power && c.connection !== "offline" && (c.boot === "Rejected" || c.boot === "Pending")) : []
   return (
     <section className="site" aria-label={displayName(site)}>
       <div className="site-title">
@@ -179,6 +181,13 @@ function SitePanel({ site, controls, navigate }: {
             busy={controls.busy} onAct={(op) => controls.act(op)} />
         )}
       </div>
+      {refused.length > 0 && (
+        <Notice>
+          <strong>{format(refused.length === 1 ? text.refusedOne : text.refused, { csms: terms.csms, count: refused.length })}</strong>{" "}
+          {format(text.refusedHint, { csms: terms.csms })}{" "}
+          <Button variant="outline" size="sm" onClick={() => controls.pick(refused.map((c) => c.id))}>{text.pickRefused}</Button>
+        </Notice>
+      )}
       {site.savedIssue && <Notice>{text.issues[site.savedIssue]}</Notice>}
       {site.status === "incompatible" && (
         <Notice>

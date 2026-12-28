@@ -339,7 +339,7 @@ func Parse(data []byte, baseDir string, lookupEnv func(string) (string, bool)) (
 		}
 		entry := Entry{Name: entryName}
 
-		ids, err := expandIDs(fe)
+		ids, err := ExpandIDs(fe.IDs, fe.ID, fe.Count, fe.Start)
 		if err != nil {
 			problem("%s: %v", at, err)
 		}
@@ -719,18 +719,19 @@ func parseCurve(node *yaml.Node) (ev.Curve, error) {
 var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
 var counter = regexp.MustCompile(`^\{n(?::0(\d+))?\}$`)
 
-// expandIDs works out the charge point IDs of an entry from its ID template
-// and count, or from its explicit list.
-func expandIDs(fe fileEntry) ([]string, error) {
-	if len(fe.IDs) > 0 {
-		if fe.ID != "" || fe.Start != nil {
+// ExpandIDs works out the charge point IDs of an entry from its ID template
+// and count, or from its explicit list. A nil count or start is one that the
+// entry leaves out.
+func ExpandIDs(list []string, template string, number, from *int) ([]string, error) {
+	if len(list) > 0 {
+		if template != "" || from != nil {
 			return nil, errors.New("give either ids, or id with count, not both")
 		}
-		if fe.Count != nil && *fe.Count != len(fe.IDs) {
-			return nil, fmt.Errorf("count is %d but ids lists %d charge point IDs; leave count out", *fe.Count, len(fe.IDs))
+		if number != nil && *number != len(list) {
+			return nil, fmt.Errorf("count is %d but ids lists %d charge point IDs; leave count out", *number, len(list))
 		}
 		var ids []string
-		for _, id := range fe.IDs {
+		for _, id := range list {
 			id = strings.TrimSpace(id)
 			if id == "" {
 				return nil, errors.New("ids contains an empty charge point ID")
@@ -740,20 +741,20 @@ func expandIDs(fe fileEntry) ([]string, error) {
 		return ids, nil
 	}
 
-	template := strings.TrimSpace(fe.ID)
+	template = strings.TrimSpace(template)
 	if template == "" {
 		return nil, errors.New(`id is required, for example id: "FAST-{n}"`)
 	}
 	count := 1
-	if fe.Count != nil {
-		count = *fe.Count
+	if number != nil {
+		count = *number
 	}
 	if count < 1 {
 		return nil, errors.New("count must be 1 or more")
 	}
 	start := 1
-	if fe.Start != nil {
-		start = *fe.Start
+	if from != nil {
+		start = *from
 	}
 	if start < 0 {
 		return nil, errors.New("start cannot be negative")

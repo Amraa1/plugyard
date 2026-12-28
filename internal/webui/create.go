@@ -137,15 +137,24 @@ func (l *liveInventory) serveCreate(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	l.create(w, r, def, form.Start, func(ctx context.Context, dir string) error {
+		if form.Replaces == "" {
+			return nil
+		}
+		return discard(ctx, dir, form.Replaces, config.ID)
+	})
+}
+
+// create saves a definition with its chargers stopped, and then starts it if
+// asked to. before runs first, and its error stops the creation.
+func (l *liveInventory) create(w http.ResponseWriter, r *http.Request, def operations.Definition, start bool, before func(ctx context.Context, dir string) error) {
 	l.change(w, r, func(ctx context.Context) (any, error) {
 		dir, err := datadir.Path()
 		if err != nil {
 			return nil, err
 		}
-		if form.Replaces != "" {
-			if err := discard(ctx, dir, form.Replaces, config.ID); err != nil {
-				return nil, err
-			}
+		if err := before(ctx, dir); err != nil {
+			return nil, err
 		}
 		prepared, err := operations.Prepare(ctx, dir, def, operations.PrepareOptions{NoStart: true})
 		if err != nil {
@@ -160,10 +169,10 @@ func (l *liveInventory) serveCreate(w http.ResponseWriter, r *http.Request) {
 		if prepared.Existing {
 			result["result"] = "existing"
 		}
-		if !form.Start {
+		if !start {
 			return result, nil
 		}
-		// The charger is saved, so a failed start is not a failed creation.
+		// It is saved, so a failed start is not a failed creation.
 		if _, _, err := operations.StartSite(ctx, dir, prepared.Site); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
 			result["startError"] = hideURLs(err.Error())
 		} else {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -17,52 +17,82 @@ import type { Preferences } from "./use-preferences"
 
 const text = messages.create
 
-type Model = { id: string; name: string; protocol: string; connector: string }
+export type Model = { id: string; name: string; protocol: string; connector: string }
 export type Values = { id: string; csmsUrl: string; model: string; name: string; speed: string; insecureSkipVerify: boolean }
 type FieldName = keyof Values
-type Created = { result: "created" | "existing" | "started"; site: string; ref: string; startError?: string }
+export type Created = { result: "created" | "existing" | "started"; site: string; ref: string; startError?: string }
 
 const order: FieldName[] = ["id", "csmsUrl", "model", "name", "speed"]
 const advancedFields: FieldName[] = ["name", "speed"]
 
-function errorText(reason: string) {
+export function errorText(reason: string) {
   return Object.hasOwn(text.errors, reason) ? text.errors[reason as keyof typeof text.errors] : urlErrorText(reason)
 }
 
-function post(path: string, body: unknown, signal?: AbortSignal) {
+export function post(path: string, body: unknown, signal?: AbortSignal) {
   return managementRequest(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
   })
 }
 
+// useModels reads the models that a charger can have.
+export function useModels(onExpired: () => void) {
+  const [models, setModels] = useState<Model[]>([])
+  const [failed, setFailed] = useState(false)
+  async function read() {
+    try {
+      const response = await managementRequest("/_ui/models")
+      if (response.status === 401 || response.status === 403) return onExpired()
+      if (!response.ok) throw Error()
+      setModels(await response.json())
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }
+  useEffect(() => void read(), [])
+  const problem = failed && (
+    <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+      {text.modelsFailed}
+      <Button type="button" variant="outline" size="sm" onClick={() => void read()}>
+        {messages.shell.retry}
+      </Button>
+    </div>
+  )
+  return { models, problem }
+}
+
+// ModelSelect lists the models of the preferred protocol version first.
+export function ModelSelect({ models, preferred = "1.6", ...props }: ComponentProps<typeof NativeSelect> & { models: Model[]; preferred?: string }) {
+  const protocols = [...new Set(models.map((m) => m.protocol))].sort((a, b) => Number(b === preferred) - Number(a === preferred))
+  return (
+    <NativeSelect {...props}>
+      <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
+      {protocols.map((protocol) => (
+        <NativeSelectOptGroup key={protocol} label={protocolName(protocol)}>
+          {models.filter((m) => m.protocol === protocol).map((m) => (
+            <NativeSelectOption key={m.id} value={m.id}>{format(text.modelOption, { name: m.name, connector: m.connector })}</NativeSelectOption>
+          ))}
+        </NativeSelectOptGroup>
+      ))}
+    </NativeSelect>
+  )
+}
+
 // With values, the form corrects the charger that they made.
-export function CreatePage({ defaults, corrected, onCreated, onCancel, onExpired }: {
-  defaults?: Preferences; corrected?: Values; onCreated: (ref: string, report: Report, site: string, values: Values) => void; onCancel: () => void; onExpired: () => void
+export function CreatePage({ defaults, corrected, other, onCreated, onCancel, onExpired }: {
+  defaults?: Preferences; corrected?: Values; other?: ReactNode; onCreated: (ref: string, report: Report, site: string, values: Values) => void; onCancel: () => void; onExpired: () => void
 }) {
   const [values, setValues] = useState<Values>(corrected ?? {
     id: "", csmsUrl: defaults?.csmsUrl ?? "", model: "", name: "", speed: "1", insecureSkipVerify: false,
   })
-  const [models, setModels] = useState<Model[]>([])
-  const [modelsFailed, setModelsFailed] = useState(false)
+  const { models, problem: modelsProblem } = useModels(onExpired)
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({})
   const [problem, setProblem] = useState<{ summary: string; detail?: string }>()
   const [address, setAddress] = useState("")
   const [advanced, setAdvanced] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
-
-  async function readModels() {
-    try {
-      const response = await managementRequest("/_ui/models")
-      if (response.status === 401 || response.status === 403) return onExpired()
-      if (!response.ok) throw Error()
-      setModels(await response.json())
-      setModelsFailed(false)
-    } catch {
-      setModelsFailed(true)
-    }
-  }
-  useEffect(() => void readModels(), [])
 
   // The server builds the address, so it is exactly the one the charger uses.
   const { id, csmsUrl, model } = values
@@ -145,14 +175,11 @@ export function CreatePage({ defaults, corrected, onCreated, onCancel, onExpired
   )
 
   const chosen = models.find((m) => m.id === model)
-  const preferred = defaults?.protocol ?? "1.6"
-  const protocols = [...new Set(models.map((m) => m.protocol))].sort((a, b) =>
-    Number(b === preferred) - Number(a === preferred))
 
   return (
     <div className="page">
       <h1>{messages.pages.create}</h1>
-      <p className="text-sm text-muted-foreground">{corrected ? format(text.correct, { id: corrected.id.trim() }) : text.intro}</p>
+      <p className="text-sm text-muted-foreground">{corrected ? format(text.correct, { id: corrected.id.trim() }) : text.intro} {other}</p>
       {problem && (
         <div className="overflow-hidden rounded-lg border">
           <Notice role="alert">{problem.summary}{problem.detail && <p>{problem.detail}</p>}</Notice>
@@ -173,28 +200,10 @@ export function CreatePage({ defaults, corrected, onCreated, onCancel, onExpired
                 <Rich text={messages.preferences.urlHint} values={{ example: <code>{terms.exampleURL}</code> }} />,
                 input("csmsUrl", "url"))}
               {row("model", text.model, chosen ? format(text.modelProtocol, { protocol: protocolName(chosen.protocol) }) : text.modelHint, (
-                <NativeSelect id="model" name="model" value={values.model} {...described("model")}
-                  onChange={(event) => edit("model", event.target.value)}>
-                  <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
-                  {protocols.map((protocol) => (
-                    <NativeSelectOptGroup key={protocol} label={protocolName(protocol)}>
-                      {models.filter((m) => m.protocol === protocol).map((m) => (
-                        <NativeSelectOption key={m.id} value={m.id}>
-                          {format(text.modelOption, { name: m.name, connector: m.connector })}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelectOptGroup>
-                  ))}
-                </NativeSelect>
+                <ModelSelect id="model" name="model" models={models} preferred={defaults?.protocol} value={values.model} {...described("model")}
+                  onChange={(event) => edit("model", event.target.value)} />
               ))}
-              {modelsFailed && (
-                <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-                  {text.modelsFailed}
-                  <Button type="button" variant="outline" size="sm" onClick={() => void readModels()}>
-                    {messages.shell.retry}
-                  </Button>
-                </div>
-              )}
+              {modelsProblem}
               <div className="rounded-md border bg-muted px-3 py-2 text-sm">
                 <span className="text-muted-foreground">{text.preview}</span>
                 <output className="block break-all" htmlFor="id csmsUrl" aria-label={text.preview}>

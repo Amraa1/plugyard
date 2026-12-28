@@ -1290,6 +1290,16 @@ Each confirmation, the actions on one or several chargers, and the form for a ne
 - Never change a saved charger. An identical request finds the existing one. The same ID with other settings is refused.
 - Explain each invalid value beside its field. Keep the input after any failure.
 
+### Creating a site
+
+**Create site**, reached from **Create** and the command palette, asks for a name, a CSMS URL and one or more groups of chargers. A group has one model. Groups can mix OCPP versions.
+
+- Take the IDs of a group from an ID template with a count and a first number, or from a list, by the [rules of a site file](#charge-point-ids). Show the resulting IDs while typing. Previewing saves nothing.
+- Refuse an ID that occurs twice, within a group or across groups, beside the later group. Allow up to 10,000 chargers.
+- Save every charger stopped, then start the site if asked to. If only the start fails, keep the saved site and say so. An identical request finds the existing site. Never change a saved site.
+- The site exists only as saved state, without a site file. `plugyard site start` and the other commands for saved sites work as usual.
+- When the CSMS refuses some chargers of a running site, the overview says how many and offers to select them. Restarting them leaves the others alone.
+
 ### Lifecycle actions
 
 Start, stop, restart or remove a site, or chargers chosen within one site or across several. Offer only the actions that would change something, and only where the current state is verified. Stale, unresponsive and incompatible sites offer none.
