@@ -84,7 +84,7 @@ func expect(t *testing.T, got any, want string) {
 	}
 }
 
-const defaults = `{"theme":"system","sidebar":"expanded","port":7455,"csmsUrl":"","protocol":"1.6"}`
+const defaults = `{"theme":"system","sidebar":"expanded","port":7455,"csmsUrl":"","protocol":"1.6","chargerView":"table"}`
 
 func TestPreferencesPersist(t *testing.T) {
 	dir := t.TempDir()
@@ -96,10 +96,10 @@ func TestPreferencesPersist(t *testing.T) {
 	b.preferences("PATCH", `{"port":8080,"protocol":"2.0.1","sidebar":"collapsed"}`, 200)
 
 	b = openTab(t, dir) // A new server reads what the last one saved.
-	const saved = `{"theme":"dark","sidebar":"collapsed","port":8080,"csmsUrl":"wss://csms.example.org/ocpp","protocol":"2.0.1"}`
+	const saved = `{"theme":"dark","sidebar":"collapsed","port":8080,"csmsUrl":"wss://csms.example.org/ocpp","protocol":"2.0.1","chargerView":"table"}`
 	expect(t, b.preferences("GET", "", 200)["values"], saved)
 	got = b.preferences("PATCH", `{"port":null,"csmsUrl":null}`, 200)
-	expect(t, got["values"], `{"theme":"dark","sidebar":"collapsed","port":7455,"csmsUrl":"","protocol":"2.0.1"}`)
+	expect(t, got["values"], `{"theme":"dark","sidebar":"collapsed","port":7455,"csmsUrl":"","protocol":"2.0.1","chargerView":"table"}`)
 }
 
 func TestPreferencesRejected(t *testing.T) {
@@ -220,7 +220,8 @@ func TestPreferencesReachOtherTabs(t *testing.T) {
 func TestPageAddresses(t *testing.T) {
 	b := openTab(t, t.TempDir())
 	for path, status := range map[string]int{
-		"/": 200, "/create": 200, "/preferences": 200, "/help": 200,
+		"/": 200, "/create": 200, "/chargers": 200, "/chargers/Depot/CP-1": 200, "/chargers/Depot%20A/CP%2F1": 200,
+		"/chargers/": 404, "/chargers/Depot": 404, "/chargers/Depot/": 404, "/chargers/Depot/CP-1/x": 404, "/preferences": 200, "/help": 200,
 		"/settings": 404, "/help/": 404, "/preferences/x": 404, "/index.html": 404,
 	} {
 		res := b.do("GET", path, "")

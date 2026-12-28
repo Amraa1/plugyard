@@ -1,20 +1,23 @@
-import { useRef, useState, type ReactNode } from "react"
-import { Zap } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Play, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import type { Charger, Site } from "./inventory"
 import { format, messages } from "./messages"
 import { Modal } from "./modal"
+import { Notice } from "./notice"
 import { Rich } from "./rich"
+import type { ChargerRef } from "./router"
 import { managementRequest } from "./session"
 import { terms } from "./terms"
 
 const text = messages.lifecycle
 
 export type Op = "start" | "stop" | "restart" | "remove"
-// An action on the listed chargers of a site, or on the whole site.
-export type Action = { op: Op; site: string; ids?: string[] }
+// An action on a whole site, or on chargers of one or more sites.
+export type Action = { op: Op; site: string } | { op: Op; chargers: ChargerRef[] }
+type Target = { site: Site; charger: Charger }
 export type Report = { ok: boolean; summary: string; details: string[] }
 
 type Result = { site: string; id: string; outcome: keyof typeof text.outcomes; message: string }
@@ -31,13 +34,32 @@ export function targets(op: Op, chargers: Charger[]) {
   return chargers.filter((c) => c.power === (op !== "start"))
 }
 
+export function chargerKey({ site, id }: ChargerRef) {
+  return JSON.stringify([site, id])
+}
+
+// The chargers that an action changes now, in the order of the sites.
+function resolve(action: Action, sites: Site[]): Target[] {
+  const wanted = "chargers" in action ? new Set(action.chargers.map(chargerKey)) : undefined
+  return sites.flatMap((site) => {
+    if ("site" in action && site.name !== action.site) return []
+    const chosen = wanted ? site.chargers.filter((c) => wanted.has(chargerKey({ site: site.name, id: c.id }))) : site.chargers
+    return targets(action.op, chosen).map((charger) => ({ site, charger }))
+  })
+}
+
+// A site by name, or how many there are.
+function place(sites: string[]) {
+  return sites.length === 1 ? sites[0] : format(text.sites, { count: sites.length })
+}
+
 // perform returns undefined when the browser session has expired.
-export async function perform(
-  action: Action, affected: Charger[], reset: boolean,
-): Promise<Report | undefined> {
-  const { op, site } = action
+async function perform(action: Action, affected: Target[], reset: boolean): Promise<Report | undefined> {
+  const { op } = action
+  const names = [...new Set(affected.map((t) => t.site.name))]
+  const site = "site" in action ? action.site : place(names)
   // A site restarts through its running chargers, so that it keeps its process.
-  const whole = !action.ids && op !== "restart"
+  const whole = "site" in action && op !== "restart"
   const unconfirmed = { ok: false, summary: text.unconfirmed, details: [] }
   let response: Response
   let body: unknown
@@ -47,9 +69,10 @@ export async function perform(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(whole ? { op, site, reset } : {
         op: op === "remove" ? "rm" : op,
-        chargers: affected.map(({ id }) => ({ site, id })),
         // Only stop what the confirmation showed as running.
-        force: op === "remove" && affected.some((c) => c.power),
+        chargers: affected.map((t) => ({
+          site: t.site.name, id: t.charger.id, force: op === "remove" && !!t.charger.power,
+        })),
       }),
     })
     if (response.status === 401 || response.status === 403) return undefined
@@ -76,36 +99,51 @@ export async function perform(
     summary: missed.length === 0
       ? format(text.done[op], { chargers: count(done), site })
       : format(text.partial, { done, total: results.length, site }),
-    details: missed.map((r) => format(text.outcomes[r.outcome], { id: r.id, message: r.message })),
+    details: missed.map((r) => format(text.outcomes[r.outcome], {
+      id: names.length > 1 ? format(text.scoped, { site: r.site, id: r.id }) : r.id, message: r.message,
+    })),
   }
 }
 
-function Consequences({ op, whole, site }: { op: Op; whole: boolean; site: Site }) {
-  if (site.unsaved && op !== "restart") return whole ? text.unsavedSite : text.unsavedChargers
-  if (op === "stop") return text.stopKeeps
-  if (op === "restart") return text.restartBoots
-  return <Rich text={text.removeDeletes} values={{ command: <code>{terms.siteUp}</code> }} />
+function Consequences({ op, whole, sites }: { op: Op; whole: boolean; sites: Site[] }) {
+  const unsaved = op === "restart" ? [] : sites.filter((site) => site.unsaved)
+  return (
+    <>
+      {unsaved.length < sites.length && (
+        <p>
+          {op === "stop" ? text.stopKeeps : op === "restart" ? text.restartBoots
+            : <Rich text={text.removeDeletes} values={{ command: <code>{terms.siteUp}</code> }} />}
+        </p>
+      )}
+      {unsaved.map((site) => (
+        <p key={site.ref}>
+          {whole ? text.unsavedSite : sites.length === 1 ? text.unsavedChargers
+            : format(text.unsavedChargersOn, { site: site.name })}
+        </p>
+      ))}
+    </>
+  )
 }
 
-// Confirm shows what a disruptive action affects. The site is the live one,
+// Confirm shows what a disruptive action affects. The sites are the live ones,
 // so a transaction that starts while the dialog is open appears in it. It
-// stops following the site once confirmed.
-export function Confirm({ action, site: live, busy, onCancel, onConfirm }: {
-  action: Action; site?: Site; busy: boolean
-  onCancel: () => void; onConfirm: (affected: Charger[], reset: boolean) => void
+// stops following them once confirmed.
+function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
+  action: Action; sites: Site[]; busy: boolean
+  onCancel: () => void; onConfirm: (affected: Target[], reset: boolean) => void
 }) {
   const [saved, setSaved] = useState<"keep" | "delete">("keep")
   const latest = useRef(live)
   if (!busy) latest.current = live
-  const site = latest.current
-  const { op, ids } = action
-  const whole = !ids
-  const chosen = site?.chargers.filter((c) => !ids || ids.includes(c.id)) ?? []
-  const affected = targets(op, chosen)
-  const transactions = affected.flatMap((c) => c.connectors ?? []).filter((k) => k.transaction).length
+  const { op } = action
+  const whole = "site" in action
+  const affected = resolve(action, latest.current)
+  const sites = [...new Set(affected.map((t) => t.site))]
+  const site = whole ? latest.current.find((s) => s.name === action.site) : undefined
+  const transactions = affected.flatMap((t) => t.charger.connectors ?? []).filter((k) => k.transaction).length
   const title = format(text.titles[op], { target: whole ? action.site : count(affected.length) })
   const choice = whole && op === "remove" && !site?.unsaved
-  const gone = !site || affected.length === 0
+  const gone = affected.length === 0
 
   let consequences: ReactNode = null
   if (site && choice) {
@@ -128,30 +166,42 @@ export function Confirm({ action, site: live, busy, onCancel, onConfirm }: {
         ))}
       </RadioGroup>
     )
-  } else if (site) consequences = <p><Consequences op={op} whole={whole} site={site} /></p>
+  } else consequences = <Consequences op={op} whole={whole} sites={sites} />
 
   return (
     <Modal label={title} className="confirm" onClose={() => !busy && onCancel()}>
       <div className="flex flex-col gap-4 p-5 text-sm" aria-busy={busy}>
         <div>
           <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-          {!whole && <p className="text-muted-foreground">{format(text.onSite, { site: action.site })}</p>}
+          {!whole && !gone && (
+            <p className="text-muted-foreground">
+              {sites.length === 1 ? format(text.onSite, { site: sites[0].name })
+                : format(text.onSites, { sites: format(text.sites, { count: sites.length }) })}
+            </p>
+          )}
         </div>
         {gone ? <p>{text.gone}</p> : (
           <>
-            <ul className="max-h-52 overflow-auto rounded-md border" aria-label={text.affected} tabIndex={0}>
-              {affected.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center gap-x-3 border-b px-3 py-2 last:border-b-0">
-                  <strong className="font-mono">{c.id}</strong>
-                  <span className="mr-auto text-muted-foreground">{c.name}</span>
-                  {c.connectors?.filter((k) => k.transaction).map((k) => (
-                    <span key={k.evse + "-" + k.connector} className="flex items-center gap-1 text-warning">
-                      <Zap size={14} />{format(text.transactionOn, { evse: terms.evse, number: k.evse })}
-                    </span>
-                  ))}
-                </li>
+            <div role="group" className="max-h-52 overflow-auto rounded-md border" aria-label={text.affected} tabIndex={0}>
+              {sites.map((on) => (
+                <div key={on.ref} role="group" aria-label={on.name} className="border-b last:border-b-0">
+                  {sites.length > 1 && <h3 className="bg-muted px-3 py-1.5 font-medium">{on.name}</h3>}
+                  <ul>
+                    {affected.filter((t) => t.site === on).map(({ charger: c }) => (
+                      <li key={c.id} className="flex flex-wrap items-center gap-x-3 border-b px-3 py-2 last:border-b-0">
+                        <strong className="font-mono">{c.id}</strong>
+                        <span className="mr-auto text-muted-foreground">{c.name}</span>
+                        {c.connectors?.filter((k) => k.transaction).map((k) => (
+                          <span key={k.evse + "-" + k.connector} className="flex items-center gap-1 text-warning">
+                            <Zap size={14} />{format(text.transactionOn, { evse: terms.evse, number: k.evse })}
+                          </span>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
             <p role="status" className={transactions ? "font-medium text-warning" : ""}>
               {transactions === 0 ? text.noTransactions
                 : format(transactions === 1 ? text.transaction : text.transactions, { count: transactions })}
@@ -168,5 +218,86 @@ export function Confirm({ action, site: live, busy, onCancel, onConfirm }: {
         </div>
       </div>
     </Modal>
+  )
+}
+
+const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2 }
+
+// The actions that would change at least one of the chargers.
+export function Actions({ label, names, chargers, only = ["start", "stop", "restart", "remove"], busy, onAct }: {
+  label: string; names: Record<Op, string>; chargers: Charger[]; only?: Op[]; busy: boolean; onAct: (op: Op) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {only.filter((op) => targets(op, chargers).length > 0).map((op) => {
+        const Icon = icons[op]
+        return (
+          <Button key={op} variant="outline" size="sm" disabled={busy} onClick={() => onAct(op)}>
+            <Icon data-icon="inline-start" />
+            {names[op]}
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+// useLifecycle runs actions on the live sites, after a confirmation where one
+// is needed. Render the dialog that it returns.
+export function useLifecycle({ sites, refresh, expire, setReport }: {
+  sites: Site[]; refresh: () => Promise<void>; expire: () => void; setReport: (report?: Report) => void
+}) {
+  const [asked, setAsked] = useState<{ action: Action; onSuccess?: () => void }>()
+  const [busy, setBusy] = useState(false)
+
+  async function run({ action, onSuccess }: NonNullable<typeof asked>, affected: Target[], reset = false) {
+    setBusy(true)
+    setReport(undefined)
+    const result = await perform(action, affected, reset)
+    setBusy(false)
+    setAsked(undefined)
+    if (!result) return expire()
+    if (result.ok) onSuccess?.()
+    setReport(result)
+    void refresh()
+  }
+  return {
+    busy,
+    act(action: Action, onSuccess?: () => void) {
+      if (action.op === "start") void run({ action, onSuccess }, resolve(action, sites))
+      else setAsked({ action, onSuccess })
+    },
+    dialog: asked && (
+      <Confirm action={asked.action} sites={sites} busy={busy} onCancel={() => setAsked(undefined)}
+        onConfirm={(affected, reset) => void run(asked, affected, reset)} />
+    ),
+  }
+}
+
+// The result of the last action. The button that led here may be gone, so the
+// result takes the focus. It is news only once, so it does not wait for the
+// next visit.
+export function ReportNotice({ report, setReport }: { report?: Report; setReport: (report?: Report) => void }) {
+  const outcome = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (report) outcome.current?.focus()
+  }, [report])
+  useEffect(() => () => setReport(undefined), [setReport])
+  if (!report) return null
+  return (
+    <div ref={outcome} tabIndex={-1} className="mb-5 overflow-hidden rounded-lg border outline-none">
+      <Notice role={report.ok ? "status" : "alert"} tone={report.ok ? "plain" : "warning"} action={
+        <Button variant="ghost" size="icon-sm" title={messages.shell.dismiss} aria-label={messages.shell.dismiss}
+          onClick={() => {
+            setReport(undefined)
+            document.getElementById("content")!.focus()
+          }}><X /></Button>
+      }>
+        {report.summary}
+        {report.details.length > 0 && (
+          <ul className="max-h-52 overflow-auto">{report.details.map((line) => <li key={line}>{line}</li>)}</ul>
+        )}
+      </Notice>
+    </div>
   )
 }

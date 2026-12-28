@@ -22,6 +22,7 @@ type process struct {
 	name     string
 	protocol int
 	chargers string
+	inspect  map[string]any
 	power    func(control.PowerRequest) []control.ExecResult
 
 	mu    sync.Mutex
@@ -66,6 +67,8 @@ func (p *process) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(control.Info{Site: p.name, Protocol: p.protocol, Chargers: 2})
 	case "/v1/chargers":
 		fmt.Fprintf(w, p.chargers, p.name)
+	case "/v1/inspect":
+		json.NewEncoder(w).Encode(p.inspect)
 	case "/v1/power":
 		var req control.PowerRequest
 		json.NewDecoder(r.Body).Decode(&req)
@@ -169,6 +172,15 @@ func TestLifecycleLeavesOtherVersionsAlone(t *testing.T) {
 	}
 	if old.requests() != "" || !store.Exists(dir, "Old") {
 		t.Errorf("the site was changed: asked %q, saved %t", old.requests(), store.Exists(dir, "Old"))
+	}
+}
+
+func TestRemoveForcesOnlyTheChargersAskedFor(t *testing.T) {
+	north := &process{name: "North", chargers: twoChargers}
+	b, _ := lifecycleTab(t, north)
+	b.send("/_ui/chargers/power", `{"op":"rm","chargers":[{"site":"North","id":"CP-1","force":true},{"site":"North","id":"CP-2"}]}`, 200)
+	if got := north.requests(); got != "rm:CP-2:false rm:CP-1:true" {
+		t.Errorf("asked %q", got)
 	}
 }
 

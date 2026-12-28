@@ -45,6 +45,8 @@ test("Overview keeps duplicate IDs scoped and restores a site after a failed ref
     await expect(page.getByText("Off", { exact: true })).toBeVisible()
     await page.getByText("CP-1", { exact: true }).click()
     await expect(page.getByText("ws://localhost:9000", { exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(site).toHaveAttribute("aria-pressed", "true")
     expect((await cli("ps", "--format", "json")).stdout.trim()).toBe("")
     await page.route("**/_ui/inventory", (route) => route.fulfill({ status: 503 }))
     const refresh = page.getByRole("button", { name: "Refresh" })

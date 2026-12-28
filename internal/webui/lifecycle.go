@@ -22,9 +22,12 @@ type chargerRef struct {
 }
 
 type chargerPower struct {
-	Op       string       `json:"op"`
-	Chargers []chargerRef `json:"chargers"`
-	Force    bool         `json:"force"`
+	Op       string `json:"op"`
+	Chargers []struct {
+		chargerRef
+		// Force removes the charger even while it runs.
+		Force bool `json:"force"`
+	} `json:"chargers"`
 }
 
 type sitePower struct {
@@ -46,28 +49,53 @@ func (l *liveInventory) serveChargerPower(w http.ResponseWriter, r *http.Request
 	if !readRequest(w, r, &request) {
 		return
 	}
-	refs := make([]operations.ChargerRef, len(request.Chargers))
-	for i, c := range request.Chargers {
-		refs[i] = operations.ChargerRef{Site: c.Site, ChargePointID: c.ID}
+	var refs, forced []operations.ChargerRef
+	for _, c := range request.Chargers {
+		ref := operations.ChargerRef{Site: c.Site, ChargePointID: c.ID}
+		if c.Force {
+			forced = append(forced, ref)
+		} else {
+			refs = append(refs, ref)
+		}
 	}
 	l.change(w, r, func(ctx context.Context) (any, error) {
-		session, err := operations.Open(ctx, "")
+		if len(refs) == 0 || len(forced) == 0 {
+			shown, err := powerChargers(ctx, append(refs, forced...), request.Op, len(forced) > 0)
+			return map[string]any{"results": shown}, err
+		}
+		shown, err := powerChargers(ctx, refs, request.Op, false)
 		if err != nil {
 			return nil, err
 		}
-		defer session.Close()
-		results, _, err := session.Power(ctx, operations.Selection{Refs: refs}, request.Op, request.Force)
+		rest, err := powerChargers(ctx, forced, request.Op, true)
 		if err != nil {
-			return nil, err
-		}
-		shown := make([]chargerResult, len(results))
-		for i, result := range results {
-			shown[i] = chargerResult{
-				chargerRef{result.Charger.Site, result.Charger.ChargePointID}, result.Outcome, hideURLs(result.Reply.Message),
+			// The others have changed, so this is a partial result. An error
+			// means that none of these did.
+			for _, ref := range forced {
+				rest = append(rest, chargerResult{chargerRef{ref.Site, ref.ChargePointID}, operations.Rejected, hideURLs(err.Error())})
 			}
 		}
-		return map[string]any{"results": shown}, nil
+		return map[string]any{"results": append(shown, rest...)}, nil
 	})
+}
+
+func powerChargers(ctx context.Context, refs []operations.ChargerRef, op string, force bool) ([]chargerResult, error) {
+	session, err := operations.Open(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	results, _, err := session.Power(ctx, operations.Selection{Refs: refs}, op, force)
+	if err != nil {
+		return nil, err
+	}
+	shown := make([]chargerResult, len(results))
+	for i, result := range results {
+		shown[i] = chargerResult{
+			chargerRef{result.Charger.Site, result.Charger.ChargePointID}, result.Outcome, hideURLs(result.Reply.Message),
+		}
+	}
+	return shown, nil
 }
 
 // serveSitePower starts or stops a site, or takes it off the list. A site is

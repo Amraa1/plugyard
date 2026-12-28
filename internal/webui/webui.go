@@ -6,6 +6,7 @@ import (
 	"embed"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,7 +18,18 @@ var assets embed.FS
 
 // pages are the addresses the interface gives its pages. Keep them in step with
 // the routes in ui/src/router.tsx.
-var pages = map[string]bool{"/": true, "/create": true, "/preferences": true, "/help": true}
+var pages = map[string]bool{"/": true, "/chargers": true, "/create": true, "/preferences": true, "/help": true}
+
+// isPage also accepts the address of one charger, /chargers/{site}/{ID}. Both
+// may contain an escaped slash.
+func isPage(u *url.URL) bool {
+	if pages[u.Path] {
+		return true
+	}
+	rest, ok := strings.CutPrefix(u.EscapedPath(), "/chargers/")
+	site, id, both := strings.Cut(rest, "/")
+	return ok && both && site != "" && id != "" && !strings.Contains(id, "/")
+}
 
 // Handler serves only the index, at each page's address, and its bundled
 // resources.
@@ -35,7 +47,7 @@ func Handler() http.Handler {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if pages[r.URL.Path] {
+		if isPage(r.URL) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Write(index)

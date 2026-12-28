@@ -37,6 +37,7 @@ func Management(prefs *Preferences) http.Handler {
 		writeJSON(w, http.StatusOK, sites)
 	})
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
+	mux.HandleFunc("GET /_ui/charger", serveCharger)
 	mux.HandleFunc("GET /_ui/models", serveModels)
 	mux.HandleFunc("POST /_ui/chargers", live.serveCreate)
 	mux.HandleFunc("POST /_ui/chargers/preview", servePreview)

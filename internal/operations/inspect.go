@@ -16,6 +16,8 @@ type Inspection struct {
 	Site          string `json:"site"`
 	Name          string `json:"name"`
 	ChargePointID string `json:"chargePointId"`
+	// Powered is not printed, because Connection already tells.
+	Powered bool `json:"-"`
 	// Connection is "stopped" for a charger that is powered off.
 	Connection  string        `json:"state"`
 	OCPP        InspectedOCPP `json:"ocpp"`
@@ -183,6 +185,7 @@ func inspect(now control.ChargerState, details control.Inspection) Inspection {
 		Site:          now.Site,
 		Name:          now.Name,
 		ChargePointID: now.ChargePointID,
+		Powered:       now.Powered,
 		Connection:    now.Connection,
 		OCPP:          InspectedOCPP{ChargerOCPP: now.OCPP, Configuration: charger.Configuration(m, details.State)}, Unavailable: now.Unavailable,
 		CSMSURL: details.CSMSURL,

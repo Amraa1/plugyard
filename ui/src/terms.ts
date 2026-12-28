@@ -20,6 +20,14 @@ export const terms = {
   docs: "https://amraa1.github.io/plugyard/",
 }
 
+export function power(watts: number) {
+  return (watts / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " kW"
+}
+
+export function energy(wattHours: number) {
+  return (wattHours / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 }) + " kWh"
+}
+
 export function protocolName(version: string) {
   return "OCPP " + (version === "1.6" ? "1.6J" : version)
 }

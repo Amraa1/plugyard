@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
 import { ChargerArt } from "./charger-art"
+import { ChargersPage, useChargerList } from "./chargers"
 import { CreatePage } from "./create"
+import { ChargerPage } from "./details"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
 import { useLive } from "./live"
@@ -14,7 +16,7 @@ import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { PreferencesPage } from "./preferences"
 import { Rich } from "./rich"
-import { PageLink, usePage, type Page } from "./router"
+import { PageLink, usePage, type Address } from "./router"
 import { connect } from "./session"
 import { Sheet } from "./sheet"
 import { terms } from "./terms"
@@ -32,6 +34,7 @@ const themes = [
 ] as const
 const pages = [
   ["overview", LayoutGrid],
+  ["chargers", EvCharger],
   ["preferences", SlidersHorizontal],
   ["help", CircleHelp],
 ] as const
@@ -59,15 +62,17 @@ function Brand({ collapsed }: { collapsed?: boolean }) {
   )
 }
 
-function Navigation({ page, navigate, collapsed }: {
-  page: Page; navigate: (page: Page) => void; collapsed?: boolean
+function Navigation({ page: address, navigate, collapsed }: {
+  page: Address; navigate: (page: Address) => void; collapsed?: boolean
 }) {
+  // A charger belongs to the list that leads to it.
+  const page = typeof address === "string" ? address : "chargers"
   return (
     <>
       <nav aria-label={text.navigation} className="grid flex-1 content-start gap-1 p-3">
         {pages.map(([name, Icon]) => (
           <Button key={name} asChild variant="ghost" className={"w-full justify-start gap-3 px-3" + (page === name ? " active-link" : "")}>
-            <PageLink page={name} navigate={navigate} aria-current={page === name ? "page" : undefined}
+            <PageLink page={name} navigate={navigate} aria-current={address === name ? "page" : undefined}
               aria-label={messages.pages[name]} title={messages.pages[name]}>
               <Icon />{!collapsed && messages.pages[name]}
             </PageLink>
@@ -102,7 +107,7 @@ function Welcome({ connected }: { connected: boolean }) {
 }
 
 function App({ connected, initial }: { connected: boolean; initial?: Snapshot }) {
-  const { page, navigate } = usePage()
+  const { address: page, navigate } = usePage()
   const [menu, setMenu] = useState(false)
   const [expired, setExpired] = useState(false)
   const [portNotice, setPortNotice] = useState(true)
@@ -110,6 +115,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   const expire = useCallback(() => setExpired(true), [])
   const preferences = usePreferences(connected, initial, expire)
   const inventory = useInventory(connected, expire)
+  const list = useChargerList()
   useLive(connected && !expired, {
     onEvent(event, data) {
       if (event === "preferences") preferences.accept(data as Snapshot)
@@ -119,7 +125,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     onExpired: expire,
   })
 
-  const title = messages.pages[page]
+  const title = typeof page === "string" ? messages.pages[page] : format(messages.details.title, page)
   useEffect(() => {
     document.title = format(text.title, { page: title, product: terms.product })
   }, [title])
@@ -152,8 +158,16 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
           navigate("overview")
         }} />
     )
-  } else if (!expired) {
-    content = <Inventory state={inventory}><Welcome connected /></Inventory>
+  } else if (expired) content = null
+  else if (typeof page === "object") {
+    content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+  } else if (page === "chargers") {
+    content = (
+      <ChargersPage state={inventory} list={list} navigate={navigate} view={preferences.chargerView}
+        onView={(chargerView) => void preferences.choose({ chargerView })} />
+    )
+  } else {
+    content = <Inventory state={inventory} navigate={navigate}><Welcome connected /></Inventory>
   }
 
   return (
@@ -162,7 +176,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         event.preventDefault()
         document.getElementById("content")!.focus()
       }}>{text.skip}</a>
-      <aside className="hidden flex-col border-r bg-muted md:flex" data-collapsed={collapsed}>
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r bg-muted md:flex" data-collapsed={collapsed}>
         <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
         <Navigation page={page} navigate={navigate} collapsed={collapsed} />
       </aside>
