@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
@@ -12,10 +12,12 @@ import { CreatePage } from "./create"
 import { ChargerPage } from "./details"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
+import { ReportNotice, useLifecycle } from "./lifecycle"
 import { useLive } from "./live"
 import { LogsPage } from "./logs"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
+import { Palette, shortcut, usePalette } from "./palette"
 import { PreferencesPage } from "./preferences"
 import { Rich } from "./rich"
 import { PageLink, usePage, type Address } from "./router"
@@ -121,6 +123,10 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   const inventory = useInventory(connected, expire)
   const activity = useActivity(connected && !expired, expire)
   const list = useChargerList()
+  const palette = usePalette(connected && !expired)
+  const lifecycle = useLifecycle({
+    sites: inventory.snapshot?.sites ?? [], refresh: inventory.refresh, expire, setReport: inventory.setReport,
+  })
   useLive(connected && !expired, {
     onEvent(event, data) {
       if (event === "preferences") preferences.accept(data as Snapshot)
@@ -201,7 +207,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         </Sheet>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-15 items-center gap-3 border-b px-4 md:px-5">
+        <header className="flex h-15 items-center gap-2 border-b px-4 sm:gap-3 md:px-5">
           <Button variant="ghost" size="icon-sm" className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
             onClick={() => void preferences.choose({ sidebar: collapsed ? "expanded" : "collapsed" })}>
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
@@ -210,8 +216,15 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>
             <Menu />
           </Button>
-          <img src={logo} alt={terms.product} className="size-7 rounded-md md:hidden" />
-          <span className="flex-1 text-sm font-medium md:border-l md:pl-4">{title}</span>
+          <img src={logo} alt={terms.product} className="size-7 shrink-0 rounded-md max-sm:hidden md:hidden" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium md:border-l md:pl-4">{title}</span>
+          {connected && !expired && (
+            <Button variant="outline" size="sm" className="font-normal text-muted-foreground" aria-haspopup="dialog"
+              aria-label={messages.palette.open} aria-keyshortcuts="Control+K Meta+K" title={messages.palette.open + " (" + shortcut + ")"}
+              onClick={() => palette.setOpen(true)}>
+              <Search data-icon="inline-start" /><kbd className="font-sans text-xs max-sm:hidden">{shortcut}</kbd>
+            </Button>
+          )}
           {connected && !expired && page !== "create" && (
             <Button asChild size="sm">
               <PageLink page="create" navigate={navigate}>
@@ -241,11 +254,22 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             {problem === "save" ? text.saveFailed : text.readFailed}
           </Notice>
         )}
+        {palette.open && (
+          <Palette page={page} state={inventory} busy={lifecycle.busy} onAct={lifecycle.act} navigate={navigate}
+            onClose={() => palette.setOpen(false)} />
+        )}
+        {lifecycle.dialog}
         <main id="content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
           <Saved.Provider value={{
             tags: snapshot?.values.tags ?? [], evs: snapshot?.values.evs ?? [],
             manage: <PageLink page="preferences" navigate={navigate}>{messages.drive.manage}</PageLink>,
-          }}>{content}</Saved.Provider>
+          }}>
+            {/* The other pages show the result of an action themselves. */}
+            {(page === "logs" || page === "preferences" || page === "help" || page === "create") && inventory.report && (
+              <div className="px-4 pt-5 md:px-5"><ReportNotice report={inventory.report} setReport={inventory.setReport} /></div>
+            )}
+            {content}
+          </Saved.Provider>
         </main>
       </div>
     </div>
