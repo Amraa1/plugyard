@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowLeft, Maximize2, X } from "lucide-react"
+import { ArrowLeft, Maximize2, ScrollText, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { chargerRows, findRow } from "./charger-rows"
 import { Disrupt } from "./disrupt"
 import { Drive } from "./drive"
+import { logView } from "./exchanges"
 import type { InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle, type Action } from "./lifecycle"
 import { format, messages } from "./messages"
@@ -163,8 +164,9 @@ function Facts({ details: d, onExpired, power: powerActions }: {
 }
 
 // The details of one charger, with the actions that its verified state allows.
-function ChargerDetails({ charger, state, busy, onAct }: {
+function ChargerDetails({ charger, state, busy, onAct, navigate }: {
   charger: ChargerRef; state: InventoryState; busy: boolean; onAct: (action: Action) => void
+  navigate: (to: Address) => void
 }) {
   const row = findRow(chargerRows(state.snapshot?.sites, state.failed), charger)
   const { details, at, problem } = useDetails(charger, row?.charger, state.expire)
@@ -183,6 +185,11 @@ function ChargerDetails({ charger, state, busy, onAct }: {
           <Actions label={text.actions} names={messages.lifecycle.actions} chargers={[row.charger]} busy={busy}
             onAct={(op) => onAct({ op, chargers: [charger] })} />
         )}
+        <Button asChild variant="ghost" size="sm">
+          <PageLink page="logs" navigate={navigate} onClick={() => logView.only(charger)}>
+            <ScrollText data-icon="inline-start" />{text.logs}
+          </PageLink>
+        </Button>
         {!stale && <small className="ml-auto tabular-nums">{format(text.updated, { time })}</small>}
       </div>
       <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined}
@@ -211,7 +218,7 @@ export function Inspector({ charger, state, width, busy, navigate, onAct, onClos
         </Button>
         <Button variant="ghost" size="icon-sm" title={text.close} aria-label={text.close} onClick={onClose}><X /></Button>
       </div>
-      <ChargerDetails key={label} charger={charger} state={state} busy={busy} onAct={onAct} />
+      <ChargerDetails key={label} charger={charger} state={state} busy={busy} onAct={onAct} navigate={navigate} />
     </section>
   )
 }
@@ -267,7 +274,7 @@ export function ChargerPage({ charger, state, navigate }: {
       <ReportNotice report={report} setReport={setReport} />
       {lifecycle.dialog}
       <div className="overflow-hidden rounded-xl border">
-        <ChargerDetails charger={charger} state={state} busy={lifecycle.busy} onAct={lifecycle.act} />
+        <ChargerDetails charger={charger} state={state} busy={lifecycle.busy} onAct={lifecycle.act} navigate={navigate} />
       </div>
     </div>
   )

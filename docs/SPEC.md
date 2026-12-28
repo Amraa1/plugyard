@@ -1157,7 +1157,7 @@ Without `--port`, try the starting port and the 20 after it, skipping ports that
 
 ### Workspace and preferences
 
-- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Chargers, Preferences and Help. Add other destinations and global actions when they work.
+- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Chargers, Logs, Preferences and Help. Add other destinations and global actions when they work.
 - On narrow screens open the navigation as a panel from a header button. Escape closes it and returns focus to the button. Choosing a page closes it and moves focus to the page heading. Support widths down to 360 px.
 - Make every control reachable by keyboard with visible focus. Provide a link that skips to the content. Move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
 - Keep English interface text in one typed catalogue. Keep protocol, configuration and command names outside it.
@@ -1224,6 +1224,17 @@ The details of a running charger also interrupt it, in a part that is closed at 
 
 - Tell apart an orderly reboot, which ends transactions, and a power cut, which does what `plugyard kill` does. A power cut leaves the charger off, so confirm it like the [lifecycle actions](#lifecycle-actions).
 - Offer the firmware signature check on OCPP 2.0.1 chargers only, and say so on the others.
+
+### Reading the logs
+
+**Logs** follows the [logs](#11-logs) of all sites, one site or one charger. The details of a charger link to its own log.
+
+- Join each OCPP request with its reply in one row. Show time, direction, charger, action, result and the time until the reply. Show a reply whose request is not known, and a message that cannot be read, on their own. Show events between them.
+- Filter by site, charger, action, and events or either direction. Search the text of requests and replies.
+- Start with the newest entries, at most 2 MB of log, and keep about 5,000. Say when older ones are left out. Stay at the newest entry until the user scrolls up, and offer a way back.
+- Read the log files once a second while the page is visible. Pausing stops the reading, and resuming catches up. The simulation never waits for this page.
+- Show the selected request and reply as formatted JSON in CodeMirror or as the raw frame, and copy either.
+- Replace passwords, keys, and the user and query part of addresses before anything reaches the browser. Tags stay visible, because tests of authorization are about them. A vendor's own data can hold anything and is shown as it is.
 
 ### Creating a standalone charger
 

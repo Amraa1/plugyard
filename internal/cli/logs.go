@@ -19,11 +19,9 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/logfile"
 	"github.com/Amraa1/plugyard/internal/operations"
+	"github.com/Amraa1/plugyard/internal/sitelog"
 	"github.com/Amraa1/plugyard/internal/store"
 )
-
-// logTimeLayout is how a log line shows its time.
-const logTimeLayout = "2006-01-02T15:04:05.000Z07:00"
 
 // logPollInterval is how often a followed log is read again.
 const logPollInterval = 200 * time.Millisecond
@@ -193,119 +191,24 @@ func parseSince(text string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q: want how long ago, such as 10m or 2h, or a time such as 2026-01-02T15:04:05Z", text)
 }
 
-// parseLogLine reads a line as the log printer writes it.
-func parseLogLine(line string) (charger.Entry, bool) {
-	stamp, rest, ok := strings.Cut(line, " ")
-	if !ok {
-		return charger.Entry{}, false
-	}
-	when, err := time.Parse(logTimeLayout, stamp)
-	if err != nil {
-		return charger.Entry{}, false
-	}
-	// The marker is the first of " | ", " > " and " < " in the line.
-	at, kind := -1, charger.Event
-	for marker, k := range map[string]charger.EntryKind{" | ": charger.Event, " > ": charger.MessageSent, " < ": charger.MessageReceived} {
-		if i := strings.Index(rest, marker); i >= 0 && (at < 0 || i < at) {
-			at, kind = i, k
-		}
-	}
-	if at < 0 {
-		return charger.Entry{}, false
-	}
-	return charger.Entry{Time: when, ChargePointID: rest[:at], Kind: kind, Text: rest[at+3:]}, true
-}
-
-// logSource reads the log of one site.
+// logSource reads the log of some chargers of one site.
 type logSource struct {
+	sitelog.Source
 	site string
-	path string
-	// ids are the chargers wanted; nil means all of the site.
-	ids    map[string]bool
-	events bool
-	since  time.Time
-	// offset is how far the current file has been read.
-	offset int64
 }
 
-func (s *logSource) wanted(e charger.Entry) bool {
-	switch {
-	case s.ids != nil && !s.ids[e.ChargePointID]:
-		return false
-	case s.events && e.Kind != charger.Event:
-		return false
-	case !s.since.IsZero() && e.Time.Before(s.since):
-		return false
+func newLogSource(dir, site string, ids map[string]bool, events bool, since time.Time) *logSource {
+	// Nil ids mean all chargers of the site.
+	wanted := func(e charger.Entry) bool {
+		return (ids == nil || ids[e.ChargePointID]) && (!events || e.Kind == charger.Event) && !e.Time.Before(since)
 	}
-	return true
-}
-
-// read returns the wanted lines of a file from offset on, and the offset
-// after the last whole line. The file is not kept open, so that the site can
-// rotate it meanwhile.
-func (s *logSource) read(path string, offset int64) ([]charger.Entry, int64) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, offset
-	}
-	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return nil, offset
-	}
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return nil, offset
-	}
-	end := bytes.LastIndexByte(data, '\n')
-	if end < 0 {
-		return nil, offset
-	}
-
-	var out []charger.Entry
-	for _, line := range strings.Split(string(data[:end]), "\n") {
-		if e, ok := parseLogLine(strings.TrimSuffix(line, "\r")); ok && s.wanted(e) {
-			out = append(out, e)
-		}
-	}
-	return out, offset + int64(end) + 1
-}
-
-// all returns the wanted lines of every file of the log, oldest first.
-func (s *logSource) all() []charger.Entry {
-	var out []charger.Entry
-	for _, path := range logfile.Paths(s.path) {
-		lines, end := s.read(path, 0)
-		out = append(out, lines...)
-		if path == s.path {
-			s.offset = end
-		}
-	}
-	return out
-}
-
-// more returns the wanted lines written since the last read.
-func (s *logSource) more() []charger.Entry {
-	var out []charger.Entry
-	info, err := os.Stat(s.path)
-	if err != nil {
-		return nil
-	}
-	if info.Size() < s.offset {
-		// The file was rotated: the rest of what was being read is in the
-		// file it was renamed to.
-		lines, _ := s.read(logfile.Rotated(s.path), s.offset)
-		out = append(out, lines...)
-		s.offset = 0
-	}
-	lines, end := s.read(s.path, s.offset)
-	s.offset = end
-	return append(out, lines...)
+	return &logSource{sitelog.Source{Path: store.LogPath(dir, site), Wanted: wanted}, site}
 }
 
 // logLine is a log line as --format json prints it, and as the API
 // answers with it.
 func logLine(e charger.Entry) api.LogLine {
-	line := api.LogLine{Time: e.Time.Format(logTimeLayout), ChargePointID: e.ChargePointID, Kind: "event", Text: e.Text}
+	line := api.LogLine{Time: e.Time.Format(sitelog.TimeLayout), ChargePointID: e.ChargePointID, Kind: "event", Text: e.Text}
 	if e.Kind != charger.Event {
 		line.Kind = "sent"
 		if e.Kind == charger.MessageReceived {
@@ -332,13 +235,13 @@ func newLogWriter(out io.Writer, format string) func(charger.Entry) {
 // read again for what is written later.
 func readLogs(dir string, sites map[string]map[string]bool, events bool, since time.Time, tail int) (sources []*logSource, lines []charger.Entry, exists bool) {
 	for name, ids := range sites {
-		s := &logSource{site: name, path: store.LogPath(dir, name), ids: ids, events: events, since: since}
+		s := newLogSource(dir, name, ids, events, since)
 		sources = append(sources, s)
-		exists = exists || len(logfile.Paths(s.path)) > 0
+		exists = exists || len(logfile.Paths(s.Path)) > 0
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].site < sources[j].site })
 	for _, s := range sources {
-		lines = append(lines, s.all()...)
+		lines = append(lines, s.All()...)
 	}
 	if len(sources) > 1 {
 		sort.SliceStable(lines, func(i, j int) bool { return lines[i].Time.Before(lines[j].Time) })
@@ -380,7 +283,7 @@ func showLogs(ctx context.Context, out io.Writer, dir string, sites map[string]m
 		// could write more.
 		done := n%5 == 0 && !running()
 		for _, s := range sources {
-			for _, e := range s.more() {
+			for _, e := range s.More() {
 				write(e)
 			}
 		}
@@ -408,7 +311,7 @@ func diagnosticsLog(path, chargePointID string, from, to time.Time) ([]byte, err
 		}
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSuffix(line, "\r")
-			e, ok := parseLogLine(line)
+			e, ok := sitelog.Parse(line)
 			switch {
 			case !ok, e.ChargePointID != chargePointID:
 			case !from.IsZero() && e.Time.Before(from):
