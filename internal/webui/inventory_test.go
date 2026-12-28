@@ -33,7 +33,7 @@ func TestInventoryBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer("127.0.0.1:7080", Management())
+	srv := NewServer("127.0.0.1:7080", Management(nil))
 	defer srv.Close()
 	_, key := readLaunch(t, srv)
 	token := srv.exchange(key)
@@ -72,7 +72,7 @@ func TestInventoryEventsSnapshotAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := NewServer("127.0.0.1:7081", Management())
+	srv := NewServer("127.0.0.1:7081", Management(nil))
 	defer srv.Close()
 	_, key := readLaunch(t, srv)
 	token := srv.exchange(key)
@@ -200,7 +200,7 @@ func TestInventoryEventsTrackTransactionOutage(t *testing.T) {
 	}
 	defer controlServer.Close()
 
-	srv := NewServer("127.0.0.1:7082", Management())
+	srv := NewServer("127.0.0.1:7082", Management(nil))
 	defer srv.Close()
 	httpServer := httptest.NewUnstartedServer(srv)
 	httpServer.Start()

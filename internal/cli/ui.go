@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/preferences"
 	"github.com/Amraa1/plugyard/internal/uilifecycle"
 	"github.com/spf13/cobra"
 )
@@ -64,7 +65,7 @@ func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "print the address without opening a browser")
-	cmd.Flags().IntVar(&port, "port", 0, fmt.Sprintf("require this port (otherwise try %d, then any free port)", uilifecycle.DefaultPort))
+	cmd.Flags().IntVar(&port, "port", 0, fmt.Sprintf("require this port (otherwise start from the port saved in Preferences, or %d, and use the next one available)", preferences.DefaultPort))
 	cmd.AddCommand(uiControl("status", "Report whether the Web UI is running"), uiControl("stop", "Stop the Web UI without stopping sites or the API"))
 	return cmd
 }

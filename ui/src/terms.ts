@@ -1,0 +1,21 @@
+// Names that must read the same in every language: protocols, commands and
+// configuration. Interface text belongs in messages.ts.
+export const terms = {
+  product: "Plugyard",
+  csms: "CSMS",
+  evse: "EVSE",
+  ui: "plugyard ui",
+  uiStop: "plugyard ui stop",
+  sites: "plugyard sites",
+  ps: "plugyard ps -a",
+  help: "plugyard --help",
+  ocpp: "OCPP",
+  ws: "ws://",
+  wss: "wss://",
+  exampleURL: "ws://localhost:9000/ocpp",
+  docs: "https://amraa1.github.io/plugyard/",
+}
+
+export function protocolName(version: string) {
+  return "OCPP " + (version === "1.6" ? "1.6J" : version)
+}

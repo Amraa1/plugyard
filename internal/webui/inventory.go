@@ -18,9 +18,11 @@ import (
 	"github.com/Amraa1/plugyard/internal/operations"
 )
 
-// Management is mounted only behind Server's browser session checks.
-func Management() http.Handler {
+// Management is mounted only behind Server's browser session checks. A
+// nil Preferences leaves out the preferences routes.
+func Management(prefs *Preferences) http.Handler {
 	live := &liveInventory{
+		preferences: prefs,
 		subscribers: make(map[chan inventoryEvent]struct{}),
 		sources:     make(map[string]*control.Subscription),
 	}
@@ -31,10 +33,13 @@ func Management() http.Handler {
 			http.Error(w, "Unable to read the local inventory.", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sites)
+		writeJSON(w, http.StatusOK, sites)
 	})
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
+	if prefs != nil {
+		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
+		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
+	}
 	return &inventoryManagement{Handler: mux, live: live}
 }
 
@@ -58,6 +63,7 @@ type inventoryEventData struct {
 }
 
 type liveInventory struct {
+	preferences *Preferences
 	mu          sync.Mutex
 	revision    uint64
 	sites       []operations.InventorySite
@@ -274,6 +280,8 @@ func (l *liveInventory) serveEvents(w http.ResponseWriter, r *http.Request) {
 		l.mu.Unlock()
 	}()
 
+	saved, leave := l.preferences.follow()
+	defer leave()
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -283,6 +291,10 @@ func (l *liveInventory) serveEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			_ = writeInventoryEvent(w, flusher, event)
+		case <-saved:
+			if reading, err := l.preferences.Store.Read(); err == nil {
+				_ = writeEvent(w, flusher, "preferences", l.preferences.view(reading), "")
+			}
 		case <-heartbeat.C:
 			_ = writeInventoryEvent(w, flusher, inventoryEvent{name: "ping", data: inventoryEventData{Revision: l.currentRevision()}})
 		case <-r.Context().Done():
@@ -311,17 +323,15 @@ func (l *liveInventory) subscribe(ctx context.Context) ([]operations.InventorySi
 }
 
 func writeInventoryEvent(w http.ResponseWriter, flusher http.Flusher, event inventoryEvent) error {
-	data, err := json.Marshal(event.data)
+	return writeEvent(w, flusher, event.name, event.data, "id: "+strconv.FormatUint(event.data.Revision, 10)+"\n")
+}
+
+func writeEvent(w http.ResponseWriter, flusher http.Flusher, name string, value any, id string) error {
+	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte("event: " + event.name + "\n")); err != nil {
-		return err
-	}
-	if _, err := w.Write([]byte("data: " + string(data) + "\n")); err != nil {
-		return err
-	}
-	if _, err := w.Write([]byte("id: " + strconv.FormatUint(event.data.Revision, 10) + "\n\n")); err != nil {
+	if _, err := w.Write([]byte("event: " + name + "\ndata: " + string(data) + "\n" + id + "\n")); err != nil {
 		return err
 	}
 	flusher.Flush()

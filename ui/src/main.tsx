@@ -1,99 +1,217 @@
-import { useLayoutEffect, useState } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
-import { LayoutGrid, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, Terminal } from "lucide-react"
+import {
+  CircleHelp, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Sun, Terminal, X,
+} from "lucide-react"
 import logo from "../../logo.png"
-import { Button } from "./button"
-import { Inventory } from "./inventory"
+import { Button } from "@/components/ui/button"
 import { ChargerArt } from "./charger-art"
+import { Help } from "./help"
+import { Inventory, useInventory } from "./inventory"
+import { useLive } from "./live"
+import { format, messages } from "./messages"
+import { Notice } from "./notice"
+import { PreferencesPage } from "./preferences"
+import { Rich } from "./rich"
+import { PageLink, usePage, type Page } from "./router"
 import { connect } from "./session"
+import { Sheet } from "./sheet"
+import { terms } from "./terms"
+import {
+  loadPreferences, showCachedTheme, usePreferences, type Preferences, type Snapshot,
+} from "./use-preferences"
 import "./style.css"
 
 const version = document.querySelector<HTMLMetaElement>('meta[name="version"]')!.content
-const themes = { light: Sun, system: Monitor, dark: Moon } as const
-type Theme = keyof typeof themes
+const text = messages.shell
+const themes = [
+  ["light", Sun, text.useLight],
+  ["system", Monitor, text.useSystem],
+  ["dark", Moon, text.useDark],
+] as const
+const pages = [
+  ["overview", LayoutGrid],
+  ["preferences", SlidersHorizontal],
+  ["help", CircleHelp],
+] as const
 
-function ThemeSwitcher() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      const saved = localStorage.getItem("theme")
-      if (saved === "light" || saved === "dark") return saved
-    } catch { /* Storage may be disabled. */ }
-    return "system"
-  })
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem("theme", theme)
-    } catch { /* Keep the selection for this page. */ }
-  }, [theme])
-
+function ThemeSwitcher({ theme, onChange }: { theme: string; onChange: (theme: Preferences["theme"]) => void }) {
   return (
-    <div role="group" aria-label="Appearance" className="flex gap-0.5 rounded-lg border bg-[var(--panel)] p-0.5">
-      {(Object.keys(themes) as Theme[]).map(name => {
-        const Icon = themes[name]
-        const label = "Use " + name + " theme"
-        return (
-          <Button key={name} title={label} aria-label={label} aria-pressed={theme === name}
-            className="size-7 text-[var(--muted)] aria-pressed:bg-[var(--surface)] aria-pressed:text-[var(--ink)] aria-pressed:shadow-sm"
-            onClick={() => setTheme(name)}>
-            <Icon />
-          </Button>
-        )
-      })}
+    <div role="group" aria-label={text.appearance} className="flex gap-0.5 rounded-lg border bg-muted p-0.5">
+      {themes.map(([name, Icon, label]) => (
+        <Button key={name} variant="ghost" size="icon-sm" title={label} aria-label={label} aria-pressed={theme === name}
+          className="size-7 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          onClick={() => onChange(name)}>
+          <Icon />
+        </Button>
+      ))}
     </div>
   )
 }
 
-function App({ connected }: { connected: boolean }) {
-  const [collapsed, setCollapsed] = useState(false)
-  const action = collapsed ? "Expand sidebar" : "Collapse sidebar"
+function Brand({ collapsed }: { collapsed?: boolean }) {
+  return (
+    <>
+      <img src={logo} alt="" className="size-8 rounded-lg" />
+      {!collapsed && <span className="flex-1 text-lg font-semibold tracking-tight">{terms.product}</span>}
+    </>
+  )
+}
+
+function Navigation({ page, navigate, collapsed }: {
+  page: Page; navigate: (page: Page) => void; collapsed?: boolean
+}) {
+  return (
+    <>
+      <nav aria-label={text.navigation} className="grid flex-1 content-start gap-1 p-3">
+        {pages.map(([name, Icon]) => (
+          <Button key={name} asChild variant="ghost" className={"w-full justify-start gap-3 px-3" + (page === name ? " active-link" : "")}>
+            <PageLink page={name} navigate={navigate} aria-current={page === name ? "page" : undefined}
+              aria-label={messages.pages[name]} title={messages.pages[name]}>
+              <Icon />{!collapsed && messages.pages[name]}
+            </PageLink>
+          </Button>
+        ))}
+      </nav>
+      <div className="flex items-center gap-2 border-t px-6 py-4 text-muted-foreground">
+        <Terminal size={16} className="shrink-0" />
+        {!collapsed && <code className="truncate text-xs" title={version}>{version}</code>}
+      </div>
+    </>
+  )
+}
+
+function Welcome({ connected }: { connected: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
+      <ChargerArt />
+      <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
+        {format(messages.welcome.heading, { product: terms.product })}
+      </h1>
+      <p className="mt-3 text-sm text-muted-foreground sm:text-base">
+        {connected ? messages.welcome.ready : format(messages.welcome.disconnected, { command: terms.ui })}
+      </p>
+      <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-muted px-3.5 py-1.5">
+        <span className="size-1.5 rounded-full bg-primary ring-4 ring-tint" />
+        <code className="text-xs">{location.host}</code>
+      </div>
+      <code className="mt-5 text-xs text-muted-foreground md:hidden">{version}</code>
+    </div>
+  )
+}
+
+function App({ connected, initial }: { connected: boolean; initial?: Snapshot }) {
+  const { page, navigate } = usePage()
+  const [menu, setMenu] = useState(false)
+  const [expired, setExpired] = useState(false)
+  const [portNotice, setPortNotice] = useState(true)
+  const [damageNotice, setDamageNotice] = useState(true)
+  const expire = useCallback(() => setExpired(true), [])
+  const preferences = usePreferences(connected, initial, expire)
+  const inventory = useInventory(connected, expire)
+  useLive(connected && !expired, {
+    onEvent(event, data) {
+      if (event === "preferences") preferences.accept(data as Snapshot)
+      else inventory.receive(event, data)
+    },
+    onLost: inventory.lost,
+    onExpired: expire,
+  })
+
+  const title = messages.pages[page]
+  useEffect(() => {
+    document.title = format(text.title, { page: title, product: terms.product })
+  }, [title])
+
+  const { snapshot, problem } = preferences
+  const collapsed = preferences.sidebar === "collapsed"
+  const toggle = collapsed ? text.expand : text.collapse
+  const dismiss = (close: () => void) => (
+    <Button variant="ghost" size="icon-sm" title={text.dismiss} aria-label={text.dismiss} onClick={() => {
+      close()
+      document.getElementById("content")!.focus()
+    }}><X /></Button>
+  )
+
+  let content: ReactNode
+  if (page === "help") content = <Help version={version} />
+  else if (!connected) content = <Welcome connected={false} />
+  else if (page === "preferences") {
+    // Stays after the session expires, so unsaved edits can still be copied.
+    content = snapshot
+      ? <PreferencesPage state={preferences} saved={snapshot.values} />
+      : <div className="page"><h1>{title}</h1></div>
+  } else if (!expired) {
+    content = <Inventory state={inventory}><Welcome connected /></Inventory>
+  }
+
   return (
     <div className="flex min-h-dvh">
-      <aside className="hidden flex-col border-r bg-[var(--panel)] md:flex" data-collapsed={collapsed}>
-        <div className="flex h-15 items-center gap-2.5 px-4">
-          <img src={logo} alt="" className="size-8 rounded-lg" />
-          {!collapsed && <span className="text-lg font-semibold tracking-tight">Plugyard</span>}
-        </div>
-        <nav className="flex-1 p-3">
-          <Button asChild size="nav" className="active-link w-full">
-            <a href="/" aria-current="page" aria-label="Overview" title="Overview">
-              <LayoutGrid />{!collapsed && "Overview"}
-            </a>
-          </Button>
-        </nav>
-        <div className="flex items-center gap-2 border-t px-6 py-4 text-[var(--muted)]">
-          <Terminal size={16} />
-          {!collapsed && <code className="truncate text-xs" title={version}>{version}</code>}
-        </div>
+      <a href="#content" className="skip" onClick={(event) => {
+        event.preventDefault()
+        document.getElementById("content")!.focus()
+      }}>{text.skip}</a>
+      <aside className="hidden flex-col border-r bg-muted md:flex" data-collapsed={collapsed}>
+        <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
+        <Navigation page={page} navigate={navigate} collapsed={collapsed} />
       </aside>
+      {menu && (
+        <Sheet label={text.navigation} onClose={() => setMenu(false)}>
+          <div className="flex h-15 items-center gap-2.5 px-4">
+            <Brand />
+            <Button variant="ghost" size="icon-sm" title={text.closeNavigation} aria-label={text.closeNavigation} onClick={() => setMenu(false)}>
+              <X />
+            </Button>
+          </div>
+          <Navigation page={page} navigate={(next) => {
+            setMenu(false)
+            navigate(next)
+          }} />
+        </Sheet>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-15 items-center gap-3 border-b px-5">
-          <Button className="hidden md:flex" title={action} aria-label={action}
-            aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
+        <header className="flex h-15 items-center gap-3 border-b px-4 md:px-5">
+          <Button variant="ghost" size="icon-sm" className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
+            onClick={() => void preferences.choose({ sidebar: collapsed ? "expanded" : "collapsed" })}>
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
-          <img src={logo} alt="Plugyard" className="size-7 rounded-md md:hidden" />
-          <span className="flex-1 text-sm font-medium md:border-l md:pl-4">Overview</span>
-          <ThemeSwitcher />
+          <Button variant="ghost" size="icon-sm" className="md:hidden" title={text.openNavigation} aria-label={text.openNavigation}
+            aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>
+            <Menu />
+          </Button>
+          <img src={logo} alt={terms.product} className="size-7 rounded-md md:hidden" />
+          <span className="flex-1 text-sm font-medium md:border-l md:pl-4">{title}</span>
+          <ThemeSwitcher theme={preferences.theme} onChange={(theme) => void preferences.choose({ theme })} />
         </header>
-        <Inventory connected={connected}>
-          <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
-            <ChargerArt />
-            <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to Plugyard</h1>
-            <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">{connected ? "Your local Web UI is ready." : "Run plugyard ui to open a connected tab."}</p>
-            <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-[var(--panel)] px-3.5 py-1.5">
-              <span className="size-1.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--tint)]" />
-              <code className="text-xs">{location.host}</code>
-            </div>
-            <code className="mt-5 text-xs text-[var(--muted)] md:hidden">{version}</code>
-          </div>
-        </Inventory>
+        {portNotice && snapshot && snapshot.server.port !== snapshot.server.preferredPort && (
+          <Notice role="status" action={dismiss(() => setPortNotice(false))}>
+            {format(text.portMoved, { preferred: snapshot.server.preferredPort, port: snapshot.server.port })}
+          </Notice>
+        )}
+        {damageNotice && snapshot?.damaged && (
+          <Notice role="status" action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
+        )}
+        {expired && (
+          <Notice role="alert">
+            <Rich text={text.expired} values={{ command: <code>{terms.ui}</code> }} />
+          </Notice>
+        )}
+        {problem && !expired && (
+          <Notice role="alert" action={problem === "read" && (
+            <Button variant="outline" size="sm" onClick={() => void preferences.retry()}>{text.retry}</Button>
+          )}>
+            {problem === "save" ? text.saveFailed : text.readFailed}
+          </Notice>
+        )}
+        <main id="content" tabIndex={-1} className="flex flex-1 flex-col outline-none">{content}</main>
       </div>
     </div>
   )
 }
 
-void connect().then(connected => {
-  createRoot(document.getElementById("root")!).render(<App connected={connected} />)
+showCachedTheme()
+void connect().then(async (connected) => {
+  // Read the choices before the first render, so the layout does not jump.
+  const initial = connected ? await loadPreferences() : undefined
+  createRoot(document.getElementById("root")!).render(<App connected={connected} initial={initial} />)
 })

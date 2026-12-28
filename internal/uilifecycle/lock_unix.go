@@ -10,7 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func addressInUse(err error) bool   { return errors.Is(err, syscall.EADDRINUSE) }
+func unavailable(err error) bool {
+	return errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EACCES)
+}
 func makePrivate(path string) error { return os.MkdirAll(path, 0700) }
 func private(_ string, info os.FileInfo) bool {
 	return info.Mode().Perm()&0077 == 0 && info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid())

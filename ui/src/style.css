@@ -1,5 +1,13 @@
 @import "tailwindcss" source("./");
 
+/* The theme follows data-theme, or the system when that is "system". */
+@custom-variant dark {
+  &:is([data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:not([data-theme="light"] *, [data-theme="dark"] *) { @slot; }
+  }
+}
+
 @font-face {
   font-family: Geist;
   src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
@@ -14,14 +22,18 @@
 @layer base {
   :root {
     color-scheme: light;
-    --surface: light-dark(#fff, #101513);
-    --panel: light-dark(#f6f8f7, #161d1a);
-    --ink: light-dark(#17231e, #e9f1ec);
-    --muted: light-dark(#596761, #a0afa7);
-    --line: light-dark(#dfe6e2, #2a3530);
-    --hover: light-dark(#e9eeeb, #243029);
-    --accent: light-dark(#14663c, #6ee7a0);
+    --background: light-dark(#fff, #101513);
+    --muted: light-dark(#f6f8f7, #161d1a);
+    --foreground: light-dark(#17231e, #e9f1ec);
+    --muted-foreground: light-dark(#596761, #a0afa7);
+    --border: light-dark(#dfe6e2, #2a3530);
+    --input: light-dark(#7d8c85, #6b7c74);
+    --accent: light-dark(#e9eeeb, #243029);
+    --ring: var(--primary);
+    --primary: light-dark(#14663c, #6ee7a0);
     --tint: light-dark(#dcf5e6, #183928);
+    --warning: light-dark(#955303, #f9cb79);
+    --destructive: light-dark(#bc3434, #ff9393);
     --shade: light-dark(#91d9b4, #246344);
   }
 
@@ -30,16 +42,84 @@
     :root:not([data-theme="light"]) { color-scheme: dark; }
   }
 
-  * { border-color: var(--line); }
-  body { background: var(--surface); color: var(--ink); }
+  * { border-color: var(--border); }
+  body { background: var(--background); color: var(--foreground); }
   button { cursor: pointer; }
   aside { width: 14rem; }
   aside[data-collapsed="true"] { width: 4rem; }
 }
 
+@layer components {
+  .page a:focus-visible, summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .page {
+    display: grid;
+    gap: 1.25rem;
+    margin: 0 auto;
+    padding: 1.75rem 1rem 4rem;
+    width: min(100%, 44rem);
+    overflow-wrap: anywhere;
+  }
+  .page > h1 { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.04em; }
+  h1:focus { outline: none; }
+  .skip {
+    background: var(--primary);
+    border-radius: 0.375rem;
+    color: var(--background);
+    left: 0.75rem;
+    padding: 0.5rem 0.875rem;
+    position: fixed;
+    top: -4rem;
+    z-index: 10;
+  }
+  .skip:focus { top: 0.625rem; }
+  .sheet {
+    background: var(--muted);
+    border-right: 1px solid var(--border);
+    color: inherit;
+    height: 100dvh;
+    margin: 0;
+    max-height: none;
+    max-width: 85vw;
+    width: 17rem;
+  }
+  .sheet::backdrop { background: rgb(0 0 0 / 45%); }
+  :root:has(.sheet[open]) { overflow: hidden; }
+}
+
 .active-link, .active-link:hover {
   background: var(--tint);
-  color: var(--accent);
+  color: var(--primary);
+}
+
+/* shadcn/ui fades its focus ring to half strength, which is too faint here. */
+[data-slot]:focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The colour names that shadcn/ui components use. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--background);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--background);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--background);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-tint: var(--tint);
+  --color-warning: var(--warning);
 }
 
 @theme {

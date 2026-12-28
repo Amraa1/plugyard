@@ -16,6 +16,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"time"
+
+	"github.com/Amraa1/plugyard/internal/preferences"
 )
 
 // Browser owns one UI listener's sessions. Each launch gets a fresh entry point.
@@ -26,17 +28,28 @@ type Browser interface {
 	Close()
 }
 
+// Host is what a new Browser is given by the server that carries it.
+type Host struct {
+	Addr string
+	Port int
+	// PreferredPort is the port the search started from. It differs from
+	// Port when that one was unavailable.
+	PreferredPort int
+	Preferences   *preferences.Store
+}
+
 // Launch is returned by Open. Only the process hosting the UI waits on Done.
 type Launch struct {
 	URL, File string
 	Done      <-chan error
 }
 
-const DefaultPort = 7455
+// portTries is how many ports after the preferred one are tried.
+const portTries = 20
 
 // Open starts the server or reopens the existing one. A zero port requests
-// the default with fallback. Cancelling the owner's context stops only the UI.
-func Open(ctx context.Context, dir string, port int, newBrowser func(string) Browser) (Launch, error) {
+// the preferred port or the next available one. Cancelling the owner's context stops only the UI.
+func Open(ctx context.Context, dir string, port int, newBrowser func(Host) Browser) (Launch, error) {
 	return run(ctx, dir, request{"open", port}, newBrowser)
 }
 
@@ -60,7 +73,7 @@ type response struct {
 	URL, File, Error string
 }
 
-func run(ctx context.Context, dir string, req request, newBrowser func(string) Browser) (Launch, error) {
+func run(ctx context.Context, dir string, req request, newBrowser func(Host) Browser) (Launch, error) {
 	who, err := user.Current()
 	if err != nil {
 		return Launch{}, err
@@ -109,7 +122,7 @@ func run(ctx context.Context, dir string, req request, newBrowser func(string) B
 			if req.Action != "open" {
 				return Launch{}, nil
 			}
-			launch, err := start(ctx, path, lock, req.Port, newBrowser)
+			launch, err := start(ctx, home, path, lock, req.Port, newBrowser)
 			if err == nil {
 				lock = nil // The server keeps the lock until shutdown.
 			}
@@ -141,20 +154,22 @@ func run(ctx context.Context, dir string, req request, newBrowser func(string) B
 	}
 }
 
-func start(ctx context.Context, path string, lock *os.File, port int, newBrowser func(string) Browser) (Launch, error) {
-	chosen := port
-	if chosen == 0 {
-		chosen = DefaultPort
+func start(ctx context.Context, home, path string, lock *os.File, port int, newBrowser func(Host) Browser) (Launch, error) {
+	saved := preferences.Open(home)
+	preferred, tries := port, 0
+	if port == 0 {
+		// An unreadable file yields defaults, and the browser reports it.
+		reading, _ := saved.Read()
+		preferred, tries = reading.Values.Port, portTries
 	}
-	addr := fmt.Sprintf("127.0.0.1:%d", chosen)
-	listener, err := net.Listen("tcp4", addr)
-	if port == 0 && addressInUse(err) {
-		listener, err = net.Listen("tcp4", "127.0.0.1:0")
-	}
+	listener, err := listen(preferred, tries)
 	if err != nil {
-		return Launch{}, fmt.Errorf("cannot start Web UI on %s: %w", addr, err)
+		return Launch{}, err
 	}
-	browser := newBrowser(listener.Addr().String())
+	browser := newBrowser(Host{
+		Addr: listener.Addr().String(), Port: listener.Addr().(*net.TCPAddr).Port,
+		PreferredPort: preferred, Preferences: saved,
+	})
 	file, err := browser.LaunchFile()
 	if err != nil {
 		listener.Close()
@@ -171,6 +186,24 @@ func start(ctx context.Context, path string, lock *os.File, port int, newBrowser
 	launch := Launch{URL: browser.URL(), File: file, Done: done}
 	go func() { done <- serve(ctx, listener, ctl, lock, browser) }()
 	return launch, nil
+}
+
+// listen takes the preferred port or one of the tries after it, skipping those
+// in use or reserved by the system.
+func listen(preferred, tries int) (net.Listener, error) {
+	last := min(preferred+tries, 65535)
+	for port := preferred; ; port++ {
+		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		listener, err := net.Listen("tcp4", addr)
+		switch {
+		case err == nil:
+			return listener, nil
+		case tries == 0 || !unavailable(err):
+			return nil, fmt.Errorf("cannot start Web UI on %s: %w", addr, err)
+		case port == last:
+			return nil, fmt.Errorf("cannot start Web UI: ports %d to %d are all unavailable. Choose another with --port", preferred, last)
+		}
+	}
 }
 
 func listenControl(path string) (net.Listener, error) {
