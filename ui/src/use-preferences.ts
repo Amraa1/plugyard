@@ -52,13 +52,21 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
   const [chosen, setChosen] = useState<Partial<Pick<Preferences, "theme" | "sidebar">>>({})
   const [problem, setProblem] = useState<"read" | "save" | undefined>(connected && !initial ? "read" : undefined)
   const choices = useRef(0)
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve())
 
   const accept = useCallback((next: Snapshot) => {
     setSnapshot((previous) => (previous && previous.revision > next.revision ? previous : next))
     setProblem((previous) => (previous === "read" ? undefined : previous))
   }, [])
 
-  async function save(changes: Changes): Promise<SaveResult> {
+  // save waits for earlier saves, so the last choice made is the last written.
+  function save(changes: Changes) {
+    const result = lastSave.current.then(() => send(changes))
+    lastSave.current = result
+    return result
+  }
+
+  async function send(changes: Changes): Promise<SaveResult> {
     try {
       const response = await managementRequest(path, {
         method: "PATCH",

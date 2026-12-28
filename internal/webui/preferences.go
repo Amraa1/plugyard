@@ -35,7 +35,12 @@ func (p *Preferences) view(r preferences.Reading) preferencesView {
 }
 
 func (p *Preferences) serveRead(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, p.view(p.Store.Read()))
+	reading, err := p.Store.Read()
+	if err != nil {
+		http.Error(w, "Unable to read the preferences.", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, p.view(reading))
 }
 
 func (p *Preferences) serveSave(w http.ResponseWriter, r *http.Request) {

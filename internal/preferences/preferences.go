@@ -35,7 +35,7 @@ type Reading struct {
 	// Revision counts the saves of this store, so that a reader can tell
 	// which of two readings is newer.
 	Revision uint64
-	// Damaged reports a file that could not be read as preferences. The
+	// Damaged reports a file whose contents are not preferences. The
 	// values are then defaults, and the next save keeps the file as a backup.
 	Damaged bool
 }
@@ -68,12 +68,13 @@ type Store struct {
 func Open(dir string) *Store { return &Store{dir: dir} }
 
 // Read returns the preferences. A missing or damaged file, or an invalid
-// value within it, yields defaults.
-func (s *Store) Read() Reading {
+// value within it, yields defaults. So does a file that cannot be read, along
+// with an error.
+func (s *Store) Read() (Reading, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fields, err := s.load()
-	return s.reading(fields, err != nil)
+	fields, damaged, err := s.load()
+	return s.reading(fields, damaged), err
 }
 
 // Save changes only the named preferences. A JSON null restores the default.
@@ -92,7 +93,10 @@ func (s *Store) Save(changes map[string]json.RawMessage) (Reading, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fields, damaged := s.load()
+	fields, damaged, err := s.load()
+	if err != nil {
+		return Reading{}, err // The file may be intact, so do not replace it.
+	}
 	if fields == nil {
 		fields = map[string]json.RawMessage{}
 	}
@@ -107,7 +111,7 @@ func (s *Store) Save(changes map[string]json.RawMessage) (Reading, error) {
 	if err != nil {
 		return Reading{}, err
 	}
-	if damaged != nil {
+	if damaged {
 		if err := s.backUp(); err != nil {
 			return Reading{}, err
 		}
@@ -120,24 +124,20 @@ func (s *Store) Save(changes map[string]json.RawMessage) (Reading, error) {
 }
 
 // load returns the fields as written, including those this version of
-// plugyard does not know. An error means the file exists but is damaged.
-func (s *Store) load() (map[string]json.RawMessage, error) {
+// plugyard does not know.
+func (s *Store) load() (fields map[string]json.RawMessage, damaged bool, err error) {
 	text, err := os.ReadFile(filepath.Join(s.dir, fileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var fields map[string]json.RawMessage
 	// Some Windows editors save a byte order mark, which JSON does not allow.
-	if err := json.Unmarshal(bytes.TrimPrefix(text, []byte("\ufeff")), &fields); err != nil {
-		return nil, err
+	if err := json.Unmarshal(bytes.TrimPrefix(text, []byte("\ufeff")), &fields); err != nil || fields == nil {
+		return nil, true, nil
 	}
-	if fields == nil {
-		return nil, errors.New("not a JSON object")
-	}
-	return fields, nil
+	return fields, false, nil
 }
 
 func (s *Store) reading(fields map[string]json.RawMessage, damaged bool) Reading {

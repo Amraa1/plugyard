@@ -158,7 +158,9 @@ func start(ctx context.Context, home, path string, lock *os.File, port int, newB
 	saved := preferences.Open(home)
 	preferred, tries := port, 0
 	if port == 0 {
-		preferred, tries = saved.Read().Values.Port, portTries
+		// An unreadable file yields defaults, and the browser reports it.
+		reading, _ := saved.Read()
+		preferred, tries = reading.Values.Port, portTries
 	}
 	listener, err := listen(preferred, tries)
 	if err != nil {

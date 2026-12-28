@@ -80,9 +80,11 @@ function Navigation({ page, navigate, collapsed }: {
   )
 }
 
-function Notice({ children, action }: { children: ReactNode; action: ReactNode }) {
+function Notice({ role = "status", children, action }: {
+  role?: "status" | "alert"; children: ReactNode; action?: ReactNode
+}) {
   return (
-    <div role="status" className="notice flex items-center gap-3">
+    <div role={role} className="notice flex items-center gap-3">
       <span className="flex-1">{children}</span>
       {action}
     </div>
@@ -135,19 +137,21 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   const collapsed = preferences.sidebar === "collapsed"
   const toggle = collapsed ? text.expand : text.collapse
   const dismiss = (close: () => void) => (
-    <Button title={text.dismiss} aria-label={text.dismiss} onClick={close}><X /></Button>
+    <Button title={text.dismiss} aria-label={text.dismiss} onClick={() => {
+      close()
+      document.getElementById("content")!.focus()
+    }}><X /></Button>
   )
 
   let content: ReactNode
   if (page === "help") content = <Help version={version} />
   else if (!connected) content = <Welcome connected={false} />
-  else if (expired) {
-    content = (
-      <p className="p-8"><Rich text={text.expired} values={{ command: <code>{terms.ui}</code> }} /></p>
-    )
-  } else if (page === "preferences") {
-    content = snapshot && <PreferencesPage state={preferences} saved={snapshot.values} />
-  } else {
+  else if (page === "preferences") {
+    // Stays after the session expires, so unsaved edits can still be copied.
+    content = snapshot
+      ? <PreferencesPage state={preferences} saved={snapshot.values} />
+      : <div className="page"><h1>{title}</h1></div>
+  } else if (!expired) {
     content = <Inventory state={inventory}><Welcome connected /></Inventory>
   }
 
@@ -197,13 +201,17 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         {damageNotice && snapshot?.damaged && (
           <Notice action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
         )}
+        {expired && (
+          <Notice role="alert">
+            <Rich text={text.expired} values={{ command: <code>{terms.ui}</code> }} />
+          </Notice>
+        )}
         {problem && !expired && (
-          <div role="alert" className="notice flex items-center gap-3">
-            <span className="flex-1">{problem === "save" ? text.saveFailed : text.readFailed}</span>
-            {problem === "read" && (
-              <Button size="text" onClick={() => void preferences.retry()}>{text.retry}</Button>
-            )}
-          </div>
+          <Notice role="alert" action={problem === "read" && (
+            <Button size="text" onClick={() => void preferences.retry()}>{text.retry}</Button>
+          )}>
+            {problem === "save" ? text.saveFailed : text.readFailed}
+          </Notice>
         )}
         <main id="content" tabIndex={-1} className="flex flex-1 flex-col outline-none">{content}</main>
       </div>

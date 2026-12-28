@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react"
 import { Button } from "./button"
-import { messages } from "./messages"
+import { format, messages } from "./messages"
 import { terms } from "./terms"
 
 const text = messages.help
@@ -18,7 +18,7 @@ export function Help({ version }: { version: string }) {
       <h1>{messages.pages.help}</h1>
       <section className="card">
         <h2>{text.docs}</h2>
-        <p className="hint">{text.docsHint}</p>
+        <p className="hint">{format(text.docsHint, { ocpp: terms.ocpp })}</p>
         <Button asChild size="text" className="mt-3">
           <a href={terms.docs} target="_blank" rel="noreferrer">
             <ExternalLink />

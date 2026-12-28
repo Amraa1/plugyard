@@ -109,3 +109,17 @@ func TestUISavedPort(t *testing.T) {
 		t.Errorf("fallback changed the saved preference: %s %v", text, err)
 	}
 }
+
+func TestUISavedPortNearTheEnd(t *testing.T) {
+	dir := useTempDataDir(t)
+	for port := 65534; port <= 65535; port++ {
+		l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil { // Otherwise another program holds it, which serves as well.
+			defer l.Close()
+		}
+	}
+	savePreferences(t, dir, `{"port": 65534}`)
+	if got := uiCommand(t, ExitFailure, "--no-open"); !strings.Contains(got, "ports 65534 to 65535") {
+		t.Error(got)
+	}
+}

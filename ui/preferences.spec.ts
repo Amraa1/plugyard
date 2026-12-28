@@ -132,6 +132,7 @@ test("two tabs share saved preferences and keep unsaved edits", async ({ page, c
   await expect(page.getByLabel("CSMS URL")).toHaveValue("ws://unsaved")
   await page.getByRole("button", { name: "Use saved value" }).click()
   await expect(page.getByLabel("CSMS URL")).toHaveValue("ws://saved")
+  await expect(page.getByLabel("CSMS URL")).toBeFocused()
 })
 
 test("a damaged file is reported and does not prevent startup", async ({ page, plugyard }) => {
@@ -193,4 +194,61 @@ test("pages work by address, keyboard and at 360 px", async ({ page, plugyard })
   await openPreferences(page)
   await page.screenshot({ path: "test-results/preferences.png", fullPage: true })
   expect(problems).toEqual([])
+})
+
+test("an edit that was undone does not overwrite another tab", async ({ page, context, plugyard }) => {
+  await page.goto(await plugyard.start())
+  const second = await context.newPage()
+  await second.goto((await plugyard.cli("ui", "--no-open")).stdout.match(/file:\/\/\S+\.html/)![0])
+  await openPreferences(page)
+  await openPreferences(second)
+  await page.getByRole("radio", { name: "OCPP 2.0.1" }).check()
+  await page.getByRole("radio", { name: "OCPP 1.6J" }).check()
+  await second.getByRole("radio", { name: "OCPP 2.0.1" }).check()
+  await second.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByRole("radio", { name: "OCPP 2.0.1" })).toBeChecked()
+  await page.getByLabel("CSMS URL").fill("ws://localhost:9000")
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Preferences saved.")).toBeVisible()
+  await second.reload()
+  await expect(second.getByRole("radio", { name: "OCPP 2.0.1" })).toBeChecked()
+})
+
+test("the last of several quick choices is saved", async ({ page, plugyard }) => {
+  await page.goto(await plugyard.start())
+  await openPreferences(page)
+  let first = true
+  await page.route("**/_ui/preferences", async (route) => {
+    if (first) {
+      first = false
+      await new Promise((done) => setTimeout(done, 400))
+    }
+    await route.continue()
+  })
+  await page.getByRole("radio", { name: "Light" }).check()
+  await page.getByRole("radio", { name: "Dark" }).check()
+  await page.waitForTimeout(900)
+  await page.unroute("**/_ui/preferences")
+  await page.reload()
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked()
+})
+
+test("a failed read or an expired session keeps the page usable", async ({ page, plugyard }) => {
+  await page.goto(await plugyard.start())
+  await openPreferences(page)
+  const url = page.getByLabel("CSMS URL")
+  await url.fill("ws://unsaved")
+  await page.route("**/_ui/preferences", (route) => route.fulfill({ status: 401 }))
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText(/Browser session expired/)).toBeVisible()
+  await expect(url).toHaveValue("ws://unsaved")
+
+  await page.unroute("**/_ui/preferences")
+  for (const path of ["preferences", "events"])
+    await page.route("**/_ui/" + path, (route) => route.fulfill({ status: 500 }))
+  await page.reload()
+  await expect(page.getByRole("heading", { level: 1, name: "Preferences" })).toBeVisible()
+  await page.unroute("**/_ui/preferences")
+  await page.getByRole("button", { name: "Try again" }).click()
+  await expect(url).toBeVisible()
 })

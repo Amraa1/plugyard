@@ -9,6 +9,9 @@ export const terms = {
   sites: "plugyard sites",
   ps: "plugyard ps -a",
   help: "plugyard --help",
+  ocpp: "OCPP",
+  ws: "ws://",
+  wss: "wss://",
   exampleURL: "ws://localhost:9000/ocpp",
   docs: "https://amraa1.github.io/plugyard/",
 }

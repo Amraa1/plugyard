@@ -169,6 +169,21 @@ func TestPreferencesFileFromElsewhere(t *testing.T) {
 	}
 }
 
+// A file that cannot be read may be intact, so nothing may replace it.
+func TestPreferencesUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "preferences.json")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	b := openTab(t, dir)
+	b.preferences("GET", "", 500)
+	b.preferences("PATCH", `{"theme":"dark"}`, 500)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != "preferences.json" {
+		t.Errorf("files changed: %v %v", entries, err)
+	}
+}
+
 func TestPreferencesReachOtherTabs(t *testing.T) {
 	b := openTab(t, t.TempDir())
 	stream := b.do("GET", "/_ui/events", "")

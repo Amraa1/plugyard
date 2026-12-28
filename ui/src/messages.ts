@@ -19,8 +19,8 @@ export const messages = {
     portMoved: "Port {preferred} was unavailable. Using {port} this time.",
     damaged:
       "Your preferences file is damaged, so defaults are in use. The next change keeps the damaged file as a backup.",
-    readFailed: "Could not read your preferences. Defaults are shown.",
-    saveFailed: "Could not save your preferences. Check that the UI server is running and try again.",
+    readFailed: "Could not read your preferences, so defaults are in use.",
+    saveFailed: "Could not save your preferences. Check the UI server and its data folder, then try again.",
     expired: "Browser session expired. Run {command} to reconnect.",
   },
   welcome: {
@@ -58,7 +58,7 @@ export const messages = {
     clearedElsewhere: "The saved value was cleared.",
     useSaved: "Use saved value",
     errors: {
-      scheme: "Start the URL with ws:// or wss://.",
+      scheme: "Start the URL with {ws} or {wss}.",
       userinfo: "Remove the user name or password. Credentials are never saved as a preference.",
       query: "Remove everything from the ? or # onward.",
       url: "Enter a complete URL with a host.",
@@ -69,7 +69,7 @@ export const messages = {
   help: {
     version: "Version",
     docs: "Documentation",
-    docsHint: "Guides for sites, chargers and both OCPP versions. Opens the public website.",
+    docsHint: "Guides for sites, chargers and both {ocpp} versions. Opens the public website.",
     docsLink: "Open the documentation",
     commands: "Use the same chargers from a terminal",
     sites: "List sites, including stopped ones",

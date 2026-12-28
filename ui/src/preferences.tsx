@@ -13,6 +13,7 @@ type Field = "csmsUrl" | "protocol" | "port"
 type Draft = { value: string; base: string }
 
 function errorText(reason: string) {
+  if (reason === "scheme") return format(text.errors.scheme, { ws: terms.ws, wss: terms.wss })
   return Object.hasOwn(text.errors, reason) ? text.errors[reason as keyof typeof text.errors] : text.errors.other
 }
 
@@ -63,9 +64,11 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
   const savedText = (field: Field) => String(saved[field])
   const shown = (field: Field) => drafts[field]?.value ?? savedText(field)
   function edit(field: Field, value: string) {
+    // An edit that was undone is no longer a change to save.
+    const undone = value === savedText(field)
     setDrafts((previous) => ({
       ...previous,
-      [field]: { value, base: previous[field]?.base ?? savedText(field) },
+      [field]: undone ? undefined : { value, base: previous[field]?.base ?? savedText(field) },
     }))
     setErrors((previous) => ({ ...previous, [field]: undefined }))
     setStatus("")
@@ -102,9 +105,11 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
       return
     }
     setErrors({})
-    // Keep anything typed while the save was on its way.
+    // Keep anything typed while the save was on its way, now based on it.
     setDrafts((previous) => Object.fromEntries(
-      Object.entries(previous).filter(([field, draft]) => draft && draft.value !== sent[field as Field]?.value),
+      (Object.entries(previous) as [Field, Draft | undefined][])
+        .filter(([field, draft]) => draft && draft.value !== sent[field]?.value)
+        .map(([field, draft]) => [field, field in changes ? { ...draft!, base: String(changes[field]) } : draft]),
     ))
     setStatus(text.saved)
   }
@@ -125,7 +130,10 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
         <span className="break-all">
           {current ? format(text.changedElsewhere, { value: display(current) }) : text.clearedElsewhere}
         </span>
-        <Button type="button" size="text" onClick={() => discard(field)}>{text.useSaved}</Button>
+        <Button type="button" size="text" onClick={() => {
+          discard(field)
+          form.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus()
+        }}>{text.useSaved}</Button>
       </div>
     )
   }

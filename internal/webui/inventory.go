@@ -33,8 +33,7 @@ func Management(prefs *Preferences) http.Handler {
 			http.Error(w, "Unable to read the local inventory.", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sites)
+		writeJSON(w, http.StatusOK, sites)
 	})
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
 	if prefs != nil {
@@ -293,7 +292,9 @@ func (l *liveInventory) serveEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = writeInventoryEvent(w, flusher, event)
 		case <-saved:
-			_ = writeEvent(w, flusher, "preferences", l.preferences.view(l.preferences.Store.Read()), "")
+			if reading, err := l.preferences.Store.Read(); err == nil {
+				_ = writeEvent(w, flusher, "preferences", l.preferences.view(reading), "")
+			}
 		case <-heartbeat.C:
 			_ = writeInventoryEvent(w, flusher, inventoryEvent{name: "ping", data: inventoryEventData{Revision: l.currentRevision()}})
 		case <-r.Context().Done():
