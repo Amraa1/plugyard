@@ -156,6 +156,10 @@ _Avoid_: ID pattern (a pattern selects chargers in a command), naming scheme
 **Web UI**:
 Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI.
 
+**Preference**:
+A user's choice about how the Web UI looks, launches or pre-fills forms in one **Plugyard environment**. It never changes an existing charger or a default of the other CLI commands.
+_Avoid_: Setting (a value that changes how a charger is simulated), option, configuration
+
 **Browser session**:
 Permission for a browser tab to manage a Plugyard environment through the Web UI. Multiple tabs can have separate browser sessions while sharing the same running sites.
 

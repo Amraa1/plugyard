@@ -1139,7 +1139,7 @@ These requirements extend the command reference and distribution rules above. Se
 | Invocation | Required behavior |
 | --- | --- |
 | Double-click, `plugyard` without arguments or `plugyard ui` | Start or reuse the local UI server and open the default browser. Keep `plugyard --help` available. |
-| `plugyard ui --port 8080` | Select the listening port. Default to localhost port 7455. If the default is occupied, choose a free port and report the actual address. |
+| `plugyard ui --port 8080` | Select the listening port. Without `--port`, start from the saved port preference or localhost port 7455. If it is unavailable, use the next available port and report the actual address. |
 | `plugyard ui --no-open` | Start without opening a browser. Support headless use. |
 | `plugyard ui status` | Report whether the UI is running and its address without starting it. |
 | `plugyard ui stop` | Quit the UI server, equivalent to Quit in the browser or tray. |
@@ -1150,6 +1150,29 @@ The first native `plugyard ui` stays in the foreground. Later launches for the s
 Each launch creates a private, single-use [launch file](adr/0024-authorize-native-web-ui-launches.md). With `--no-open` or if opening the browser fails, print its location and the listener address. The file expires after two minutes. Status reports the address without issuing a browser session.
 
 Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
+
+Without `--port`, try the starting port and the 20 after it, skipping ports that are busy or reserved by the system. If none is available, fail with the range tried and suggest `--port`. Show a notice in the Web UI when it is not on its starting port, and leave the saved preference unchanged. An explicit `--port` never falls back.
+
+### Workspace and preferences
+
+- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Preferences and Help. Add other destinations and global actions when they work.
+- On narrow screens open the navigation as a panel from a header button. Close it on selection or Escape and return focus to the button. Support widths down to 360 px.
+- Make every control reachable by keyboard with visible focus. Provide a link that skips to the content and move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
+- Keep English interface text in one typed catalogue. Keep protocol, configuration and command names outside it.
+
+Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in-a-file-per-environment.md). Show a preference only when something uses it.
+
+| Preference | Initial value | Behavior |
+| --- | --- | --- |
+| Theme | System | Light, dark or system. Saved immediately. |
+| Sidebar | Expanded | Saved immediately. |
+| UI port | 7455 | Applies the next time the UI starts. Launching again reopens a running server on its current port. |
+| CSMS URL | Empty | Pre-fills new chargers. Accept `ws://` or `wss://` with an optional path. Reject user info, queries and fragments. Warn against putting a token in the path. |
+| Protocol | OCPP 1.6J | Selects which models are offered first. The chosen model decides the OCPP version. |
+
+- Save the port and connection defaults explicitly. On an invalid value, explain the problem beside the field and keep the input. Allow each section to be reset.
+- Write only changed fields. The last write to a field wins. Update other tabs live, keeping their unsaved edits and showing that the saved value changed.
+- Start with defaults if the file is damaged. Show a notice and back the file up before replacing it. If one value is invalid, use the default for that field alone. Preserve unknown fields.
 
 ### Overview inventory
 
