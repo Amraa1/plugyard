@@ -3,6 +3,7 @@ import { CreditCard, LockOpen, Plug, Square, Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
+import { Commands, execCommands } from "./command"
 import type { Details } from "./details"
 import { FaultControl } from "./disrupt"
 import { format, messages } from "./messages"
@@ -50,11 +51,14 @@ export function outcomeText(outcome: Outcome, message: string) {
 export function useAct(charger: ChargerRef, place: { evse?: number; connector?: number }, onExpired: () => void) {
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<{ ok: boolean; text: string }>()
+  const [last, setLast] = useState<ActionRequest>()
   async function run(action: string, more: Partial<ActionRequest> = {}) {
     if (busy) return
     setBusy(true)
     setReport(undefined)
-    const results = await act([charger], { action, ...place, ...more })
+    const request = { action, ...place, ...more }
+    setLast(request)
+    const results = await act([charger], request)
     setBusy(false)
     if (!results) return onExpired()
     if (typeof results === "string") return setReport({ ok: false, text: results })
@@ -62,9 +66,12 @@ export function useAct(charger: ChargerRef, place: { evse?: number; connector?: 
     setReport({ ok: outcome === "succeeded", text: outcomeText(outcome, message) })
   }
   const result: ReactNode = (
-    <p role={report && !report.ok ? "alert" : "status"} data-ok={report?.ok} className="outcome">
-      {busy ? text.working : report?.text}
-    </p>
+    <>
+      <p role={report && !report.ok ? "alert" : "status"} data-ok={report?.ok} className="outcome">
+        {busy ? text.working : report?.text}
+      </p>
+      {last && <Commands lines={execCommands([charger], last)} />}
+    </>
   )
   return { busy, run, setReport, result }
 }

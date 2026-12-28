@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
+import { Commands, runCommand } from "./command"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
@@ -220,6 +221,10 @@ export function CreatePage({ defaults, onCreated, onCancel, onExpired }: {
             </FieldGroup>
           </CardContent>
         </Card>
+        <div className="text-sm">
+          <Commands lines={[runCommand(values, true)].filter(Boolean)}
+            note={runCommand(values, true) ? messages.command.chargerfile : messages.command.incomplete} />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" value="start" aria-disabled={busy} className="aria-disabled:opacity-60">
             {busy ? text.working : text.start}

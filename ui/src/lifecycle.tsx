@@ -3,6 +3,7 @@ import { Play, PowerOff, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Commands, powerCommands, siteCommand } from "./command"
 import type { Charger, Site } from "./inventory"
 import { format, messages } from "./messages"
 import { Modal } from "./modal"
@@ -207,6 +208,9 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
                 : format(transactions === 1 ? text.transaction : text.transactions, { count: transactions })}
             </p>
             {consequences}
+            <Commands lines={whole && op !== "restart" && op !== "kill" ? [siteCommand(op, action.site, choice && saved === "delete")]
+              : powerCommands(op, affected.map((t) => ({ site: t.site.name, id: t.charger.id })),
+                op === "remove" && affected.some((t) => t.charger.power))} />
           </>
         )}
         <div className="flex flex-wrap justify-end gap-2">
