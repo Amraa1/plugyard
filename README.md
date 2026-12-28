@@ -36,7 +36,7 @@ The programs are not code-signed. If you download one by hand, Windows SmartScre
 
 In a build that includes the Web UI, run `plugyard ui` to start or reopen the overview. Keep the first terminal open. For manual access, run `plugyard ui --no-open` and follow the printed link on the same computer. Check the address with `plugyard ui status`. Closing a tab leaves the server running. Press Ctrl+C or run `plugyard ui stop` to stop just the UI.
 
-The preview works offline and includes a theme switcher. It has no site or charger controls. Starting or stopping it leaves your sites alone.
+The preview works offline and includes a theme switcher. Use it to create, find, inspect, start, stop and remove chargers. Starting or stopping the UI itself leaves your sites alone.
 
 ### Update
 

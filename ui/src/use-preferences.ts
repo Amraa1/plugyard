@@ -7,7 +7,10 @@ export type Preferences = {
   port: number
   csmsUrl: string
   protocol: string
+  chargerView: "table" | "cards"
 }
+// Choices that show at once, without a Save button.
+type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView">>
 export type Snapshot = {
   values: Preferences
   revision: number
@@ -49,7 +52,7 @@ export async function loadPreferences(): Promise<Snapshot | undefined> {
 
 export function usePreferences(connected: boolean, initial: Snapshot | undefined, onExpired: () => void) {
   const [snapshot, setSnapshot] = useState(initial)
-  const [chosen, setChosen] = useState<Partial<Pick<Preferences, "theme" | "sidebar">>>({})
+  const [chosen, setChosen] = useState<Choices>({})
   const [problem, setProblem] = useState<"read" | "save" | undefined>(connected && !initial ? "read" : undefined)
   const choices = useRef(0)
   const lastSave = useRef<Promise<unknown>>(Promise.resolve())
@@ -90,7 +93,7 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
 
   // choose shows a choice at once and saves it. Without a session it lasts as
   // long as the page.
-  async function choose(changes: Partial<Pick<Preferences, "theme" | "sidebar">>) {
+  async function choose(changes: Choices) {
     setChosen((previous) => ({ ...previous, ...changes }))
     if (!connected) return
     const choice = ++choices.current
@@ -105,6 +108,7 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
 
   const theme = chosen.theme ?? snapshot?.values.theme ?? cachedTheme()
   const sidebar = chosen.sidebar ?? snapshot?.values.sidebar ?? "expanded"
+  const chargerView = chosen.chargerView ?? snapshot?.values.chargerView ?? "table"
   useLayoutEffect(() => {
     showTheme(theme)
     try {
@@ -112,6 +116,6 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
     } catch { /* The server still has the choice. */ }
   }, [theme])
 
-  return { snapshot, theme, sidebar, problem, accept, save, choose, retry }
+  return { snapshot, theme, sidebar, chargerView, problem, accept, save, choose, retry }
 }
 export type PreferencesState = ReturnType<typeof usePreferences>

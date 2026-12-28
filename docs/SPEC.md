@@ -1155,7 +1155,7 @@ Without `--port`, try the starting port and the 20 after it, skipping ports that
 
 ### Workspace and preferences
 
-- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Preferences and Help. Add other destinations and global actions when they work.
+- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Chargers, Preferences and Help. Add other destinations and global actions when they work.
 - On narrow screens open the navigation as a panel from a header button. Escape closes it and returns focus to the button. Choosing a page closes it and moves focus to the page heading. Support widths down to 360 px.
 - Make every control reachable by keyboard with visible focus. Provide a link that skips to the content. Move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
 - Keep English interface text in one typed catalogue. Keep protocol, configuration and command names outside it.
@@ -1166,6 +1166,7 @@ Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in
 | --- | --- | --- |
 | Theme | System | Light, dark or system. Saved immediately. |
 | Sidebar | Expanded | Saved immediately. |
+| Charger list | Table | Table or cards. Saved immediately. |
 | UI port | 7455 | Applies the next time the UI starts. Launching again reopens a running server on its current port. |
 | CSMS URL | Empty | Pre-fills new chargers. Accept `ws://` or `wss://` with an optional path. Reject user info, queries and fragments. Warn against putting a token in the path. |
 | Protocol | OCPP 1.6J | Selects which models are offered first. The chosen model decides the OCPP version. |
@@ -1178,13 +1179,30 @@ Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in
 
 After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), read the existing CLI environment on opening Overview and on manual refresh. Show the observation time. Follow [ADR 0025](adr/0025-read-inventory-without-changing-it.md). Discovery never changes site files, saved state or sockets, powers a charger on or off, reconnects it or initiates recovery. Keep this operation private to the local Web UI. Preserve CLI, public API and MCP contracts.
 
-- Show a site index beside the expandable charger rows for the selected site. On narrow screens place the index above the rows. Keep the site name and lifecycle visible in the index so a user can distinguish sites that share a charge point ID. Use the welcome illustration for a confirmed empty inventory. Show running and stopped sites, including never-started chargers. Mark a confirmed implicit site Standalone. List down sites separately in a collapsed section without charger rows.
+- Show a site index beside the charger rows for the selected site. Link each charger to its [details](#browsing-and-inspecting-chargers). On narrow screens place the index above the rows. Keep the site name and lifecycle visible in the index so a user can distinguish sites that share a charge point ID. Use the welcome illustration for a confirmed empty inventory. Show running and stopped sites, including never-started chargers. Mark a confirmed implicit site Standalone. List down sites separately in a collapsed section without charger rows.
 - Match chargers by site and charge point ID. Use live membership and readings when available. Enrich with verified saved metadata. Show ID, name, model, OCPP version and power even for stopped chargers where known. Use a dash for missing values. A powered-off charger has no live connectivity, registration or EVSE readings.
 - Show simulator connectivity separately from the last BootNotification response. Pending and Rejected can occur while connecting. Mark retained replies as historical when they cannot establish current registration. Group connectors by EVSE, using one line for a single connector. Keep active charging and any other connector faults visible together, including while offline.
-- Show site lifecycle, speed and charger counts in the header. Count each charger once per applicable category (online, charging, faulted). Include charger and connector faults. Mark incomplete totals and exclude stale readings from current counts. Expand to see CSMS destinations. Send only scheme, host and port to the browser, excluding credentials, paths, queries and fragments.
+- Show site lifecycle, speed and charger counts in the header. Count each charger once per applicable category (online, charging, faulted). Include charger and connector faults. Mark incomplete totals and exclude stale readings from current counts. Send only scheme, host and port to the browser, excluding credentials, paths, queries and fragments.
 - Isolate failures by site. A socket that does not answer means Unresponsive. Show Stopped only for a saved, non-down site with no evidence of a process. A control protocol mismatch means Incompatible. Show verified saved identities as saved. Explain how to use a compatible Plugyard version, check transactions, stop with the original version and deliberately start with the current one. Warn that stopping ends active transactions.
 - Distinguish older schemas requiring explicit upgrade, newer schemas requiring newer Plugyard and unreadable saved state requiring investigation. Give recovery guidance and a safe diagnostic reference if the site cannot be identified. Never infer a release version from a protocol number.
 - On refresh failure retain previous readings in page memory with a stale label and their original observation time. Replace them on a verified update, clear them on confirmed removal or page reload, and never persist them. A partial result cannot establish removal by omission.
+
+### Browsing and inspecting chargers
+
+**Chargers** lists the chargers of all sites that Overview shows, except those of down sites. Overview stays the view of one site at a time.
+
+- Show ID, name, site, model, OCPP version, connection, last boot reply and EVSE states, as a table or as cards. Sort by site and then ID until the user chooses another column. Order IDs naturally, so that CP-2 precedes CP-10.
+- Search ID, name, site and model. Filter by site, state and OCPP version. A charger can match several states, such as online and charging. Stale chargers match no state.
+- Label stale readings and link to the sites that cannot be read. Chargers without a verified current state cannot be selected.
+- Apply the [lifecycle actions](#lifecycle-actions) to chargers chosen across sites, and group the confirmation by site. Selecting all takes every charger that matches, including those not scrolled to. Chosen chargers that a filter hides stay chosen, and the count says how many are hidden.
+- Keep search, filters, order, selection, open details and scroll position while the tab is open. Forget them on reload.
+- Stay responsive with 1,000 chargers.
+
+Choosing a charger opens its details in a panel beside the list. Resize the panel by dragging its edge or with the arrow keys. On narrow screens, and from the panel's button, open the details as a page at `/chargers/<site>/<charge point ID>`.
+
+- Show identity, model, CSMS destination, connection, last boot reply and faults. For each connector show its state, native OCPP status, power, energy, EV charge and transaction. Leave out tags, configuration values and the full CSMS address. A powered-off charger has no live readings.
+- Read the details every 2 seconds while they are open and the tab is visible. Reading one charger changes nothing and needs no other site.
+- If a reading fails, keep the last one with its time, label it stale and hide the actions. If the charger or its site was removed, say so.
 
 ### Creating a standalone charger
 
@@ -1199,7 +1217,7 @@ After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), rea
 
 ### Lifecycle actions
 
-Start, stop, restart or remove the selected site, or chargers chosen within it. Offer only the actions that would change something, and only where the current state is verified. Stale, unresponsive and incompatible sites offer none.
+Start, stop, restart or remove a site, or chargers chosen within one site or across several. Offer only the actions that would change something, and only where the current state is verified. Stale, unresponsive and incompatible sites offer none.
 
 | Action | On chargers | On a site |
 | --- | --- | --- |

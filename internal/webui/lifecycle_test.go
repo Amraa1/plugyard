@@ -22,6 +22,7 @@ type process struct {
 	name     string
 	protocol int
 	chargers string
+	inspect  map[string]any
 	power    func(control.PowerRequest) []control.ExecResult
 
 	mu    sync.Mutex
@@ -66,6 +67,8 @@ func (p *process) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(control.Info{Site: p.name, Protocol: p.protocol, Chargers: 2})
 	case "/v1/chargers":
 		fmt.Fprintf(w, p.chargers, p.name)
+	case "/v1/inspect":
+		json.NewEncoder(w).Encode(p.inspect)
 	case "/v1/power":
 		var req control.PowerRequest
 		json.NewDecoder(r.Body).Decode(&req)

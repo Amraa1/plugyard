@@ -115,6 +115,16 @@ func ReadInventory(ctx context.Context) ([]InventorySite, error) {
 	return sites, ctx.Err()
 }
 
+// PublicEndpoint leaves only the scheme, host and port of a CSMS address, as
+// the rest may hold credentials.
+func PublicEndpoint(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Hostname() == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 func (s *InventorySite) observe(ctx context.Context, path string) {
 	info, rows, err := control.Observe(ctx, path)
 	s.Name = info.Site
@@ -192,9 +202,7 @@ func (s *InventorySite) enrich(ctx context.Context, path string) {
 		if c == nil {
 			continue
 		}
-		if u, err := url.Parse(row.Spec.CSMSURL); err == nil && (u.Scheme == "ws" || u.Scheme == "wss") && u.Hostname() != "" {
-			c.Endpoint = u.Scheme + "://" + u.Host
-		}
+		c.Endpoint = PublicEndpoint(row.Spec.CSMSURL)
 		if m := row.Spec.Model; m != nil {
 			c.Model = m.Name
 			if s.Status != SiteRunning {

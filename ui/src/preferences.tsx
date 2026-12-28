@@ -167,13 +167,16 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
       <h1>{messages.pages.preferences}</h1>
       <p className="text-sm text-muted-foreground">{text.intro}</p>
       <Section title={text.appearance} reset={text.resetAppearance}
-        onReset={() => void reset({ theme: null, sidebar: null })}>
+        onReset={() => void reset({ theme: null, sidebar: null, chargerView: null })}>
         <Choices name="theme" label={text.theme} value={state.theme}
           options={[["light", text.light], ["system", text.system], ["dark", text.dark]]}
           onChange={(theme) => void state.choose({ theme: theme as Preferences["theme"] })} />
         <Choices name="sidebar" label={text.sidebar} value={state.sidebar}
           options={[["expanded", text.expanded], ["collapsed", text.collapsed]]}
           onChange={(sidebar) => void state.choose({ sidebar: sidebar as Preferences["sidebar"] })} />
+        <Choices name="chargerView" label={text.chargerView} value={state.chargerView}
+          options={[["table", text.table], ["cards", text.cards]]}
+          onChange={(view) => void state.choose({ chargerView: view as Preferences["chargerView"] })} />
       </Section>
       <form noValidate onSubmit={(event) => void submit(event)} className="contents">
         <Section title={text.connection} hint={text.connectionHint} reset={text.resetConnection}

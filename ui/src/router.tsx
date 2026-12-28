@@ -1,21 +1,36 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 
 // Keep these addresses in step with the pages in internal/webui/webui.go.
-export const routes = { overview: "/", create: "/create", preferences: "/preferences", help: "/help" } as const
+export const routes = { overview: "/", chargers: "/chargers", create: "/create", preferences: "/preferences", help: "/help" } as const
 export type Page = keyof typeof routes
 
-function currentPage(): Page {
+// A charge point ID is only unique within its site.
+export type ChargerRef = { site: string; id: string }
+export type Address = Page | ChargerRef
+
+function href(to: Address) {
+  return typeof to === "string" ? routes[to]
+    : routes.chargers + "/" + encodeURIComponent(to.site) + "/" + encodeURIComponent(to.id)
+}
+
+function currentAddress(): Address {
   const pages = Object.keys(routes) as Page[]
-  return pages.find((page) => routes[page] === location.pathname) ?? "overview"
+  const page = pages.find((page) => routes[page] === location.pathname)
+  if (page) return page
+  const [site, id] = location.pathname.slice(routes.chargers.length + 1).split("/")
+  try {
+    if (id) return { site: decodeURIComponent(site), id: decodeURIComponent(id) }
+  } catch { /* Not an address that this interface made. */ }
+  return "overview"
 }
 
 // usePage follows the address and moves focus to the new page's heading, so a
 // keyboard or screen reader user continues from the content.
 export function usePage() {
-  const [visit, setVisit] = useState({ page: currentPage(), count: 0 })
-  const arrive = useCallback(() => setVisit(({ count }) => ({ page: currentPage(), count: count + 1 })), [])
-  const navigate = useCallback((page: Page) => {
-    if (page !== currentPage()) history.pushState(null, "", routes[page])
+  const [visit, setVisit] = useState({ address: currentAddress(), count: 0 })
+  const arrive = useCallback(() => setVisit(({ count }) => ({ address: currentAddress(), count: count + 1 })), [])
+  const navigate = useCallback((to: Address) => {
+    if (href(to) !== location.pathname) history.pushState(null, "", href(to))
     window.scrollTo(0, 0)
     arrive()
   }, [arrive])
@@ -31,13 +46,13 @@ export function usePage() {
     heading?.setAttribute("tabindex", "-1")
     heading?.focus({ preventScroll: true })
   }, [visit])
-  return { page: visit.page, navigate }
+  return { address: visit.address, navigate }
 }
 
 export function PageLink({ page, navigate, onClick, ...props }:
-  Omit<ComponentProps<"a">, "href"> & { page: Page; navigate: (page: Page) => void }) {
+  Omit<ComponentProps<"a">, "href"> & { page: Address; navigate: (page: Address) => void }) {
   return (
-    <a {...props} href={routes[page]} onClick={(event) => {
+    <a {...props} href={href(page)} onClick={(event) => {
       onClick?.(event)
       // Leave new tabs, new windows and downloads to the browser.
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return

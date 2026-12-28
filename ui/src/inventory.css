@@ -7,7 +7,6 @@
   overflow-wrap: anywhere;
 }
 .inventory small,
-.endpoint,
 .labels,
 .down {
   color: var(--muted-foreground);
@@ -85,21 +84,6 @@
   border-radius: 50%;
   background: currentColor;
 }
-.inventory summary {
-  cursor: pointer;
-}
-.endpoint {
-  padding: 0 20px 12px;
-}
-.endpoint code {
-  margin-left: 6px;
-}
-.charger[open] summary > div:first-child > svg {
-  transform: rotate(90deg);
-}
-.charger summary:hover {
-  background: var(--muted);
-}
 .unit {
   display: grid;
   grid-template-columns: 1.15fr 1fr 0.65fr 1.65fr 1.4fr;
@@ -145,20 +129,39 @@
   gap: 5px;
   font-weight: 500;
 }
-.inventory :is([data-state="online"], [data-state="running"], [data-state="idle"]) {
-  color: var(--primary);
+:is(.inventory, .chargers, .charger-page) {
+  :is([data-state="online"], [data-state="running"], [data-state="idle"]) {
+    color: var(--primary);
+  }
+  [data-state="charging"] {
+    color: light-dark(#175cc4, #83baff);
+  }
+  :is([data-state="authorized"], [data-state="plugged"], [data-state="started"]) {
+    color: light-dark(#0b6b83, #7fd6ec);
+  }
+  [data-state="finished"] {
+    color: light-dark(#0b6e66, #6fdccf);
+  }
+  :is([data-state="offline"], [data-state="off"], [data-state="stopped"], [data-state="unavailable"]) {
+    color: var(--muted-foreground);
+  }
+  :is([data-state="connecting"], [data-state="Pending"], [data-state^="suspended"]) {
+    color: var(--warning);
+  }
+  :is([data-state="faulted"], [data-state="Rejected"], .fault) {
+    color: var(--destructive);
+  }
 }
-.inventory [data-state="charging"] {
-  color: light-dark(#175cc4, #83baff);
+.unit a:hover,
+.chargers a.stretched:hover {
+  text-decoration: underline;
 }
-.inventory :is([data-state="offline"], [data-state="off"], [data-state="stopped"]) {
-  color: var(--muted-foreground);
+.unit a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
-.inventory :is([data-state="connecting"], [data-state="Pending"]) {
-  color: var(--warning);
-}
-.inventory :is([data-state="faulted"], [data-state="Rejected"], .fault) {
-  color: var(--destructive);
+.inventory summary {
+  cursor: pointer;
 }
 .down {
   padding: 16px 0;
