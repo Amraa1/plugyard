@@ -1,4 +1,4 @@
-import { verified, type Charger, type Observation } from "./inventory"
+import { compare, verified, type Charger, type Observation } from "./inventory"
 import { chargerKey } from "./lifecycle"
 import type { messages } from "./messages"
 import type { ChargerRef } from "./router"
@@ -21,9 +21,6 @@ function statesOf(c: Charger): ChargerState[] {
   if (c.fault || c.connectors?.some((k) => k.fault || k.state === "faulted")) states.push("faulted")
   return states
 }
-
-const natural = new Intl.Collator(undefined, { numeric: true })
-export const compare = natural.compare
 
 // Every charger in the inventory, by site and charge point ID. A site that
 // cannot be read contributes its last readings and its saved identities.

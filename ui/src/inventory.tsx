@@ -61,7 +61,7 @@ function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
         }
       }
 
-      return { ...site, observed: time }
+      return { ...site, chargers: [...site.chargers].sort((a, b) => compare(a.id, b.id)), observed: time }
     }),
   }
 }
@@ -78,6 +78,9 @@ function applyDelta(previous: Snapshot | undefined, delta: InventoryDelta): Snap
   }
   return reconcile(rows, previous)
 }
+
+// Natural order, so that CP-2 comes before CP-10.
+export const compare = new Intl.Collator(undefined, { numeric: true }).compare
 
 export function unreadable(site: Site) {
   return site.status === "unresponsive" || site.status === "incompatible" || site.status === "unknown"
