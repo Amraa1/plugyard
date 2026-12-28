@@ -158,10 +158,10 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
           navigate("overview")
         }} />
     )
-  } else if (typeof page === "object") {
-    content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
   } else if (expired) content = null
-  else if (page === "chargers") {
+  else if (typeof page === "object") {
+    content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+  } else if (page === "chargers") {
     content = (
       <ChargersPage state={inventory} list={list} navigate={navigate} view={preferences.chargerView}
         onView={(chargerView) => void preferences.choose({ chargerView })} />

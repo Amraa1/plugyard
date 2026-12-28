@@ -1,7 +1,9 @@
 .chargers {
   display: flex;
-  /* The header above is 3.75rem high. */
-  height: calc(100dvh - 3.75rem);
+  flex: 1;
+  /* Fills what the header and notices leave of the window. Without this, the
+     long list would make the page itself scroll. */
+  contain: size;
   min-height: 34rem;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -73,8 +75,7 @@
 .resize-handle::after { background: var(--border); content: ""; inset: 0 4px; position: absolute; }
 .resize-handle:is(:hover, :focus-visible)::after { background: var(--ring); inset-inline: 3px; }
 .resize-handle:focus-visible { outline: none; }
-/* The list keeps some room however wide the details were made. */
-.inspector { flex: none; max-width: calc(100% - 340px); overflow: auto; }
+.inspector { flex: none; outline: none; overflow: auto; }
 
 .charger-page {
   display: grid;

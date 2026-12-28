@@ -32,11 +32,28 @@ test("inspecting a charger keeps the search, selection and list", async ({ page,
   await expect(fact(page, "CP-1", "North", "Site")).toHaveText("North")
   await expect(panel(page, "CP-1", "South")).toHaveCount(0)
 
+  // The list scrolls, not the page, whatever notices are above it.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(900)
+
   // The panel resizes with the keyboard and by dragging, within limits.
   const handle = page.getByRole("separator", { name: "Resize details" })
   await handle.focus()
+  // A narrower window limits the width, and leaves no dead steps.
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await page.keyboard.press("End")
+  await expect(handle).toHaveAttribute("aria-valuenow", "460")
+  await page.keyboard.press("ArrowRight")
+  await expect(handle).toHaveAttribute("aria-valuenow", "436")
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowRight")
   await page.keyboard.press("ArrowLeft")
-  await expect(handle).toHaveAttribute("aria-valuenow", "424")
+  await expect(handle).toHaveAttribute("aria-valuenow", "412")
+  await page.keyboard.press("ArrowLeft")
+  await expect(handle).toHaveAttribute("aria-valuenow", "436")
+  await page.keyboard.press("ArrowRight")
+  await expect(handle).toHaveAttribute("aria-valuenow", "412")
   await page.keyboard.press("Home")
   await expect(handle).toHaveAttribute("aria-valuenow", "300")
   const box = (await handle.boundingBox())!
@@ -98,7 +115,9 @@ test("filters, order and actions work across sites", async ({ page, plugyard }) 
   const actions = page.getByRole("group", { name: "Selected chargers" })
   await actions.getByRole("button", { name: "Remove" }).click()
   await expect(dialog(page).getByText("On 2 sites")).toBeVisible()
-  await expect(dialog(page).getByRole("listitem")).toHaveText([/NorthCP-1/, /SouthCP-1/])
+  for (const site of ["North", "South"]) {
+    await expect(dialog(page).getByRole("group", { name: site }).getByRole("listitem")).toHaveText([/CP-1/])
+  }
   await dialog(page).getByRole("button", { name: "Remove" }).click()
   await expect(page.getByText("Removed 2 chargers from 2 sites.")).toBeVisible({ timeout: 20000 })
   expect(await plugyard.ps()).toEqual({ "North/CP-2": "offline", "South/CP-2": "stopped" })
@@ -127,12 +146,21 @@ test("details follow a charge, and say when the charger is unreadable or gone", 
   await expect(details.getByText(/^Stale/)).toBeVisible({ timeout: 6000 })
   await expect(meter).toContainText("kWh")
   await expect(details.getByRole("button", { name: "Stop" })).toHaveCount(0)
+  // The page of the charger still has the last readings.
+  await page.getByRole("link", { name: "Open full page" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "CP-1" })).toBeVisible()
+  await expect(page.getByText(/^Stale/)).toBeVisible({ timeout: 6000 })
+  await expect(page.getByText("Energy meter").first()).toBeVisible()
+  await page.goBack()
   await page.unroute("**/_ui/charger?*")
   await expect(details.getByText(/^Stale/)).toHaveCount(0, { timeout: 6000 })
 
+  // An action here leaves the selection in the list alone.
+  await page.getByRole("checkbox", { name: "Select CP-2 on South" }).check()
   await details.getByRole("button", { name: "Stop" }).click()
   await dialog(page).getByRole("button", { name: "Stop" }).click()
   await expect(details.getByText("Live readings appear when the charger is running.")).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole("checkbox", { name: "Select CP-2 on South" })).toBeChecked()
   await tap
   await details.getByRole("button", { name: "Remove" }).click()
   await dialog(page).getByRole("button", { name: "Remove" }).click()
@@ -183,16 +211,30 @@ test("a list of 1,000 chargers stays light and keeps its place", async ({ page, 
       const box = element.getBoundingClientRect()
       return [...element.querySelectorAll("a")].find((a) => a.getBoundingClientRect().top > box.top + 150)!.textContent!
     })
+    // The charger stays where it was clicked, although the rows change height.
+    const place = async () => (await link(page, target, "Large").boundingBox())?.y ?? -1
+    const y = await place()
     await link(page, target, "Large").click()
-    await expect(panel(page, target, "Large")).toBeVisible()
-    await expect(link(page, target, "Large")).toBeInViewport()
+    await expect(panel(page, target, "Large")).toBeFocused()
+    await page.waitForTimeout(500)
+    const moved = (await place()) - y
     await page.getByRole("button", { name: "Close details" }).click()
+    await page.waitForTimeout(500)
+    expect(Math.abs((await place()) - y)).toBeLessThan(15)
+    expect(Math.abs((await list.evaluate((element) => element.scrollTop)) - offset)).toBeLessThan(15)
+    expect(Math.abs(moved)).toBeLessThan(120)
     await link(page, target, "Large").click()
     await page.getByRole("link", { name: "Open full page" }).click()
     await page.goBack()
     await expect(link(page, target, "Large")).toBeInViewport()
     expect(offset).toBeGreaterThan(1000)
     await page.getByRole("button", { name: "Close details" }).click()
+    // Another search starts at its top, also after one without results.
+    await page.getByRole("searchbox").fill("nothing")
+    await expect(page.getByText("No charger matches.")).toBeVisible()
+    await page.getByRole("searchbox").fill("L-")
+    await expect(link(page, "L-1", "Large")).toBeInViewport()
+    await page.getByRole("searchbox").fill("")
   }
   await page.getByRole("checkbox", { name: "Select all matching chargers" }).check()
   await expect(page.getByText("1000 selected")).toBeVisible()

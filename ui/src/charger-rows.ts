@@ -1,4 +1,4 @@
-import type { Charger, Observation } from "./inventory"
+import { verified, type Charger, type Observation } from "./inventory"
 import { chargerKey } from "./lifecycle"
 import type { messages } from "./messages"
 import type { ChargerRef } from "./router"
@@ -30,10 +30,10 @@ export const compare = natural.compare
 export function chargerRows(sites: Observation[] = [], failed = false): Row[] {
   return sites.filter((site) => site.status !== "down").flatMap((site) => {
     const known = new Set(site.previousReadings?.map((c) => c.id))
-    const verified = !failed && !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
+    const current = !failed && verified(site)
     const row = (charger: Charger, stale: boolean): Row => ({
       key: chargerKey({ site: site.name || site.ref, id: charger.id }),
-      site, charger, stale, live: verified && !stale, states: verified && !stale ? statesOf(charger) : [],
+      site, charger, stale, live: current && !stale, states: current && !stale ? statesOf(charger) : [],
     })
     return [
       ...(site.previousReadings ?? []).map((c) => row(c, true)),

@@ -3,7 +3,7 @@ import { ArrowLeft, Maximize2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { chargerRows, findRow } from "./charger-rows"
 import type { InventoryState } from "./inventory"
-import { Actions, ReportNotice, useLifecycle, type Action } from "./lifecycle"
+import { Actions, chargerKey, ReportNotice, useLifecycle, type Action } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { bootStatus, byEvse, Reading } from "./readings"
@@ -28,11 +28,16 @@ type Details = {
 
 const interval = 2000
 
+// The last readings go along from the panel to the page, where the charger
+// may no longer answer.
+let last: { key: string; value: Details; at: Date } | undefined
+
 // useDetails reads one charger again and again while the tab is visible,
 // because the inventory carries states but no meter readings. The last
 // readings stay when the charger cannot be read.
 function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => void) {
-  const [details, setDetails] = useState<{ value: Details; at: Date }>()
+  const key = chargerKey({ site, id })
+  const [details, setDetails] = useState(() => (last?.key === key ? last : undefined))
   const [problem, setProblem] = useState<"gone" | "unread">()
   useEffect(() => {
     const controller = new AbortController()
@@ -47,17 +52,20 @@ function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => vo
         if (response.ok) {
           const value: Details = await response.json()
           if (controller.signal.aborted) return
-          setDetails({ value, at: new Date() })
+          last = { key, value, at: new Date() }
+          setDetails(last)
         }
         setProblem(response.ok ? undefined : response.status === 404 ? "gone" : "unread")
       } catch {
         if (controller.signal.aborted) return
         setProblem("unread")
       }
-      if (!controller.signal.aborted) timer = setTimeout(read, interval)
+      if (controller.signal.aborted) return
+      // Another read may have started when the tab became visible.
+      clearTimeout(timer)
+      timer = setTimeout(read, interval)
     }
-    // Returning to the tab reads at once. Without this check, a read that is
-    // still on its way would leave two timers.
+    // Returning to the tab reads at once.
     const visible = () => {
       if (!document.hidden) void read()
     }
@@ -69,7 +77,7 @@ function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => vo
       document.removeEventListener("visibilitychange", visible)
     }
     // A change in the inventory is worth reading at once.
-  }, [site, id, seen, onExpired])
+  }, [site, id, key, seen, onExpired])
   return { details: details?.value, at: details?.at, problem }
 }
 
@@ -179,7 +187,7 @@ export function Inspector({ charger, state, width, busy, navigate, onAct, onClos
 }) {
   const label = format(text.panel, charger)
   return (
-    <section id="inspector" className="inspector" style={{ width }} aria-label={label}>
+    <section id="inspector" tabIndex={-1} className="inspector" style={{ width, maxWidth: "calc(100% - " + listWidth + "px)" }} aria-label={label}>
       <div className="flex items-start gap-1 border-b px-5 py-3">
         <div className="mr-auto min-w-0">
           <h2 className="font-mono text-base font-semibold break-all">{charger.id}</h2>
@@ -195,6 +203,8 @@ export function Inspector({ charger, state, width, busy, navigate, onAct, onClos
   )
 }
 
+// The list keeps at least this much room beside the details.
+const listWidth = 340
 export const inspectorWidth = { initial: 400, min: 300, max: 720 }
 
 // The edge between the list and the details, moved by dragging or with the
@@ -202,22 +212,27 @@ export const inspectorWidth = { initial: 400, min: 300, max: 720 }
 export function ResizeHandle({ width, onResize }: { width: number; onResize: (width: number) => void }) {
   const { min, max } = inspectorWidth
   const start = useRef<{ x: number; width: number }>(undefined)
-  const resize = (next: number) => onResize(Math.min(max, Math.max(min, Math.round(next))))
-  const keys: Record<string, number> = { ArrowLeft: width + 24, ArrowRight: width - 24, Home: min, End: max }
+  // The window can leave less room than the chosen width, so changes start from
+  // the width that shows.
+  const shown = (handle: HTMLElement) => (handle.nextElementSibling as HTMLElement).offsetWidth
+  function resize(handle: HTMLElement, next: number) {
+    onResize(Math.max(min, Math.min(max, handle.parentElement!.clientWidth - listWidth, Math.round(next))))
+  }
+  const steps: Record<string, number> = { ArrowLeft: 24, ArrowRight: -24, Home: -max, End: max }
   return (
     <div role="separator" aria-orientation="vertical" aria-label={text.resize} aria-controls="inspector" tabIndex={0}
       aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} className="resize-handle"
       onKeyDown={(event) => {
-        if (!Object.hasOwn(keys, event.key)) return
+        if (!Object.hasOwn(steps, event.key)) return
         event.preventDefault()
-        resize(keys[event.key])
+        resize(event.currentTarget, shown(event.currentTarget) + steps[event.key])
       }}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
-        start.current = { x: event.clientX, width }
+        start.current = { x: event.clientX, width: shown(event.currentTarget) }
       }}
       onPointerMove={(event) => {
-        if (start.current) resize(start.current.width + start.current.x - event.clientX)
+        if (start.current) resize(event.currentTarget, start.current.width + start.current.x - event.clientX)
       }}
       onLostPointerCapture={() => (start.current = undefined)} />
   )

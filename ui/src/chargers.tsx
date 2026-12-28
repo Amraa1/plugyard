@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { chargerRows, compare, type ChargerState, type Row } from "./charger-rows"
 import { Inspector, inspectorWidth, ResizeHandle } from "./details"
-import { displayName, type InventoryState } from "./inventory"
+import { displayName, unreadable, type InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
@@ -54,7 +54,7 @@ const columns = helper.columns([
   }),
 ])
 
-// Chargers without a current reading come last.
+// Chargers without a current reading come after those with one.
 function rank(row: Row) {
   const position = order.indexOf(row.states[0])
   return position < 0 ? order.length : position
@@ -66,7 +66,7 @@ function matches(row: Row, search: string) {
   return search.toLowerCase().split(/\s+/).every((word) => words.includes(word))
 }
 
-type Place = { view: View; columns: number; offset: number; sizes: VirtualItem[] }
+type Place = { view: View; order: string; columns: number; offset: number; sizes: VirtualItem[] }
 
 // useChargerList holds what the user chose on this page for the whole tab, so
 // that looking at a charger and coming back changes nothing.
@@ -114,9 +114,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
   const { search, site, state: chargerState, protocol, sort, picked, open, width, change } = list
   const isWide = useWide()
   const rows = useMemo(() => chargerRows(snapshot?.sites, failed), [snapshot, failed])
-  const lifecycle = useLifecycle({
-    sites: snapshot?.sites ?? [], refresh, expire: state.expire, setReport, onSuccess: () => change({ picked: new Set() }),
-  })
+  const lifecycle = useLifecycle({ sites: snapshot?.sites ?? [], refresh, expire: state.expire, setReport })
 
   const table = useTable({
     features, columns, data: rows,
@@ -140,7 +138,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
   const shownChosen = chosen.length - hidden
 
   // Unreadable sites could hold chargers that this list does not know.
-  const unread = snapshot?.sites.filter((s) => ["unresponsive", "incompatible", "unknown"].includes(s.status)) ?? []
+  const unread = snapshot?.sites.filter(unreadable) ?? []
   const siteOptions = [...new Map(rows.map((row) => [row.site.ref, displayName(row.site)]))]
   if (site && !siteOptions.some(([ref]) => ref === site)) siteOptions.push([site, "—"])
   const count = rows.length === 1 ? text.one : text.count
@@ -237,7 +235,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
                   chargers={chosen.map((row) => row.charger)}
                   onAct={(op) => lifecycle.act({
                     op, chargers: chosen.map((row) => ({ site: row.site.name, id: row.charger.id })),
-                  })} />
+                  }, () => change({ picked: new Set() }))} />
                 <Button variant="ghost" size="sm" onClick={() => change({ picked: new Set() })}>{text.clearSelection}</Button>
               </>
             )}
@@ -249,8 +247,10 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
             onSort={(column) => change({ sort: { column, desc: sort.column === column && !sort.desc } })}
             onPick={toggle} navigate={(to) => {
               // Narrow windows have no room for a panel beside the list.
-              if (isWide && typeof to === "object") change({ open: to })
-              else navigate(to)
+              if (!isWide || typeof to !== "object") return navigate(to)
+              change({ open: to })
+              // The panel comes after the whole list, which can be long.
+              requestAnimationFrame(() => document.getElementById("inspector")?.focus())
             }} />
         ) : snapshot && (
           <div className="grid justify-items-center gap-3 py-16 text-sm text-muted-foreground">
@@ -274,7 +274,8 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
   )
 }
 
-type Anchor = { key: string; align: "center" | "start" }
+// A charger and how far below the top of the list it shows.
+type Anchor = { key: string; below: number }
 
 const cardWidth = 270
 const gap = 12
@@ -287,7 +288,7 @@ function VirtualRows({ view, rows, sort, place, picked, open, order, onSort, onP
   navigate: (to: Address) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
-  const [saved] = useState(() => (place.current?.view === view ? place.current : undefined))
+  const [saved] = useState(() => (place.current?.view === view && place.current.order === order ? place.current : undefined))
   // Rows change their height with the width, so what the user looked at must
   // be brought back into view after the width changes.
   const [layout, setLayout] = useState({ across: saved?.columns ?? 1, width: 0, anchor: undefined as Anchor | undefined })
@@ -324,21 +325,35 @@ function VirtualRows({ view, rows, sort, place, picked, open, order, onSort, onP
     const inView = virtualizer.getVirtualItems().filter((item) => item.end > top && item.start < top + height)
     const keys = inView.flatMap((item) => rows.slice(item.index * across, (item.index + 1) * across).map((row) => row.key))
     // The charger that the panel shows, or showed until now, matters most.
-    const inspected = [openKey, lastOpen.current].find((key) => key && keys.includes(key))
-    anchor.current = inspected ? { key: inspected, align: "center" } : keys[0] ? { key: keys[0], align: "start" } : undefined
+    const key = [openKey, lastOpen.current].find((key) => key && keys.includes(key)) ?? keys[0]
     lastOpen.current = openKey
+    if (settling.current) return
+    const item = inView.find((item) => rows.slice(item.index * across, (item.index + 1) * across).some((row) => row.key === key))
+    anchor.current = item && { key, below: item.start - top }
   })
+  // The new heights arrive over a few renders, as rows are measured. Until
+  // then every render puts the anchor back where the user saw it.
+  const settling = useRef<Anchor>(undefined)
   useLayoutEffect(() => {
-    const index = layout.anchor ? rows.findIndex((row) => row.key === layout.anchor!.key) : -1
-    if (index >= 0) virtualizer.scrollToIndex(Math.floor(index / layout.across), { align: layout.anchor!.align })
-    // Only a new width moves the list.
+    if (!layout.anchor) return
+    settling.current = layout.anchor
+    const timer = setTimeout(() => (settling.current = undefined), 300)
+    return () => clearTimeout(timer)
   }, [layout])
+  useLayoutEffect(() => {
+    const target = settling.current
+    const index = target ? rows.findIndex((row) => row.key === target.key) : -1
+    const start = virtualizer.measurementsCache[Math.floor(index / across)]?.start
+    if (!target || start === undefined) return
+    const offset = Math.max(0, start - target.below)
+    if (Math.abs(scroller.current!.scrollTop - offset) > 1) scroller.current!.scrollTop = offset
+  })
 
-  const latest = useRef({ virtualizer, across })
-  latest.current = { virtualizer, across }
+  const latest = useRef({ virtualizer, across, order })
+  latest.current = { virtualizer, across, order }
   useLayoutEffect(() => () => {
-    const { virtualizer, across } = latest.current
-    place.current = { view, columns: across, offset: virtualizer.scrollOffset ?? 0, sizes: virtualizer.takeSnapshot() }
+    const { virtualizer, across, order } = latest.current
+    place.current = { view, order, columns: across, offset: virtualizer.scrollOffset ?? 0, sizes: virtualizer.takeSnapshot() }
   }, [place, view])
 
   // Another search or order starts from its first result.
@@ -351,7 +366,7 @@ function VirtualRows({ view, rows, sort, place, picked, open, order, onSort, onP
 
   const table = view === "table"
   return (
-    <div ref={scroller} className="scroller" data-view={view} role={table ? "table" : "list"}
+    <div ref={scroller} onWheel={() => (settling.current = undefined)} className="scroller" data-view={view} role={table ? "table" : "list"}
       aria-label={messages.pages.chargers} aria-rowcount={table ? rows.length + 1 : undefined}>
       {table && (
         <div role="row" aria-rowindex={1} className="listing headings">
@@ -384,7 +399,8 @@ function VirtualRows({ view, rows, sort, place, picked, open, order, onSort, onP
             <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} role="presentation" className="card-row"
               style={{ ...position, gridTemplateColumns: "repeat(" + across + ", minmax(0, 1fr))" }}>
               {rows.slice(item.index * across, (item.index + 1) * across).map((row) => (
-                <div key={row.key} role="listitem" className="charger-card" data-open={row.key === openKey}>{cell(row)}</div>
+                <div key={row.key} role="listitem" aria-setsize={rows.length} aria-posinset={rows.indexOf(row) + 1}
+                  className="charger-card" data-open={row.key === openKey}>{cell(row)}</div>
               ))}
             </div>
           )

@@ -175,6 +175,15 @@ func TestLifecycleLeavesOtherVersionsAlone(t *testing.T) {
 	}
 }
 
+func TestRemoveForcesOnlyTheChargersAskedFor(t *testing.T) {
+	north := &process{name: "North", chargers: twoChargers}
+	b, _ := lifecycleTab(t, north)
+	b.send("/_ui/chargers/power", `{"op":"rm","chargers":[{"site":"North","id":"CP-1","force":true},{"site":"North","id":"CP-2"}]}`, 200)
+	if got := north.requests(); got != "rm:CP-2:false rm:CP-1:true" {
+		t.Errorf("asked %q", got)
+	}
+}
+
 func TestRemoveSiteKeepsSavedStateUnlessReset(t *testing.T) {
 	b, dir := lifecycleTab(t)
 	for _, name := range []string{"North", "South"} {

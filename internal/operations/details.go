@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
@@ -36,6 +37,8 @@ func ObserveCharger(ctx context.Context, dir string, ref ChargerRef) (Inspection
 				return none, unobserved(ref.Site, err)
 			}
 			defer client.Close()
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
 			details, err := client.Inspect(ctx, ref.ChargePointID)
 			if err != nil {
 				return none, unobserved(ref.Site, err)

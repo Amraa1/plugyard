@@ -51,7 +51,7 @@ function reconcile(sites: Site[], previous?: Snapshot): Snapshot {
       const readings =
         last?.previousReadings ??
         (last?.status === "running" || last?.status === "stopped" ? last.chargers : undefined)
-      if (last && readings?.length && ["unresponsive", "unknown", "incompatible"].includes(site.status)) {
+      if (last && readings?.length && unreadable(site)) {
         return {
           ...site,
           name: site.name || last.name,
@@ -77,6 +77,15 @@ function applyDelta(previous: Snapshot | undefined, delta: InventoryDelta): Snap
     if (!rows.some((row) => row.ref === site.ref)) rows.push(site)
   }
   return reconcile(rows, previous)
+}
+
+export function unreadable(site: Site) {
+  return site.status === "unresponsive" || site.status === "incompatible" || site.status === "unknown"
+}
+
+// Only a site with a verified current reading can be acted on.
+export function verified(site: Observation) {
+  return !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
 }
 
 export function displayName(site: Site) {
@@ -146,7 +155,7 @@ function SitePanel({ site, controls, navigate }: {
   site: Observation; controls: Controls; navigate: (to: Address) => void
 }) {
   // Only a verified current reading can say what an action would affect.
-  const controllable = !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
+  const controllable = verified(site)
   return (
     <section className="site" aria-label={displayName(site)}>
       <div className="site-title">
@@ -282,16 +291,14 @@ export function Inventory({ state, navigate, children }: {
   const down = snapshot?.sites.filter((s) => s.status === "down") ?? []
   const current = sites.find((s) => s.ref === selected) ?? sites[0]
   const [picked, setPicked] = useState({ ref: "", ids: [] as string[] })
-  const lifecycle = useLifecycle({
-    sites, refresh, expire: state.expire, setReport, onSuccess: () => setPicked({ ref: "", ids: [] }),
-  })
+  const lifecycle = useLifecycle({ sites, refresh, expire: state.expire, setReport })
   const controls: Controls = {
     busy: lifecycle.busy,
     picked: picked.ref === current?.ref ? picked.ids : [],
     pick: (ids) => setPicked({ ref: current.ref, ids }),
     act: (op, ids) => lifecycle.act(ids
       ? { op, chargers: ids.map((id) => ({ site: current.name, id })) }
-      : { op, site: current.name }),
+      : { op, site: current.name }, () => setPicked({ ref: "", ids: [] })),
   }
   return (
     <div className="inventory" aria-busy={busy}>

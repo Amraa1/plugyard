@@ -69,9 +69,10 @@ async function perform(action: Action, affected: Target[], reset: boolean): Prom
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(whole ? { op, site, reset } : {
         op: op === "remove" ? "rm" : op,
-        chargers: affected.map((t) => ({ site: t.site.name, id: t.charger.id })),
         // Only stop what the confirmation showed as running.
-        force: op === "remove" && affected.some((t) => t.charger.power),
+        chargers: affected.map((t) => ({
+          site: t.site.name, id: t.charger.id, force: op === "remove" && !!t.charger.power,
+        })),
       }),
     })
     if (response.status === 401 || response.status === 403) return undefined
@@ -181,20 +182,26 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
         </div>
         {gone ? <p>{text.gone}</p> : (
           <>
-            <ul className="max-h-52 overflow-auto rounded-md border" aria-label={text.affected} tabIndex={0}>
-              {affected.map(({ site: on, charger: c }) => (
-                <li key={chargerKey({ site: on.name, id: c.id })} className="flex flex-wrap items-center gap-x-3 border-b px-3 py-2 last:border-b-0">
-                  {sites.length > 1 && <span className="text-muted-foreground">{on.name}</span>}
-                  <strong className="font-mono">{c.id}</strong>
-                  <span className="mr-auto text-muted-foreground">{c.name}</span>
-                  {c.connectors?.filter((k) => k.transaction).map((k) => (
-                    <span key={k.evse + "-" + k.connector} className="flex items-center gap-1 text-warning">
-                      <Zap size={14} />{format(text.transactionOn, { evse: terms.evse, number: k.evse })}
-                    </span>
-                  ))}
-                </li>
+            <div role="group" className="max-h-52 overflow-auto rounded-md border" aria-label={text.affected} tabIndex={0}>
+              {sites.map((on) => (
+                <div key={on.ref} role="group" aria-label={on.name} className="border-b last:border-b-0">
+                  {sites.length > 1 && <h3 className="bg-muted px-3 py-1.5 font-medium">{on.name}</h3>}
+                  <ul>
+                    {affected.filter((t) => t.site === on).map(({ charger: c }) => (
+                      <li key={c.id} className="flex flex-wrap items-center gap-x-3 border-b px-3 py-2 last:border-b-0">
+                        <strong className="font-mono">{c.id}</strong>
+                        <span className="mr-auto text-muted-foreground">{c.name}</span>
+                        {c.connectors?.filter((k) => k.transaction).map((k) => (
+                          <span key={k.evse + "-" + k.connector} className="flex items-center gap-1 text-warning">
+                            <Zap size={14} />{format(text.transactionOn, { evse: terms.evse, number: k.evse })}
+                          </span>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
             <p role="status" className={transactions ? "font-medium text-warning" : ""}>
               {transactions === 0 ? text.noTransactions
                 : format(transactions === 1 ? text.transaction : text.transactions, { count: transactions })}
@@ -237,19 +244,18 @@ export function Actions({ label, names, chargers, only = ["start", "stop", "rest
 
 // useLifecycle runs actions on the live sites, after a confirmation where one
 // is needed. Render the dialog that it returns.
-export function useLifecycle({ sites, refresh, expire, setReport, onSuccess }: {
-  sites: Site[]; refresh: () => Promise<void>; expire: () => void
-  setReport: (report?: Report) => void; onSuccess?: () => void
+export function useLifecycle({ sites, refresh, expire, setReport }: {
+  sites: Site[]; refresh: () => Promise<void>; expire: () => void; setReport: (report?: Report) => void
 }) {
-  const [action, setAction] = useState<Action>()
+  const [asked, setAsked] = useState<{ action: Action; onSuccess?: () => void }>()
   const [busy, setBusy] = useState(false)
 
-  async function run(action: Action, affected: Target[], reset = false) {
+  async function run({ action, onSuccess }: NonNullable<typeof asked>, affected: Target[], reset = false) {
     setBusy(true)
     setReport(undefined)
     const result = await perform(action, affected, reset)
     setBusy(false)
-    setAction(undefined)
+    setAsked(undefined)
     if (!result) return expire()
     if (result.ok) onSuccess?.()
     setReport(result)
@@ -257,13 +263,13 @@ export function useLifecycle({ sites, refresh, expire, setReport, onSuccess }: {
   }
   return {
     busy,
-    act(next: Action) {
-      if (next.op === "start") void run(next, resolve(next, sites))
-      else setAction(next)
+    act(action: Action, onSuccess?: () => void) {
+      if (action.op === "start") void run({ action, onSuccess }, resolve(action, sites))
+      else setAsked({ action, onSuccess })
     },
-    dialog: action && (
-      <Confirm action={action} sites={sites} busy={busy} onCancel={() => setAction(undefined)}
-        onConfirm={(affected, reset) => void run(action, affected, reset)} />
+    dialog: asked && (
+      <Confirm action={asked.action} sites={sites} busy={busy} onCancel={() => setAsked(undefined)}
+        onConfirm={(affected, reset) => void run(asked, affected, reset)} />
     ),
   }
 }
