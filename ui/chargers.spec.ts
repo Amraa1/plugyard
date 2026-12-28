@@ -157,7 +157,7 @@ test("details follow a charge, and say when the charger is unreadable or gone", 
 
   // An action here leaves the selection in the list alone.
   await page.getByRole("checkbox", { name: "Select CP-2 on South" }).check()
-  await details.getByRole("button", { name: "Stop" }).click()
+  await details.getByRole("button", { name: "Stop", exact: true }).click()
   await dialog(page).getByRole("button", { name: "Stop" }).click()
   await expect(details.getByText("Live readings appear when the charger is running.")).toBeVisible({ timeout: 20000 })
   await expect(page.getByRole("checkbox", { name: "Select CP-2 on South" })).toBeChecked()

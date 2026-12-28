@@ -24,6 +24,7 @@ type process struct {
 	chargers string
 	inspect  map[string]any
 	power    func(control.PowerRequest) []control.ExecResult
+	exec     func(control.ExecRequest) []control.ExecResult
 
 	mu    sync.Mutex
 	asked []string
@@ -76,6 +77,13 @@ func (p *process) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.asked = append(p.asked, fmt.Sprintf("%s:%s:%t", req.Op, strings.Join(req.ChargePointIDs, "+"), req.Force))
 		p.mu.Unlock()
 		json.NewEncoder(w).Encode(p.power(req))
+	case "/v1/exec":
+		var req control.ExecRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		p.mu.Lock()
+		p.asked = append(p.asked, fmt.Sprintf("%s:%s:%d/%d:%s", req.Action, strings.Join(req.ChargePointIDs, "+"), req.EVSE, req.Connector, req.Tag))
+		p.mu.Unlock()
+		json.NewEncoder(w).Encode(p.exec(req))
 	default:
 		http.NotFound(w, r)
 	}

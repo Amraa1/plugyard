@@ -1,0 +1,73 @@
+package webui
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/Amraa1/plugyard/internal/control"
+)
+
+func TestActionsReachOneConnectorOfTheNamedCharger(t *testing.T) {
+	north := &process{name: "North", chargers: twoChargers, exec: func(control.ExecRequest) []control.ExecResult {
+		return []control.ExecResult{{ChargePointID: "CP-1", OK: true, Message: "EV plugged in (60 kWh, 20%)"}}
+	}}
+	south := &process{name: "South", chargers: twoChargers}
+	b, _ := lifecycleTab(t, north, south)
+
+	got := b.send("/_ui/chargers/action",
+		`{"action":"plug","chargers":[{"site":"North","id":"CP-1"}],"evse":2,"connector":1}`, http.StatusOK)
+	expect(t, got["results"], `[{"site":"North","id":"CP-1","outcome":"succeeded","message":"EV plugged in (60 kWh, 20%)"}]`)
+	if north.requests() != "plug:CP-1:2/1:" || south.requests() != "" {
+		t.Errorf("North was asked %q, South %q", north.requests(), south.requests())
+	}
+}
+
+// A CSMS that refuses a tag did answer, unlike a charger that could not ask.
+func TestARefusedTagIsNotAFailedDelivery(t *testing.T) {
+	for _, test := range []struct {
+		reply   control.ExecResult
+		outcome string
+	}{
+		{control.ExecResult{OK: true, Message: "tag rejected by the CSMS (Invalid)"}, "refused"},
+		{control.ExecResult{OK: true, Message: "tag rejected by the CSMS (Blocked), transaction continues"}, "refused"},
+		{control.ExecResult{Message: "the CSMS refused the tag: Invalid"}, "refused"},
+		{control.ExecResult{Message: "the CSMS is offline"}, "rejected"},
+		{control.ExecResult{OK: true, Message: "authorized"}, "succeeded"},
+	} {
+		north := &process{name: "North", chargers: twoChargers, exec: func(control.ExecRequest) []control.ExecResult {
+			test.reply.ChargePointID = "CP-1"
+			return []control.ExecResult{test.reply}
+		}}
+		b, _ := lifecycleTab(t, north)
+		got := b.send("/_ui/chargers/action",
+			`{"action":"tap","tag":"04A1","chargers":[{"site":"North","id":"CP-1"}],"evse":1,"connector":1}`, http.StatusOK)
+		if outcome := got["results"].([]any)[0].(map[string]any)["outcome"]; outcome != test.outcome {
+			t.Errorf("%s: %v, want %s", test.reply.Message, outcome, test.outcome)
+		}
+		if north.requests() != "tap:CP-1:1/1:04A1" {
+			t.Errorf("asked %q", north.requests())
+		}
+	}
+}
+
+func TestActionRefusals(t *testing.T) {
+	north := &process{name: "North", chargers: twoChargers}
+	b, _ := lifecycleTab(t, north)
+	for _, test := range []struct {
+		body, kind string
+		status     int
+	}{
+		{`{"action":"plug","chargers":[{"site":"North","id":"CP-*"}]}`, "not_found", 404},
+		{`{"action":"plug","chargers":[{"site":"South","id":"CP-1"}]}`, "not_found", 404},
+		{`{"action":"plug","chargers":[]}`, "invalid_request", 400},
+		{`{"action":"explode","chargers":[{"site":"North","id":"CP-1"}]}`, "invalid_request", 400},
+		{`{"action":"plug","chargers":[{"site":"North","id":"CP-1"}],"evse":-1}`, "invalid_request", 400},
+	} {
+		if got := b.send("/_ui/chargers/action", test.body, test.status); got["kind"] != test.kind || got["message"] == "" {
+			t.Errorf("%s: %v, want kind %s", test.body, got, test.kind)
+		}
+	}
+	if north.requests() != "" {
+		t.Errorf("a refused request reached the site: %s", north.requests())
+	}
+}
