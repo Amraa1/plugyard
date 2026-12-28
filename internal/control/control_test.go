@@ -130,6 +130,27 @@ func TestSubscribeReceivesPowerChanges(t *testing.T) {
 	}
 }
 
+func TestSubscribeReturnsBeforeAnyChange(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	startSite(t, dir, "depot-north", csms, "N-1")
+
+	client, err := control.Probe(ctx, dir, "depot-north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	// Well under the stream's 15-second heartbeat: an idle site must not hold
+	// its subscribers until the first event.
+	subCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	subscription, err := client.Subscribe(subCtx)
+	if err != nil {
+		t.Fatalf("subscribing to an idle site: %v", err)
+	}
+	subscription.Close()
+}
+
 func TestDiscoverFindsRunningSites(t *testing.T) {
 	csms := csmstest.Start(t)
 	dir := shortTempDir(t)
