@@ -306,6 +306,46 @@ func TestServeRefusesASiteThatIsAlreadyRunning(t *testing.T) {
 	}
 }
 
+// The Web UI follows every site, so a site that stops still has a stream open.
+func TestClosingLeavesTheSocketOfTheNextProcess(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	first := startSite(t, dir, "depot", csms, "A")
+	client, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+
+	start := time.Now()
+	closed := make(chan struct{})
+	go func() {
+		first.Close()
+		close(closed)
+	}()
+	var second *control.Server
+	for second == nil {
+		if second, err = control.Serve(dir, emptySite(t, "depot"), nil); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
+			t.Fatal(err)
+		}
+	}
+	defer second.Close()
+	<-closed
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("an open stream held up the close for %s", took)
+	}
+	next, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatalf("the site that started next cannot be reached: %v", err)
+	}
+	next.Close()
+}
+
 func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	dir := shortTempDir(t)
 	stale := control.SocketPath(dir, "depot")
