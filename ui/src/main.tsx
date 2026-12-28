@@ -5,6 +5,7 @@ import {
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
+import { useActivity } from "./activity"
 import { ChargerArt } from "./charger-art"
 import { ChargersPage, useChargerList } from "./chargers"
 import { CreatePage } from "./create"
@@ -118,6 +119,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   const expire = useCallback(() => setExpired(true), [])
   const preferences = usePreferences(connected, initial, expire)
   const inventory = useInventory(connected, expire)
+  const activity = useActivity(connected && !expired, expire)
   const list = useChargerList()
   useLive(connected && !expired, {
     onEvent(event, data) {
@@ -171,7 +173,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
-    content = <Inventory state={inventory} navigate={navigate}><Welcome connected /></Inventory>
+    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected /></Inventory>
   }
 
   return (

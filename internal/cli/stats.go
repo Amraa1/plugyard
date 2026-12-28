@@ -23,35 +23,11 @@ type statsRow struct {
 	Name          string `json:"name"`
 	ChargePointID string `json:"chargePointId"`
 	Connection    string `json:"state"`
-	// PowerW is the power the charger delivers now, over all connectors.
-	PowerW float64 `json:"powerW"`
-	// EnergyWh is the sum of the charger's meter registers.
-	EnergyWh float64 `json:"energyWh"`
-	// Transactions is the number of connectors with a transaction.
-	Transactions int `json:"transactions"`
-	// MessagesSent and MessagesReceived count OCPP messages since the
-	// charger was powered on.
-	MessagesSent     int64 `json:"messagesSent"`
-	MessagesReceived int64 `json:"messagesReceived"`
+	operations.Stats
 }
 
 func newStatsRow(c control.ChargerState) statsRow {
-	row := statsRow{
-		Site:             c.Site,
-		Name:             c.Name,
-		ChargePointID:    c.ChargePointID,
-		Connection:       c.Connection,
-		MessagesSent:     c.MessagesSent,
-		MessagesReceived: c.MessagesReceived,
-	}
-	for _, k := range c.Connectors {
-		row.PowerW += k.PowerW
-		row.EnergyWh += k.MeterWh
-		if k.TransactionRunning {
-			row.Transactions++
-		}
-	}
-	return row
+	return statsRow{Site: c.Site, Name: c.Name, ChargePointID: c.ChargePointID, Connection: c.Connection, Stats: operations.ReadStats(c)}
 }
 
 func newStats() *cobra.Command {
@@ -147,11 +123,7 @@ func writeStatsTable(w io.Writer, rows []statsRow, limit int) {
 	p := newPalette(w)
 	var total statsRow
 	for _, r := range rows {
-		total.PowerW += r.PowerW
-		total.EnergyWh += r.EnergyWh
-		total.Transactions += r.Transactions
-		total.MessagesSent += r.MessagesSent
-		total.MessagesReceived += r.MessagesReceived
+		total.Add(r.Stats)
 	}
 	line := func(r statsRow) []cell {
 		return []cell{

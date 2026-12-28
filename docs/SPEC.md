@@ -1192,6 +1192,14 @@ After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), rea
 - Distinguish older schemas requiring explicit upgrade, newer schemas requiring newer Plugyard and unreadable saved state requiring investigation. Give recovery guidance and a safe diagnostic reference if the site cannot be identified. Never infer a release version from a protocol number.
 - On refresh failure retain previous readings in page memory with a stale label and their original observation time. Replace them on a verified update, clear them on confirmed removal or page reload, and never persist them. A partial result cannot establish removal by omission.
 
+### Live activity
+
+Overview starts with the activity of all running sites. Each site in the index shows how many of its chargers are online and their power.
+
+- Count chargers, running sites, online, charging and faulted chargers from the live inventory, leaving out sites without a current reading. Take power, meter energy, transactions and OCPP messages from the readings behind `plugyard stats`, so both show the same totals.
+- Read them every 2 seconds while the tab is visible, on whichever page. Chart power and messages per second over the last 5 minutes. The samples live in the memory of the tab, at most 5 minutes of them. A time in which the tab did not read is a gap in the chart. Message counts start over with their charger, so a lower count adds nothing to the rate.
+- List the 20 newest failures from the logs: refused tags, boots and requests, errors, failed transfers and faults. Each leads to the log of its charger.
+
 ### Browsing and inspecting chargers
 
 **Chargers** lists the chargers of all sites that Overview shows, except those of down sites. Overview stays the view of one site at a time.
