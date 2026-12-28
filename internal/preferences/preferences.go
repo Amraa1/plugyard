@@ -212,7 +212,7 @@ func (v *Values) set(name string, raw json.RawMessage) string {
 		if !ok {
 			return ReasonURL
 		}
-		if reason := checkCSMSURL(text); reason != "" {
+		if reason := CheckCSMSURL(text); reason != "" {
 			return reason
 		}
 		v.CSMSURL = text
@@ -221,9 +221,9 @@ func (v *Values) set(name string, raw json.RawMessage) string {
 	return ReasonUnknown
 }
 
-// checkCSMSURL accepts an empty URL, which means no default. It refuses the
+// CheckCSMSURL accepts an empty URL, which means no default. It refuses the
 // parts that commonly carry credentials.
-func checkCSMSURL(text string) string {
+func CheckCSMSURL(text string) string {
 	if text == "" {
 		return ""
 	}

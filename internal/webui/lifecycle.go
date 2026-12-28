@@ -123,11 +123,19 @@ func (l *liveInventory) change(w http.ResponseWriter, r *http.Request, run func(
 	result, err := run(ctx)
 	_, _ = l.refresh(ctx)
 	if err != nil {
-		kind, status := failure(err)
-		writeJSON(w, status, map[string]string{"kind": string(kind), "message": hideURLs(err.Error())})
+		writeFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func writeFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, operations.ErrNameTaken) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": map[string]string{"name": "taken"}})
+		return
+	}
+	kind, status := failure(err)
+	writeJSON(w, status, map[string]string{"kind": string(kind), "message": hideURLs(err.Error())})
 }
 
 func readRequest(w http.ResponseWriter, r *http.Request, into any) bool {

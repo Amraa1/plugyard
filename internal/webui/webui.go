@@ -17,7 +17,7 @@ var assets embed.FS
 
 // pages are the addresses the interface gives its pages. Keep them in step with
 // the routes in ui/src/router.tsx.
-var pages = map[string]bool{"/": true, "/preferences": true, "/help": true}
+var pages = map[string]bool{"/": true, "/create": true, "/preferences": true, "/help": true}
 
 // Handler serves only the index, at each page's address, and its bundled
 // resources.

@@ -304,6 +304,7 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   const [selected, select] = useState("")
   const [busy, setBusy] = useState(connected)
   const [failed, setFailed] = useState(false)
+  const [report, setReport] = useState<Report>()
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -337,23 +338,24 @@ export function useInventory(connected: boolean, onExpired: () => void) {
       setFailed(false)
     }
   }
-  return { snapshot, selected, select, busy, failed, refresh, receive, lost: () => setFailed(true), expire: onExpired }
+  return { snapshot, selected, select, busy, failed, refresh, receive, lost: () => setFailed(true), expire: onExpired, report, setReport }
 }
 
 export function Inventory({ state, children }: { state: ReturnType<typeof useInventory>; children: ReactNode }) {
-  const { snapshot, selected, select, busy, failed, refresh } = state
+  const { snapshot, selected, select, busy, failed, refresh, report, setReport } = state
   const sites = snapshot?.sites.filter((s) => s.status !== "down") ?? []
   const down = snapshot?.sites.filter((s) => s.status === "down") ?? []
   const current = sites.find((s) => s.ref === selected) ?? sites[0]
   const [picked, setPicked] = useState({ ref: "", ids: [] as string[] })
   const [action, setAction] = useState<Action>()
   const [working, setWorking] = useState(false)
-  const [report, setReport] = useState<Report>()
   const outcome = useRef<HTMLDivElement>(null)
   // The button that led here may be gone, so the result takes the focus.
   useEffect(() => {
     if (report) outcome.current?.focus()
   }, [report])
+  // A result is news only once, so it does not wait for the next visit.
+  useEffect(() => () => setReport(undefined), [setReport])
 
   async function run(action: Action, affected: Charger[], reset = false) {
     setWorking(true)
