@@ -1,6 +1,4 @@
 .inventory {
-  --amber: light-dark(#955303, #f9cb79);
-  --red: light-dark(#bc3434, #ff9393);
   container-type: inline-size;
   margin: 0 auto;
   width: min(100%, 1320px);
@@ -137,12 +135,6 @@
 }
 .inventory :is([data-state="faulted"], [data-state="Rejected"], .fault) {
   color: var(--red);
-}
-.notice {
-  color: var(--amber);
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  padding: 10px 20px;
-  font-size: 13px;
 }
 .notice p {
   color: var(--ink);

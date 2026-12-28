@@ -12,6 +12,9 @@ const buttonVariants = cva(
       size: {
         icon: "size-8 justify-center",
         nav: "h-9 gap-3 px-3",
+        text: "min-h-8 gap-2 border px-3",
+        primary:
+          "h-9 bg-[var(--accent)] px-5 text-[var(--surface)] hover:bg-[var(--accent)] hover:opacity-90 aria-disabled:opacity-60",
       },
     },
     defaultVariants: { size: "icon" },

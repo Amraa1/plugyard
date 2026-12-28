@@ -15,7 +15,12 @@ import (
 //go:embed static
 var assets embed.FS
 
-// Handler serves only the index and its bundled resources.
+// pages are the addresses the interface gives its pages. Keep them in step with
+// the routes in ui/src/router.tsx.
+var pages = map[string]bool{"/": true, "/preferences": true, "/help": true}
+
+// Handler serves only the index, at each page's address, and its bundled
+// resources.
 func Handler() http.Handler {
 	index, err := assets.ReadFile("static/index.html")
 	if err != nil {
@@ -30,7 +35,7 @@ func Handler() http.Handler {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.Path == "/" {
+		if pages[r.URL.Path] {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Write(index)

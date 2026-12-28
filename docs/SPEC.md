@@ -1156,8 +1156,8 @@ Without `--port`, try the starting port and the 20 after it, skipping ports that
 ### Workspace and preferences
 
 - Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Preferences and Help. Add other destinations and global actions when they work.
-- On narrow screens open the navigation as a panel from a header button. Close it on selection or Escape and return focus to the button. Support widths down to 360 px.
-- Make every control reachable by keyboard with visible focus. Provide a link that skips to the content and move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
+- On narrow screens open the navigation as a panel from a header button. Escape closes it and returns focus to the button. Choosing a page closes it and moves focus to the page heading. Support widths down to 360 px.
+- Make every control reachable by keyboard with visible focus. Provide a link that skips to the content. Move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
 - Keep English interface text in one typed catalogue. Keep protocol, configuration and command names outside it.
 
 Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in-a-file-per-environment.md). Show a preference only when something uses it.

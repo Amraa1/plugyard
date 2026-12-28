@@ -18,6 +18,10 @@ In builds with the Web UI, run `plugyard ui` and keep the first terminal open. R
 
 The server tries `127.0.0.1:7455` first and picks a free port if necessary. Check the terminal for the actual address. An explicit port must be free or already serving this UI. To switch ports, stop the UI and start it again.
 
+Without `--port`, the UI starts from the port saved on its Preferences page, or 7455. If that port is unavailable, it tries the next 20 and shows a notice in the browser. With `--port`, it uses that port or reports an error.
+
+Preferences also hold the theme, the sidebar state and the CSMS URL and protocol offered for new chargers. They are saved in `preferences.json` in the private `ui-` folder of the Plugyard data directory and do not change the defaults of other commands.
+
 For manual access, open the `file://` link printed by `plugyard ui --no-open` on the same computer. It works once and expires after two minutes. Run the command again for a fresh link. Opening the HTTP address alone shows the welcome screen without management access.
 
 A browser session lasts up to 12 hours and survives a page refresh. After it expires, run `plugyard ui` again. Stopping the server ends all its browser sessions.
