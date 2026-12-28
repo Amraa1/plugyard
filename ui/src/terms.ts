@@ -8,6 +8,8 @@ export const terms = {
   uiStop: "plugyard ui stop",
   sites: "plugyard sites",
   ps: "plugyard ps -a",
+  siteUp: "plugyard site up",
+  run: "plugyard run",
   help: "plugyard --help",
   ocpp: "OCPP",
   ws: "ws://",

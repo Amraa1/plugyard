@@ -272,6 +272,30 @@ func TestAllAndDelete(t *testing.T) {
 	}
 }
 
+// On Windows the files of a site that has just shut down can still be open.
+func TestDeleteWaitsForTheFilesToBeReleased(t *testing.T) {
+	st, dir := openTemp(t, "depot")
+	if err := st.Apply(Change{Put: []Charger{{ID: "CP-1", Name: "one", Spec: testSpec()}}}); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.Create(LogPath(dir, "depot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		time.Sleep(200 * time.Millisecond)
+		st.Close()
+		log.Close()
+	}()
+	err = Delete(dir, "depot")
+	<-released
+	if err != nil || Exists(dir, "depot") {
+		t.Errorf("Delete while the files were open: %v, still there: %t", err, Exists(dir, "depot"))
+	}
+}
+
 func TestMemoryStoreLeavesNothingOnDisk(t *testing.T) {
 	st, err := OpenMemory("CP-1")
 	if err != nil {

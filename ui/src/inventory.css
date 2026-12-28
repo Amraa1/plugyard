@@ -114,6 +114,30 @@
   border: 0;
   padding-block: 8px;
 }
+.selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.selectable .charger-line {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+.selectable .charger-line > button {
+  margin: 14px 0 0 20px;
+}
+.selectable .charger-line .unit {
+  border-top: 0;
+  padding-left: 10px;
+}
+.selectable .unit.labels {
+  padding-left: 46px;
+}
 .compact-label {
   display: none;
 }

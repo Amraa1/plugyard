@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,8 @@ func Management(prefs *Preferences) http.Handler {
 		writeJSON(w, http.StatusOK, sites)
 	})
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
+	mux.HandleFunc("POST /_ui/chargers/power", live.serveChargerPower)
+	mux.HandleFunc("POST /_ui/sites/power", live.serveSitePower)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
@@ -248,7 +251,7 @@ func copySites(sites []operations.InventorySite) []operations.InventorySite {
 	result := make([]operations.InventorySite, len(sites))
 	copy(result, sites)
 	for i := range result {
-		result[i].Chargers = append([]operations.InventoryCharger(nil), sites[i].Chargers...)
+		result[i].Chargers = slices.Clone(sites[i].Chargers)
 	}
 	return result
 }

@@ -18,13 +18,15 @@ import (
 // InventorySite contains only the fields suitable for local inventory display.
 // Ref stays stable when the site's name cannot be recovered.
 type InventorySite struct {
-	Ref        string             `json:"ref"`
-	Name       string             `json:"name"`
-	Status     string             `json:"status"`
-	Speed      float64            `json:"speed,omitempty"`
-	Standalone bool               `json:"standalone,omitempty"`
-	SavedIssue string             `json:"savedIssue,omitempty"`
-	Chargers   []InventoryCharger `json:"chargers"`
+	Ref        string  `json:"ref"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	Speed      float64 `json:"speed,omitempty"`
+	Standalone bool    `json:"standalone,omitempty"`
+	SavedIssue string  `json:"savedIssue,omitempty"`
+	// Unsaved marks a site that exists only in the memory of its process.
+	Unsaved  bool               `json:"unsaved,omitempty"`
+	Chargers []InventoryCharger `json:"chargers"`
 }
 type InventoryCharger struct {
 	ID         string               `json:"id"`
@@ -43,6 +45,8 @@ type InventoryConnector struct {
 	Connector int    `json:"connector"`
 	State     string `json:"state"`
 	Fault     bool   `json:"fault,omitempty"`
+	// Transaction reports a running transaction, whatever the state shows.
+	Transaction bool `json:"transaction,omitempty"`
 }
 
 // ReadInventory reports a failure of one site alongside the remaining results.
@@ -93,6 +97,8 @@ func ReadInventory(ctx context.Context) ([]InventorySite, error) {
 			}
 			if paths.db != "" {
 				s.enrich(ctx, paths.db)
+			} else {
+				s.Unsaved = s.Status == SiteRunning
 			}
 		})
 	}
@@ -129,7 +135,7 @@ func (s *InventorySite) observe(ctx context.Context, path string) {
 			c.Boot = row.OCPP.BootStatus
 			c.Fault = row.Fault != nil
 			for _, k := range row.Connectors {
-				c.Connectors = append(c.Connectors, InventoryConnector{EVSE: k.EVSE, Connector: k.Connector, State: k.State, Fault: k.Fault != nil})
+				c.Connectors = append(c.Connectors, InventoryConnector{EVSE: k.EVSE, Connector: k.Connector, State: k.State, Fault: k.Fault != nil, Transaction: k.TransactionRunning})
 			}
 		}
 		s.Chargers = append(s.Chargers, c)
