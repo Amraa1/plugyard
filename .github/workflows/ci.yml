@@ -107,7 +107,19 @@ jobs:
           done
 
       - name: Check install.sh
-        run: sh -n install.sh
+        run: |
+          sh -n install.sh
+          mkdir -p mirror/releases/latest/download mirror/releases/download/v9.9.9-beta.1 bin
+          cp dist/plugyard_linux_amd64.tar.gz dist/checksums.txt mirror/releases/download/v9.9.9-beta.1
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory mirror &
+          for _ in 1 2 3 4 5; do curl -fs http://127.0.0.1:8099/ >/dev/null && break; sleep 1; done
+          export PLUGYARD_RELEASES_URL=http://127.0.0.1:8099 PLUGYARD_INSTALL_DIR="$PWD/bin"
+          PLUGYARD_VERSION=v9.9.9-beta.1 sh install.sh
+          before="$(sha256sum bin/plugyard)"
+          if PLUGYARD_VERSION=v9.9.8 sh install.sh; then exit 1; fi
+          test "$(sha256sum bin/plugyard)" = "$before"
+          cp dist/plugyard_linux_amd64.tar.gz dist/checksums.txt mirror/releases/latest/download
+          sh install.sh
 
   image:
     name: Container image

@@ -922,11 +922,12 @@ Ways to install:
 
 | Way | What it does |
 |---|---|
-| `install.ps1` (Windows), `install.sh` (Linux, macOS) | Downloads the latest release for the system, checks it against `checksums.txt`, and puts the program in the user's folder: `%LOCALAPPDATA%\Programs\plugyard`, which is added to the user's PATH, or `~/.local/bin`. Running it again updates |
+| `install.ps1` (Windows), `install.sh` (Linux, macOS) | Downloads the latest stable release for the system, or the one asked for, checks it against `checksums.txt`, and puts the program in the user's folder: `%LOCALAPPDATA%\Programs\plugyard`, which is added to the user's PATH, or `~/.local/bin`. Running it again updates |
 | `go install github.com/Amraa1/plugyard@latest` | Builds from source with Go |
 | By hand | Download an archive from the releases page and unpack it |
 | `docker pull amraa1/plugyard` | The container image, on Docker Hub (see below) |
 
+- `PLUGYARD_VERSION` makes the install scripts install that release, such as `v1.3.0-beta.1`, instead of the latest stable one. The download is checked against that release's own `checksums.txt`. When it cannot be downloaded, for example because there is no such version, the scripts say so and leave the installed program alone. Running them without it installs the latest stable release again, also over a newer pre-release.
 - `PLUGYARD_INSTALL_DIR` names another folder for the install scripts, and `PLUGYARD_NO_MODIFY_PATH` keeps `install.ps1` from changing the PATH.
 - Homebrew, Scoop and winget later, on demand.
 

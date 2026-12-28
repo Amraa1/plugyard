@@ -24,6 +24,25 @@ curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | s
 
 Either one downloads the latest release for your system, checks it against the release's checksums, and puts `plugyard` in your user folder: `%LOCALAPPDATA%\Programs\plugyard` on Windows (added to your PATH), `~/.local/bin` elsewhere. No administrator rights are needed. Open a new terminal afterwards and run `plugyard version`, which prints the version you have.
 
+#### Try a pre-release
+
+Name the version with `PLUGYARD_VERSION`. This works for `v1.3.0-beta.1` and later, with the script of the same version. Give the pre-release its own data folder, so that your saved chargers stay as they are.
+
+```powershell
+$env:PLUGYARD_VERSION = 'v1.3.0-beta.1'
+irm https://raw.githubusercontent.com/Amraa1/plugyard/v1.3.0-beta.1/install.ps1 | iex
+$env:PLUGYARD_DATA_DIR = "$HOME\plugyard-beta"
+plugyard ui
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/v1.3.0-beta.1/install.sh | PLUGYARD_VERSION=v1.3.0-beta.1 sh
+export PLUGYARD_DATA_DIR="$HOME/plugyard-beta"
+plugyard ui
+```
+
+The data folder applies to that terminal only. To return to the stable release, stop the sites of the pre-release with `plugyard site stop -s <site>`, open a new terminal and run the usual install command from above.
+
 Other ways:
 
 - **With Go 1.26 or newer:** `go install github.com/Amraa1/plugyard@latest`

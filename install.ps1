@@ -1,26 +1,39 @@
-# Installs the latest release of plugyard on Windows, or updates it.
+# Installs the latest stable release of plugyard on Windows, or updates it.
 #
 #   irm https://raw.githubusercontent.com/Amraa1/plugyard/main/install.ps1 | iex
 #
 # It goes into %LOCALAPPDATA%\Programs\plugyard unless PLUGYARD_INSTALL_DIR
 # names another folder, and that folder is added to your PATH unless
-# PLUGYARD_NO_MODIFY_PATH is set. PLUGYARD_RELEASES_URL names another copy of
-# the releases, such as a mirror.
+# PLUGYARD_NO_MODIFY_PATH is set. PLUGYARD_VERSION names another release than
+# the latest stable one, such as v1.3.0-beta.1. PLUGYARD_RELEASES_URL names
+# another copy of the releases, such as a mirror.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $repo = if ($env:PLUGYARD_RELEASES_URL) { $env:PLUGYARD_RELEASES_URL.TrimEnd('/') } else { 'https://github.com/Amraa1/plugyard' }
 $dir = if ($env:PLUGYARD_INSTALL_DIR) { $env:PLUGYARD_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\plugyard' }
+if ($env:PLUGYARD_VERSION) {
+    $release = 'v' + ($env:PLUGYARD_VERSION -replace '^v', '')
+    $from = "$repo/releases/download/$release"
+} else {
+    $release = 'the latest release'
+    $from = "$repo/releases/latest/download"
+}
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $asset = "plugyard_windows_$arch.zip"
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("plugyard-install-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    Write-Host "Downloading $asset"
-    Invoke-WebRequest -UseBasicParsing "$repo/releases/latest/download/$asset" -OutFile (Join-Path $tmp $asset)
-    Invoke-WebRequest -UseBasicParsing "$repo/releases/latest/download/checksums.txt" -OutFile (Join-Path $tmp 'checksums.txt')
+    Write-Host "Downloading $asset of $release"
+    foreach ($file in 'checksums.txt', $asset) {
+        try {
+            Invoke-WebRequest -UseBasicParsing "$from/$file" -OutFile (Join-Path $tmp $file)
+        } catch {
+            throw "Could not download $file of ${release}; nothing was installed. $($_.Exception.Message) The releases are listed at $repo/releases"
+        }
+    }
 
     # The download must match the checksum the release lists for it.
     $want = $null
