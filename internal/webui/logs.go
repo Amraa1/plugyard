@@ -187,7 +187,12 @@ func hideSecrets(text string) string {
 func hideIn(value any, changed *bool) any {
 	switch value := value.(type) {
 	case string:
-		if safe := hideCredentials(value); safe != value {
+		safe := hideCredentials(value)
+		// A vendor's message can carry JSON as text.
+		if trimmed := strings.TrimSpace(value); strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			safe = hideSecrets(value)
+		}
+		if safe != value {
 			*changed = true
 			return safe
 		}

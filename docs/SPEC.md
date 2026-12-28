@@ -1243,6 +1243,7 @@ A selection in the charger list takes the lifecycle actions, a power cut, and th
 - Start with the newest entries, at most 2 MB of log, and keep about 5,000. Say when older ones are left out. Stay at the newest entry until the user scrolls up, and offer a way back.
 - Read the log files once a second while the page is visible. Pausing stops the reading, and resuming catches up. The simulation never waits for this page.
 - Show the selected request and reply as formatted JSON in CodeMirror or as the raw frame, and copy either.
+- Copy the shown entries as `plugyard logs` prints them, or export them as JSON Lines, one object per message or event as with `--format json` and with its site. Everything that is copied or exported names tags `tag-1`, `tag-2` and so on. The same tag keeps its name within one copy. Message IDs, times, statuses and errors stay, so requests and replies still match.
 - Replace passwords, keys, and the user and query part of addresses before anything reaches the browser. Tags stay visible, because tests of authorization are about them. A vendor's own data can hold anything and is shown as it is.
 
 ### Creating a standalone charger

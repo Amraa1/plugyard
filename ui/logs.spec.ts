@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { badTag } from "./csms"
 import { connector, open, press } from "./drive"
@@ -92,4 +93,58 @@ test("the log follows, pauses without stopping the charger, and catches up", asy
   await expect(meters.last()).toBeInViewport()
   await page.setViewportSize({ width: 360, height: 720 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+})
+
+test("copies and exports hide tags and secrets but still show what went wrong", async ({ page, context, plugyard, bay }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await plugyard.cli("exec", "V16", "tap", badTag, "--evse", "1", "-n", "1")
+  await plugyard.cli("exec", "V201", "plug", "--evse", "1", "-n", "1")
+  await plugyard.cli("exec", "V201", "tap", "GOODTAG", "--evse", "1", "-n", "1")
+  bay.call("V16", "DataTransfer", { vendorId: "acme", data: JSON.stringify({ user: { idTag: badTag, password: "s3cret" }, code: 7 }) })
+  bay.call("V16", "ChangeConfiguration", { key: "AuthorizationKey", value: "s3cret-s3cret-s3cret" })
+  await page.getByRole("navigation").getByRole("link", { name: "Logs" }).click()
+  await expect(entry(page, /ChangeConfiguration/)).toBeVisible()
+  await expect(entry(page, /TransactionEvent/).first()).toBeVisible()
+
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Export shown" }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^plugyard-logs-.*\.jsonl$/)
+  const exported = await readFile(await file.path(), "utf8")
+  await expect(page.getByText(/^Exported \d+ entries\.$/)).toBeVisible()
+  await page.getByRole("button", { name: "Copy shown" }).click()
+  await expect(page.getByText(/^Copied \d+ entries\.$/)).toBeVisible()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  for (const text of [exported, copied]) {
+    for (const secret of [badTag, "GOODTAG", "s3cret"]) expect(text).not.toContain(secret)
+  }
+
+  // The refused tag has one name in its request, in the event and in the
+  // vendor's data, and the reply still belongs to the request.
+  const lines = exported.trim().split("\n").map((line) => JSON.parse(line))
+  const of = (action: string) => lines.find((line) => line.message?.[2] === action && line.chargePointId === "V16")
+  const authorize = of("Authorize")
+  const tag = authorize.message[3].idTag
+  expect(tag).toMatch(/^tag-\d$/)
+  const reply = lines.find((line) => line.message?.[0] === 3 && line.message[1] === authorize.message[1])
+  expect(reply).toMatchObject({ site: "Bay", chargePointId: "V16", kind: "received", message: [3, authorize.message[1], { idTagInfo: { status: "Invalid" } }] })
+  expect(JSON.parse(of("DataTransfer").message[3].data)).toEqual({ user: { idTag: tag, password: "•••" }, code: 7 })
+  expect(lines.find((line) => line.kind === "event" && line.text.includes("rejected by the CSMS")).text).toContain("tag " + tag + " rejected")
+  const other = lines.find((line) => line.chargePointId === "V201" && line.message?.[2] === "Authorize").message[3].idToken
+  expect(other.idToken).toMatch(/^tag-\d$/)
+  expect(other.idToken).not.toBe(tag)
+  expect(lines.map((line) => line.time)).toEqual(lines.map((line) => line.time).sort())
+
+  // Only what the filters show, and the same rule for a single message.
+  await page.getByRole("combobox", { name: "Action" }).selectOption("Authorize")
+  await expect(entry(page, /BootNotification/)).toHaveCount(0)
+  await page.getByRole("button", { name: "Copy shown" }).click()
+  await expect(page.getByText("Copied 2 entries.")).toBeVisible()
+  expect((await page.evaluate(() => navigator.clipboard.readText())).trim().split("\n")).toHaveLength(4)
+  await entry(page, /V16.*Invalid/).click()
+  await expect(selected(page)).toContainText(badTag)
+  await selected(page).getByRole("region", { name: "Request" }).getByRole("button", { name: "Copy" }).click()
+  await expect(selected(page).getByRole("button", { name: "Copied" })).toBeVisible()
+  const single = await page.evaluate(() => navigator.clipboard.readText())
+  expect(JSON.parse(single)[3]).toEqual({ idTag: "tag-1" })
 })

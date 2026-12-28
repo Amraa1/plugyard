@@ -82,6 +82,7 @@ func TestLogsHideSecrets(t *testing.T) {
 		`[2,"1","SetNetworkProfile",{"connectionData":{"vpn":{"key":"s3cret","password":"s3cret","user":"u"}}}]`:                     `[2,"1","SetNetworkProfile",{"connectionData":{"vpn":{"key":"•••","password":"•••","user":"u"}}}]`,
 		`[2,"1","GetDiagnostics",{"location":"ftp://user:s3cret@files.example.org/in/"}]`:                                            `[2,"1","GetDiagnostics",{"location":"ftp://•••@files.example.org/in/"}]`,
 		`[2,"1","GetLog",{"log":{"remoteLocation":"https://files.example.org/a?X-Signature=s3cret&b=1"}}]`:                           `[2,"1","GetLog",{"log":{"remoteLocation":"https://files.example.org/a?•••"}}]`,
+		`[2,"1","DataTransfer",{"vendorId":"v","data":"{\"login\":{\"password\":\"s3cret\"},\"n\":1.0}"}]`:                           `[2,"1","DataTransfer",{"data":"{\"login\":{\"password\":\"•••\"},\"n\":1.0}","vendorId":"v"}]`,
 		`[2,"1","ChangeConfiguration",{"key":"AuthorizationKey","value":"s3cret"`:                                                    `•••`,
 	} {
 		if want == same {
