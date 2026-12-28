@@ -4,12 +4,13 @@ import {
   CircleHelp, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
-import { Button } from "./button"
+import { Button } from "@/components/ui/button"
 import { ChargerArt } from "./charger-art"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
 import { useLive } from "./live"
 import { format, messages } from "./messages"
+import { Notice } from "./notice"
 import { PreferencesPage } from "./preferences"
 import { Rich } from "./rich"
 import { PageLink, usePage, type Page } from "./router"
@@ -36,10 +37,10 @@ const pages = [
 
 function ThemeSwitcher({ theme, onChange }: { theme: string; onChange: (theme: Preferences["theme"]) => void }) {
   return (
-    <div role="group" aria-label={text.appearance} className="flex gap-0.5 rounded-lg border bg-[var(--panel)] p-0.5">
+    <div role="group" aria-label={text.appearance} className="flex gap-0.5 rounded-lg border bg-muted p-0.5">
       {themes.map(([name, Icon, label]) => (
-        <Button key={name} title={label} aria-label={label} aria-pressed={theme === name}
-          className="size-7 text-[var(--muted)] aria-pressed:bg-[var(--surface)] aria-pressed:text-[var(--ink)] aria-pressed:shadow-sm"
+        <Button key={name} variant="ghost" size="icon-sm" title={label} aria-label={label} aria-pressed={theme === name}
+          className="size-7 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
           onClick={() => onChange(name)}>
           <Icon />
         </Button>
@@ -64,7 +65,7 @@ function Navigation({ page, navigate, collapsed }: {
     <>
       <nav aria-label={text.navigation} className="grid flex-1 content-start gap-1 p-3">
         {pages.map(([name, Icon]) => (
-          <Button key={name} asChild size="nav" className={"w-full" + (page === name ? " active-link" : "")}>
+          <Button key={name} asChild variant="ghost" className={"w-full justify-start gap-3 px-3" + (page === name ? " active-link" : "")}>
             <PageLink page={name} navigate={navigate} aria-current={page === name ? "page" : undefined}
               aria-label={messages.pages[name]} title={messages.pages[name]}>
               <Icon />{!collapsed && messages.pages[name]}
@@ -72,22 +73,11 @@ function Navigation({ page, navigate, collapsed }: {
           </Button>
         ))}
       </nav>
-      <div className="flex items-center gap-2 border-t px-6 py-4 text-[var(--muted)]">
+      <div className="flex items-center gap-2 border-t px-6 py-4 text-muted-foreground">
         <Terminal size={16} className="shrink-0" />
         {!collapsed && <code className="truncate text-xs" title={version}>{version}</code>}
       </div>
     </>
-  )
-}
-
-function Notice({ role = "status", children, action }: {
-  role?: "status" | "alert"; children: ReactNode; action?: ReactNode
-}) {
-  return (
-    <div role={role} className="notice flex items-center gap-3">
-      <span className="flex-1">{children}</span>
-      {action}
-    </div>
   )
 }
 
@@ -98,14 +88,14 @@ function Welcome({ connected }: { connected: boolean }) {
       <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
         {format(messages.welcome.heading, { product: terms.product })}
       </h1>
-      <p className="mt-3 text-sm text-[var(--muted)] sm:text-base">
+      <p className="mt-3 text-sm text-muted-foreground sm:text-base">
         {connected ? messages.welcome.ready : format(messages.welcome.disconnected, { command: terms.ui })}
       </p>
-      <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-[var(--panel)] px-3.5 py-1.5">
-        <span className="size-1.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--tint)]" />
+      <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-muted px-3.5 py-1.5">
+        <span className="size-1.5 rounded-full bg-primary ring-4 ring-tint" />
         <code className="text-xs">{location.host}</code>
       </div>
-      <code className="mt-5 text-xs text-[var(--muted)] md:hidden">{version}</code>
+      <code className="mt-5 text-xs text-muted-foreground md:hidden">{version}</code>
     </div>
   )
 }
@@ -137,7 +127,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   const collapsed = preferences.sidebar === "collapsed"
   const toggle = collapsed ? text.expand : text.collapse
   const dismiss = (close: () => void) => (
-    <Button title={text.dismiss} aria-label={text.dismiss} onClick={() => {
+    <Button variant="ghost" size="icon-sm" title={text.dismiss} aria-label={text.dismiss} onClick={() => {
       close()
       document.getElementById("content")!.focus()
     }}><X /></Button>
@@ -161,7 +151,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         event.preventDefault()
         document.getElementById("content")!.focus()
       }}>{text.skip}</a>
-      <aside className="hidden flex-col border-r bg-[var(--panel)] md:flex" data-collapsed={collapsed}>
+      <aside className="hidden flex-col border-r bg-muted md:flex" data-collapsed={collapsed}>
         <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
         <Navigation page={page} navigate={navigate} collapsed={collapsed} />
       </aside>
@@ -169,7 +159,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         <Sheet label={text.navigation} onClose={() => setMenu(false)}>
           <div className="flex h-15 items-center gap-2.5 px-4">
             <Brand />
-            <Button title={text.closeNavigation} aria-label={text.closeNavigation} onClick={() => setMenu(false)}>
+            <Button variant="ghost" size="icon-sm" title={text.closeNavigation} aria-label={text.closeNavigation} onClick={() => setMenu(false)}>
               <X />
             </Button>
           </div>
@@ -181,11 +171,11 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-15 items-center gap-3 border-b px-4 md:px-5">
-          <Button className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
+          <Button variant="ghost" size="icon-sm" className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
             onClick={() => void preferences.choose({ sidebar: collapsed ? "expanded" : "collapsed" })}>
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
-          <Button className="md:hidden" title={text.openNavigation} aria-label={text.openNavigation}
+          <Button variant="ghost" size="icon-sm" className="md:hidden" title={text.openNavigation} aria-label={text.openNavigation}
             aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>
             <Menu />
           </Button>
@@ -194,12 +184,12 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
           <ThemeSwitcher theme={preferences.theme} onChange={(theme) => void preferences.choose({ theme })} />
         </header>
         {portNotice && snapshot && snapshot.server.port !== snapshot.server.preferredPort && (
-          <Notice action={dismiss(() => setPortNotice(false))}>
+          <Notice role="status" action={dismiss(() => setPortNotice(false))}>
             {format(text.portMoved, { preferred: snapshot.server.preferredPort, port: snapshot.server.port })}
           </Notice>
         )}
         {damageNotice && snapshot?.damaged && (
-          <Notice action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
+          <Notice role="status" action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
         )}
         {expired && (
           <Notice role="alert">
@@ -208,7 +198,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         )}
         {problem && !expired && (
           <Notice role="alert" action={problem === "read" && (
-            <Button size="text" onClick={() => void preferences.retry()}>{text.retry}</Button>
+            <Button variant="outline" size="sm" onClick={() => void preferences.retry()}>{text.retry}</Button>
           )}>
             {problem === "save" ? text.saveFailed : text.readFailed}
           </Notice>

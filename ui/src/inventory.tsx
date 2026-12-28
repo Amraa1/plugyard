@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { ChevronRight, CircleAlert, CircleCheck, Clock, PauseCircle, RefreshCw, WifiOff, Zap } from "lucide-react"
-import { Button } from "./button"
+import { Button } from "@/components/ui/button"
 import { format, messages } from "./messages"
+import { Notice } from "./notice"
 import { managementRequest } from "./session"
 import { protocolName, terms } from "./terms"
 import "./inventory.css"
@@ -197,25 +198,25 @@ function SitePanel({ site }: { site: Observation }) {
         </span>
         <small className="counts">{totals(site)}</small>
       </div>
-      {site.savedIssue && <p className="notice">{text.issues[site.savedIssue]}</p>}
+      {site.savedIssue && <Notice>{text.issues[site.savedIssue]}</Notice>}
       {site.status === "incompatible" && (
-        <details className="notice">
-          <summary>{text.incompatible}</summary>
-          <p>{text.incompatibleHelp}</p>
-        </details>
+        <Notice>
+          <details>
+            <summary>{text.incompatible}</summary>
+            <p className="mt-1.5 max-w-[70ch] text-foreground">{text.incompatibleHelp}</p>
+          </details>
+        </Notice>
       )}
-      {site.status === "unresponsive" && (
-        <p className="notice">{text.unresponsive}</p>
-      )}
+      {site.status === "unresponsive" && <Notice>{text.unresponsive}</Notice>}
       {site.chargers.length > 0 && (
         <>
-          {site.status !== "running" && site.status !== "stopped" && <p className="notice">{text.savedIdentities}</p>}
+          {site.status !== "running" && site.status !== "stopped" && <Notice>{text.savedIdentities}</Notice>}
           <ChargerList rows={site.chargers} />
         </>
       )}
       {site.previousReadings && (
         <>
-          <p className="notice">{format(text.lastReadings, { time: site.observed.toLocaleTimeString() })}</p>
+          <Notice>{format(text.lastReadings, { time: site.observed.toLocaleTimeString() })}</Notice>
           <ChargerList rows={site.previousReadings} />
         </>
       )}
@@ -294,16 +295,12 @@ export function Inventory({ state, children }: { state: ReturnType<typeof useInv
         <small role="status">
           {busy ? text.reading : snapshot ? format(text.updated, { time: snapshot.time.toLocaleTimeString() }) : ""}
         </small>
-        <Button size="nav" className="border" disabled={busy} onClick={() => void refresh()}>
+        <Button variant="outline" disabled={busy} onClick={() => void refresh()}>
           <RefreshCw />
           {text.refresh}
         </Button>
       </div>
-      {failed && (
-        <p className="notice" role="alert">
-          {snapshot ? text.failedStale : text.failed}
-        </p>
-      )}
+      {failed && <Notice role="alert">{snapshot ? text.failedStale : text.failed}</Notice>}
       {!failed && snapshot?.sites.length === 0 && children}
       {current && (
         <div className="split">
