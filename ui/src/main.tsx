@@ -176,7 +176,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         event.preventDefault()
         document.getElementById("content")!.focus()
       }}>{text.skip}</a>
-      <aside className="hidden flex-col border-r bg-muted md:flex" data-collapsed={collapsed}>
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r bg-muted md:flex" data-collapsed={collapsed}>
         <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
         <Navigation page={page} navigate={navigate} collapsed={collapsed} />
       </aside>

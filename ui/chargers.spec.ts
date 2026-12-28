@@ -194,6 +194,14 @@ test("a list of 1,000 chargers stays light and keeps its place", async ({ page, 
   await writeFile(file, ["name: Large", "csms: {url: ws://localhost:9001}", "chargers:",
     ...Array.from({ length: 1000 }, (_, i) => `  large-${i + 1}: { model: ./Chargerfile, id: L-${i + 1} }`)].join("\n"))
   await plugyard.cli("site", "up", "-f", file, "--no-start")
+  // The sidebar stays in place beside a long Overview.
+  await page.getByRole("button", { name: /^Large/ }).click()
+  await expect(page.getByRole("link", { name: "L-1000", exact: true })).toBeAttached()
+  const sidebar = page.getByRole("complementary")
+  await expect(sidebar.locator("code")).toBeInViewport()
+  await page.getByRole("link", { name: "L-1000", exact: true }).scrollIntoViewIfNeeded()
+  await expect(sidebar.locator("code")).toBeInViewport()
+  await expect(sidebar.getByRole("link", { name: "Chargers" })).toBeInViewport()
   await open(page)
   await expect(page.getByText("1004 chargers")).toBeVisible({ timeout: 15000 })
   for (const view of ["table", "cards"]) {
