@@ -2,10 +2,12 @@ import { useId, useState, type FormEvent } from "react"
 import { CreditCard, LockOpen, Plug, Square, Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
 import type { Details } from "./details"
 import { format, messages } from "./messages"
 import type { ChargerRef } from "./router"
 import { managementRequest } from "./session"
+import { evFields, EVFields, focusFirst, newEV, readEV, useSaved, type EV } from "./simulation"
 import { terms } from "./terms"
 
 const text = messages.drive
@@ -13,7 +15,7 @@ const text = messages.drive
 type Connector = Details["connectors"][number]
 type Outcome = keyof typeof text.outcomes
 type Result = { site: string; id: string; outcome: Outcome; message: string }
-export type ActionRequest = { action: string; evse?: number; connector?: number; tag?: string }
+export type ActionRequest = { action: string; evse?: number; connector?: number; tag?: string; preset?: string; ev?: Omit<EV, "name"> }
 
 // act runs an action on chargers. It returns undefined when the browser
 // session has expired, and a text when none of them was reached.
@@ -41,12 +43,20 @@ export function outcomeText(outcome: Outcome, message: string) {
   return format(text.outcomes[outcome], { message, csms: terms.csms })
 }
 
+// The tag presented last, to try it on another charger.
+let lastTag = ""
+
 // Drive holds what a driver can do at one connector.
-export function Drive({ charger, connector: k, siblings, onExpired }: {
-  charger: Details; connector: Connector; siblings: Connector[]; onExpired: () => void
+export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
+  charger: Details; connector: Connector; siblings: Connector[]; presets: string[]; onExpired: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [tag, setTag] = useState("")
+  const [tag, setTag] = useState(lastTag)
+  // The EV to plug in: nothing for the default, or a kind and a name.
+  const [choice, setChoice] = useState("")
+  const [custom, setCustom] = useState(newEV)
+  const [errors, setErrors] = useState<Partial<Record<keyof EV, string>>>({})
+  const { tags, evs, manage } = useSaved()
   const [report, setReport] = useState<{ ok: boolean; text: string }>()
   const id = useId()
   const sibling = siblings.some((other) => other !== k && other.ev)
@@ -70,23 +80,57 @@ export function Drive({ charger, connector: k, siblings, onExpired }: {
     const [{ outcome, message }] = results
     setReport({ ok: outcome === "succeeded", text: outcomeText(outcome, message) })
   }
+  function plug() {
+    if (choice === "custom") {
+      const result = readEV(custom)
+      setErrors("errors" in result ? result.errors : {})
+      if ("errors" in result) return focusFirst(id, result.errors, evFields)
+      return void run("plug", { ev: result.ev })
+    }
+    const name = choice.slice(choice.indexOf(":") + 1)
+    if (choice.startsWith("site:")) return void run("plug", { preset: name })
+    void run("plug", { ev: evs.find((ev) => choice === "own:" + ev.name) })
+  }
   function present(event: FormEvent) {
     event.preventDefault()
-    if (tag.trim()) return void run("tap", { tag: tag.trim() })
+    if (tag.trim()) {
+      lastTag = tag.trim()
+      return void run("tap", { tag: lastTag })
+    }
     setReport({ ok: false, text: text.noTag })
-    document.getElementById(id)?.focus()
+    document.getElementById(id + "tag")?.focus()
   }
 
   return (
     <div role="group" className="drive" aria-busy={busy}
       aria-label={format(text.label, { evse: terms.evse, number: k.evse, connector: k.connector })}>
+      {!k.ev && !sibling && (
+        <NativeSelect size="sm" aria-label={text.ev} value={choice} onChange={(event) => {
+          setChoice(event.target.value)
+          setErrors({})
+        }}>
+          <NativeSelectOption value="">{text.defaultEV}</NativeSelectOption>
+          {evs.length > 0 && (
+            <NativeSelectOptGroup label={text.ownEVs}>
+              {evs.map(({ name }) => <NativeSelectOption key={name} value={"own:" + name}>{name}</NativeSelectOption>)}
+            </NativeSelectOptGroup>
+          )}
+          {presets.length > 0 && (
+            <NativeSelectOptGroup label={text.sitePresets}>
+              {presets.map((name) => <NativeSelectOption key={name} value={"site:" + name}>{name}</NativeSelectOption>)}
+            </NativeSelectOptGroup>
+          )}
+          <NativeSelectOption value="custom">{text.customEV}</NativeSelectOption>
+        </NativeSelect>
+      )}
+      {!k.ev && !sibling && choice === "custom" && <EVFields id={id} draft={custom} errors={errors} onChange={setCustom} />}
       <div className="flex flex-wrap gap-2">
         {k.ev ? (
           <Button size="sm" variant="outline" aria-disabled={busy} onClick={() => void run("unplug")}>
             <Unplug data-icon="inline-start" />{text.unplug}
           </Button>
         ) : (
-          <Button size="sm" disabled={sibling} aria-disabled={busy} onClick={() => void run("plug")}>
+          <Button size="sm" disabled={sibling} aria-disabled={busy} onClick={plug}>
             <Plug data-icon="inline-start" />{text.plug}
           </Button>
         )}
@@ -97,9 +141,16 @@ export function Drive({ charger, connector: k, siblings, onExpired }: {
           <LockOpen data-icon="inline-start" />{text.unlock}
         </Button>
       </div>
-      <form noValidate className="flex gap-2" onSubmit={present}>
-        <Input id={id} aria-label={text.tag} placeholder={text.tagHint} autoComplete="off" spellCheck={false}
-          className="h-8 font-mono" value={tag} onChange={(event) => setTag(event.target.value)} />
+      <form noValidate className="flex flex-wrap gap-2" onSubmit={present}>
+        {tags.length > 0 && (
+          <NativeSelect size="sm" aria-label={text.savedTags} value={tags.find((saved) => saved.tag === tag)?.name ?? ""}
+            onChange={(event) => setTag(tags.find((saved) => saved.name === event.target.value)?.tag ?? "")}>
+            <NativeSelectOption value="">{text.chooseTag}</NativeSelectOption>
+            {tags.map(({ name }) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+          </NativeSelect>
+        )}
+        <Input id={id + "tag"} aria-label={text.tag} placeholder={text.tagHint} autoComplete="off" spellCheck={false}
+          className="h-8 min-w-32 flex-1 font-mono" value={tag} onChange={(event) => setTag(event.target.value)} />
         <Button size="sm" type="submit" variant="outline" aria-disabled={busy}>
           <CreditCard data-icon="inline-start" />{text.present}
         </Button>
@@ -108,6 +159,7 @@ export function Drive({ charger, connector: k, siblings, onExpired }: {
       <p role={report && !report.ok ? "alert" : "status"} data-ok={report?.ok} className="outcome">
         {busy ? text.working : report?.text}
       </p>
+      {manage && <small>{manage}</small>}
     </div>
   )
 }

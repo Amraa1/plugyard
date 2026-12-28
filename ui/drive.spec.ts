@@ -1,18 +1,7 @@
-import { expect, type Page } from "@playwright/test"
+import { expect } from "@playwright/test"
 import { badTag } from "./csms"
+import { connector, fact, open, press } from "./drive"
 import { test } from "./environment"
-
-const open = async (page: Page, id: string) => {
-  await page.getByRole("navigation").getByRole("link", { name: "Chargers" }).click()
-  await page.getByRole("link", { name: id + " on Bay", exact: true }).click()
-  await expect(page.getByRole("region", { name: id + " on Bay" }).getByText("Online")).toBeVisible()
-}
-const connector = (page: Page, evse: number, number = 1) =>
-  page.locator(".connector").filter({ has: page.getByRole("group", { name: `Simulate EVSE ${evse}, connector ${number}` }) })
-const press = (page: Page, evse: number, name: string, number = 1) =>
-  connector(page, evse, number).getByRole("button", { name, exact: true }).click()
-const fact = (page: Page, evse: number, label: string) =>
-  connector(page, evse).locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd")
 
 for (const id of ["V16", "V201"]) {
   test(`${id}: a whole charge in the browser, seen by the CSMS and the CLI`, async ({ page, plugyard, bay }) => {

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { format, messages } from "./messages"
 import { Rich } from "./rich"
+import { EVEntries, TagEntries } from "./simulation"
 import { protocolName, terms } from "./terms"
 import type { Changes, Preferences, PreferencesState, SaveResult } from "./use-preferences"
 
@@ -28,13 +29,13 @@ function focusField(field: FieldName) {
 }
 
 function Section({ title, hint, reset, onReset, children }: {
-  title: string; hint?: string; reset: string; onReset: () => void; children: ReactNode
+  title: string; hint?: string; reset?: string; onReset?: () => void; children: ReactNode
 }) {
   return (
     <Card>
       <CardHeader className="flex flex-wrap items-center">
         <CardTitle className="mr-auto"><h2>{title}</h2></CardTitle>
-        <Button type="button" variant="outline" size="sm" onClick={onReset}>{reset}</Button>
+        {reset && <Button type="button" variant="outline" size="sm" onClick={onReset}>{reset}</Button>}
         {hint && <CardDescription className="basis-full">{hint}</CardDescription>}
       </CardHeader>
       <CardContent><FieldGroup>{children}</FieldGroup></CardContent>
@@ -177,6 +178,12 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
         <Choices name="chargerView" label={text.chargerView} value={state.chargerView}
           options={[["table", text.table], ["cards", text.cards]]}
           onChange={(view) => void state.choose({ chargerView: view as Preferences["chargerView"] })} />
+      </Section>
+      <Section title={messages.simulation.tags.title} hint={messages.simulation.tags.hint}>
+        <TagEntries tags={saved.tags} onSave={state.save} />
+      </Section>
+      <Section title={messages.simulation.evs.title} hint={messages.simulation.evs.hint}>
+        <EVEntries evs={saved.evs} onSave={state.save} />
       </Section>
       <form noValidate onSubmit={(event) => void submit(event)} className="contents">
         <Section title={text.connection} hint={text.connectionHint} reset={text.resetConnection}

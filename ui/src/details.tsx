@@ -10,6 +10,7 @@ import { Notice } from "./notice"
 import { bootStatus, byEvse, Reading } from "./readings"
 import { PageLink, type Address, type ChargerRef } from "./router"
 import { managementRequest } from "./session"
+import { usePresets } from "./simulation"
 import { energy, power, protocolName, terms } from "./terms"
 
 const text = messages.details
@@ -102,6 +103,7 @@ function percent(share: number) {
 }
 
 function Facts({ details: d, onExpired }: { details: Details; onExpired?: () => void }) {
+  const presets = usePresets(d.site)
   return (
     <div className="facts">
       <section>
@@ -146,7 +148,7 @@ function Facts({ details: d, onExpired }: { details: Details; onExpired?: () => 
                 </dl>
               ) : null}
               {k.unavailable && <p>{format(text.unavailable, { csms: terms.csms })}</p>}
-              {k.state && onExpired && <Drive charger={d} connector={k} siblings={connectors} onExpired={onExpired} />}
+              {k.state && onExpired && <Drive charger={d} connector={k} siblings={connectors} presets={presets} onExpired={onExpired} />}
             </div>
           ))}
         </section>

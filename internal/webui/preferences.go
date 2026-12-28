@@ -45,7 +45,7 @@ func (p *Preferences) serveRead(w http.ResponseWriter, _ *http.Request) {
 
 func (p *Preferences) serveSave(w http.ResponseWriter, r *http.Request) {
 	var changes map[string]json.RawMessage
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&changes); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&changes); err != nil {
 		http.Error(w, "Send the changed preferences as a JSON object.", http.StatusBadRequest)
 		return
 	}

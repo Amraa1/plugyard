@@ -1172,6 +1172,8 @@ Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in
 | UI port | 7455 | Applies the next time the UI starts. Launching again reopens a running server on its current port. |
 | CSMS URL | Empty | Pre-fills new chargers. Accept `ws://` or `wss://` with an optional path. Reject user info, queries and fragments. Warn against putting a token in the path. |
 | Protocol | OCPP 1.6J | Selects which models are offered first. The chosen model decides the OCPP version. |
+| Test tags | None | Names for tags of at most 36 characters. Each change is saved immediately. Warn that they are plain text. |
+| EVs | None | Named parameters of the [EV model](#7-ev-model) with a built-in curve. Each change is saved immediately. |
 
 - Save the port and connection defaults explicitly. On an invalid value, explain the problem beside the field and keep the input. Allow each section to be reset.
 - Write only changed fields. The last write to a field wins. Update other tabs live, keeping their unsaved edits and showing that the saved value changed.
@@ -1210,7 +1212,8 @@ Choosing a charger opens its details in a panel beside the list. Resize the pane
 
 The details of a running charger hold what a driver can do at each connector: plug in and unplug an EV, present a tag, stop charging and unlock the cable. Each does what `plugyard exec` does, on that site, charge point ID, EVSE and connector only.
 
-- Plugging in without further choices uses the EV that `plugyard exec <charger> plug` uses.
+- Plugging in without further choices uses the EV that `plugyard exec <charger> plug` uses. A user can choose an EV saved in the preferences, an EV preset of the site file, or give the parameters of [the EV model](#7-ev-model) with a built-in curve. The charge at arrival must not be above the target.
+- A tag is typed or chosen from the tags saved in the preferences. The CSMS alone decides whether to accept it.
 - Say what the charger answered beside the controls. Tell apart a tag that the CSMS refused, an action that the charger could not carry out and a result that could not be confirmed. Never repeat an action automatically.
 - Disable what cannot work and explain why: plugging in while another connector of the EVSE has an EV, stopping without a transaction, and unlocking during a transaction on an OCPP 2.0.1 charger. Say that unlocking an OCPP 1.6 charger ends its transaction.
 - Offer no actions on a stopped charger or on stale readings.

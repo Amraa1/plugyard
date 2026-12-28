@@ -29,6 +29,9 @@ type Values struct {
 	Protocol string `json:"protocol"`
 	// ChargerView is how the Chargers page lists chargers.
 	ChargerView string `json:"chargerView"`
+	// Tags and EVs are the test tags and EVs that the Web UI offers by name.
+	Tags []Tag `json:"tags"`
+	EVs  []EV  `json:"evs"`
 }
 
 // Reading is what the file said at one moment.
@@ -56,6 +59,7 @@ const (
 	ReasonScheme   = "scheme"
 	ReasonUserInfo = "userinfo"
 	ReasonQuery    = "query"
+	ReasonList     = "list"
 )
 
 // Store reads the file on every use, so an edit made by hand is picked up.
@@ -143,7 +147,7 @@ func (s *Store) load() (fields map[string]json.RawMessage, damaged bool, err err
 }
 
 func (s *Store) reading(fields map[string]json.RawMessage, damaged bool) Reading {
-	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table"}
+	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table", Tags: []Tag{}, EVs: []EV{}}
 	for name, raw := range fields {
 		v.set(name, raw)
 	}
@@ -191,6 +195,12 @@ func (v *Values) set(name string, raw json.RawMessage) string {
 		}
 		v.Port = port
 		return ""
+	}
+	switch name {
+	case "tags":
+		return setList(&v.Tags, raw)
+	case "evs":
+		return setList(&v.EVs, raw)
 	}
 	var text string
 	ok := !isNull(raw) && json.Unmarshal(raw, &text) == nil
