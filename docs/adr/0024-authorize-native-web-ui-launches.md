@@ -6,4 +6,4 @@ The file hands the tab a one-use credential in a URL fragment. The tab immediate
 
 The foreground server belongs to one OS user and Plugyard data directory. Later launches obtain fresh files from that server through private local control. Closing a tab leaves the server running. Stopping the server leaves sites, transactions, the API and scenario runs alone.
 
-This handoff assumes a shared local filesystem between the launcher and browser. Container launch needs its own handoff. Browser management has no filesystem access until workspace operations can enforce the scope in ADR 0019.
+This handoff assumes a shared local filesystem between the launcher and browser. Containers are out of scope, as decided in [ADR 0019](0019-serve-the-web-ui-locally.md). Browser management has no filesystem access until workspace operations can enforce the scope in ADR 0019.

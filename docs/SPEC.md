@@ -1149,6 +1149,8 @@ The first native `plugyard ui` stays in the foreground. Later launches for the s
 
 Each launch creates a private, single-use [launch file](adr/0024-authorize-native-web-ui-launches.md). With `--no-open` or if opening the browser fails, print its location and the listener address. The file expires after two minutes. Status reports the address without issuing a browser session.
 
+The Web UI is not meant for containers. The Docker image is for the CLI and API.
+
 Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
 
 Without `--port`, try the starting port and the 20 after it, skipping ports that are busy or reserved by the system. If none is available, fail with the range tried and suggest `--port`. Show a notice in the Web UI when it is not on its starting port, and leave the saved preference unchanged. An explicit `--port` never falls back.

@@ -4,4 +4,4 @@ Site creation, configuration edits and lifecycle control exceed the authority of
 
 A launcher establishes a local browser session without a password prompt. Check host, session and request origin, protect mutations against cross-site requests and restrict file access to the workspace and explicitly authorized files. A local port alone grants no authority. Keep credentials out of persistent URLs, logs and examples.
 
-Desktop launchers reuse one UI server per user and environment. Optional launch at sign-in starts only the UI. Quitting it releases the listener without stopping sites or scenario runs. Docker exposes the container's own environment through a host-loopback port mapping. Remote administration remains outside this decision.
+Desktop launchers reuse one UI server per user and environment. Optional launch at sign-in starts only the UI. Quitting it releases the listener without stopping sites or scenario runs. The Web UI is not meant for containers, so the Docker image offers the CLI and API only. Remote administration remains outside this decision.
