@@ -225,7 +225,7 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
   )
 }
 
-const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2, kill: PowerOff }
+export const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2, kill: PowerOff }
 
 // The actions that would change at least one of the chargers.
 // Cutting the power is a simulated interruption, offered where asked for.
@@ -279,13 +279,19 @@ export function useLifecycle({ sites, refresh, expire, setReport }: {
   }
 }
 
+// A report takes the focus once. The next page renders it for a moment before
+// the previous one has cleared it, and must keep the focus on its heading.
+const announced = new WeakSet<Report>()
+
 // The result of the last action. The button that led here may be gone, so the
 // result takes the focus. It is news only once, so it does not wait for the
 // next visit.
 export function ReportNotice({ report, setReport }: { report?: Report; setReport: (report?: Report) => void }) {
   const outcome = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (report) outcome.current?.focus()
+    if (!report || announced.has(report)) return
+    announced.add(report)
+    outcome.current?.focus()
   }, [report])
   useEffect(() => () => setReport(undefined), [setReport])
   if (!report) return null

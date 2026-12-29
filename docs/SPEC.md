@@ -1242,6 +1242,14 @@ A selection in the charger list takes the lifecycle actions, a power cut, and th
 - Before running, list every charger by site with its state at that connector. Say which are stopped, have no such connector or have an active transaction. The preview follows the live state.
 - A charger that cannot take the action does not hold back the others. Name each one that failed, was refused by the CSMS or could not be confirmed, with its reason. Nothing is rolled back, and the selection stays for the next action.
 
+### Command palette
+
+Ctrl+K or Cmd+K, or the search button in the header, opens a palette over any page.
+
+- Search pages, sites and chargers. Match every word against the charge point ID, name, site and model, and show these beside each charger, since IDs repeat across sites. Show at most 50 chargers and say how many more there are.
+- Choosing a site or charger lists its actions: open it, show its log, and start, stop, restart, cut power or remove. On the page of a charger, its actions come first. An action that is not available stays in the list, disabled, with the reason.
+- Actions go through the same confirmations and report as elsewhere. Escape goes back one step and then closes. Closing the palette or cancelling a confirmation returns the focus to where it was. The keys do nothing while another dialog is open.
+
 ### Showing the command
 
 Each confirmation, the actions on one or several chargers, and the form for a new charger can show the `plugyard` commands that do the same.
