@@ -25,6 +25,7 @@ import (
 func Management(prefs *Preferences) http.Handler {
 	live := &liveInventory{
 		preferences: prefs,
+		files:       &projectFiles{preferences: prefs, show: showFolder, opened: map[string]bool{}},
 		subscribers: make(map[chan inventoryEvent]struct{}),
 		sources:     make(map[string]*control.Subscription),
 	}
@@ -50,6 +51,13 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/sites/power", live.serveSitePower)
 	mux.HandleFunc("POST /_ui/logs", live.serveLogs)
 	mux.HandleFunc("POST /_ui/activity", live.serveActivity)
+	mux.HandleFunc("GET /_ui/files", live.serveFiles)
+	mux.HandleFunc("POST /_ui/files/browse", serveBrowse)
+	mux.HandleFunc("POST /_ui/files/open", live.serveOpen)
+	mux.HandleFunc("POST /_ui/files/reveal", live.files.serveReveal)
+	mux.HandleFunc("POST /_ui/files/import", live.serveImport)
+	mux.HandleFunc("POST /_ui/files/add", live.serveAdd)
+	mux.HandleFunc("POST /_ui/files/save", live.serveSaveAsFiles)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
@@ -80,6 +88,7 @@ const retryUnread = 300 * time.Millisecond
 
 type liveInventory struct {
 	preferences *Preferences
+	files       *projectFiles
 	mu          sync.Mutex
 	revision    uint64
 	sites       []operations.InventorySite

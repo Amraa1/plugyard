@@ -14,6 +14,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/preferences"
+	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
 // tab is a browser tab with a session on a UI server.
@@ -28,6 +29,10 @@ type tab struct {
 func openTab(t *testing.T, dir string) tab {
 	t.Helper()
 	t.Setenv(datadir.Env, t.TempDir())
+	// Keep the workspace out of the real home folder.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	listener := httptest.NewUnstartedServer(nil)
 	srv := NewServer(listener.Listener.Addr().String(), Management(&Preferences{
 		Store: preferences.Open(dir), Port: 7457, PreferredPort: 7455,
@@ -76,6 +81,8 @@ func (b tab) preferences(method, body string, status int) map[string]any {
 func expect(t *testing.T, got any, want string) {
 	t.Helper()
 	var value any
+	// The default workspace depends on the home folder.
+	want = strings.ReplaceAll(want, `"/w"`, quote(workspace.DefaultRoot()))
 	if err := json.Unmarshal([]byte(want), &value); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +91,7 @@ func expect(t *testing.T, got any, want string) {
 	}
 }
 
-const defaults = `{"theme":"system","sidebar":"expanded","port":7455,"csmsUrl":"","protocol":"1.6","chargerView":"table","guide":"offered","tags":[],"evs":[]}`
+const defaults = `{"theme":"system","sidebar":"expanded","port":7455,"csmsUrl":"","protocol":"1.6","chargerView":"table","guide":"offered","tags":[],"evs":[],"workspace":"/w"}`
 
 func TestPreferencesPersist(t *testing.T) {
 	dir := t.TempDir()
@@ -96,10 +103,10 @@ func TestPreferencesPersist(t *testing.T) {
 	b.preferences("PATCH", `{"port":8080,"protocol":"2.0.1","sidebar":"collapsed"}`, 200)
 
 	b = openTab(t, dir) // A new server reads what the last one saved.
-	const saved = `{"theme":"dark","sidebar":"collapsed","port":8080,"csmsUrl":"wss://csms.example.org/ocpp","protocol":"2.0.1","chargerView":"table","guide":"offered","tags":[],"evs":[]}`
+	const saved = `{"theme":"dark","sidebar":"collapsed","port":8080,"csmsUrl":"wss://csms.example.org/ocpp","protocol":"2.0.1","chargerView":"table","guide":"offered","tags":[],"evs":[],"workspace":"/w"}`
 	expect(t, b.preferences("GET", "", 200)["values"], saved)
 	got = b.preferences("PATCH", `{"port":null,"csmsUrl":null}`, 200)
-	expect(t, got["values"], `{"theme":"dark","sidebar":"collapsed","port":7455,"csmsUrl":"","protocol":"2.0.1","chargerView":"table","guide":"offered","tags":[],"evs":[]}`)
+	expect(t, got["values"], `{"theme":"dark","sidebar":"collapsed","port":7455,"csmsUrl":"","protocol":"2.0.1","chargerView":"table","guide":"offered","tags":[],"evs":[],"workspace":"/w"}`)
 }
 
 func TestPreferencesRejected(t *testing.T) {

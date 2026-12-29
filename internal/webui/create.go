@@ -137,27 +137,32 @@ func (l *liveInventory) serveCreate(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	l.create(w, r, def, form.Start, func(ctx context.Context, dir string) error {
+	l.create(w, r, form.Start, func(ctx context.Context, dir string) (operations.Definition, func(), error) {
 		if form.Replaces == "" {
-			return nil
+			return def, nil, nil
 		}
-		return discard(ctx, dir, form.Replaces, config.ID)
+		return def, nil, discard(ctx, dir, form.Replaces, config.ID)
 	})
 }
 
 // create saves a definition with its chargers stopped, and then starts it if
-// asked to. before runs first, and its error stops the creation.
-func (l *liveInventory) create(w http.ResponseWriter, r *http.Request, def operations.Definition, start bool, before func(ctx context.Context, dir string) error) {
+// asked to. define makes the definition, and may return what takes its own
+// changes back when the definition cannot be saved.
+func (l *liveInventory) create(w http.ResponseWriter, r *http.Request, start bool, define func(ctx context.Context, dir string) (operations.Definition, func(), error)) {
 	l.change(w, r, func(ctx context.Context) (any, error) {
 		dir, err := datadir.Path()
 		if err != nil {
 			return nil, err
 		}
-		if err := before(ctx, dir); err != nil {
+		def, undo, err := define(ctx, dir)
+		if err != nil {
 			return nil, err
 		}
 		prepared, err := operations.Prepare(ctx, dir, def, operations.PrepareOptions{NoStart: true})
 		if err != nil {
+			if undo != nil {
+				undo()
+			}
 			return nil, err
 		}
 		if err := prepared.Store.Close(); err != nil {
@@ -168,6 +173,9 @@ func (l *liveInventory) create(w http.ResponseWriter, r *http.Request, def opera
 		}
 		if prepared.Existing {
 			result["result"] = "existing"
+		}
+		if def.Meta.File != "" {
+			result["file"] = def.Meta.File
 		}
 		if !start {
 			return result, nil

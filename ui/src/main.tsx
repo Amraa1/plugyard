@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, EvCharger, FolderOpen, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { ChargersPage, useChargerList } from "./chargers"
 import { CreatePage } from "./create"
 import { CreateSitePage } from "./create-site"
 import { ChargerPage } from "./details"
+import { FilesPage } from "./files"
 import { Guide, noGuide, type GuideState } from "./guide"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
@@ -43,6 +44,7 @@ const pages = [
   ["overview", LayoutGrid],
   ["chargers", EvCharger],
   ["logs", ScrollText],
+  ["files", FolderOpen],
   ["preferences", SlidersHorizontal],
   ["help", CircleHelp],
 ] as const
@@ -191,7 +193,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
   } else if (page === "site") {
     content = (
-      <CreateSitePage defaults={snapshot?.values} onExpired={expire} onCancel={() => navigate("overview")}
+      <CreateSitePage defaults={snapshot?.values} files={<PageLink page="files" navigate={navigate} className="underline underline-offset-2">{messages.pages.files}</PageLink>} onExpired={expire} onCancel={() => navigate("overview")}
         other={<>{messages.site.single} <PageLink page="create" navigate={navigate} className="underline underline-offset-2">{messages.pages.create}</PageLink></>}
         onCreated={(ref, report) => {
           inventory.select(ref)
@@ -206,6 +208,11 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         onDismiss={() => {
           if (preferences.guide !== "dismissed") void preferences.choose({ guide: "dismissed" })
         }} />
+    )
+  } else if (page === "files") {
+    content = (
+      <FilesPage onExpired={expire} setReport={inventory.setReport} refresh={inventory.refresh}
+        preferences={<PageLink page="preferences" navigate={navigate} className="underline underline-offset-2">{messages.files.change}</PageLink>} />
     )
   } else if (page === "logs") content = <LogsPage state={inventory} />
   else if (page === "chargers") {
@@ -305,7 +312,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             manage: <PageLink page="preferences" navigate={navigate}>{messages.drive.manage}</PageLink>,
           }}>
             {/* The other pages show the result of an action themselves. */}
-            {(page === "logs" || page === "preferences" || page === "help" || page === "create" || page === "site") && inventory.report && (
+            {(page === "logs" || page === "files" || page === "preferences" || page === "help" || page === "create" || page === "site") && inventory.report && (
               <div className="px-4 pt-5 md:px-5"><ReportNotice report={inventory.report} setReport={inventory.setReport} /></div>
             )}
             {content}

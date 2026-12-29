@@ -28,14 +28,14 @@ function reasonText(reason: string) {
   return reason.includes(" ") ? reason[0].toUpperCase() + reason.slice(1) + "." : errorText(reason)
 }
 
-export function CreateSitePage({ defaults, other, onCreated, onCancel, onExpired }: {
-  defaults?: Preferences; other: ReactNode; onCreated: (ref: string, report: Report) => void; onCancel: () => void; onExpired: () => void
+export function CreateSitePage({ defaults, other, files, onCreated, onCancel, onExpired }: {
+  defaults?: Preferences; other: ReactNode; files: ReactNode; onCreated: (ref: string, report: Report) => void; onCancel: () => void; onExpired: () => void
 }) {
   const [site, setSite] = useState({ name: "", csmsUrl: defaults?.csmsUrl ?? "", speed: "1", insecureSkipVerify: false })
   const [groups, setGroups] = useState([newGroup(1, "CP-{n:03}")])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<Preview>()
-  const [problem, setProblem] = useState<{ summary: string; detail?: string }>()
+  const [problem, setProblem] = useState<{ summary: ReactNode; detail?: string }>()
   const [advanced, setAdvanced] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
@@ -89,15 +89,17 @@ export function CreateSitePage({ defaults, other, onCreated, onCancel, onExpired
         return
       }
       if (!response.ok) {
-        setProblem(body.kind === "conflict"
+        setProblem(body.kind === "fileExists"
+          ? { summary: <Rich text={text.fileExists} values={{ path: <code className="break-all">{body.path}</code>, files }} /> }
+          : body.kind === "conflict"
           ? { summary: format(text.conflict, { site: site.name.trim() }) }
           : { summary: text.failed, detail: body.message })
         return
       }
-      const { result, site: name, ref, startError } = body as Created
+      const { result, site: name, ref, file, startError } = body as Created
       onCreated(ref, startError
-        ? { ok: false, summary: format(common.notStarted, { site: name }), details: [startError] }
-        : { ok: true, summary: format(common[result], { site: name }), details: [] })
+        ? { ok: false, summary: format(common.notStarted, { site: name }), details: [startError, ...(file ? [file] : [])] }
+        : { ok: true, summary: format(common[result], { site: name }), details: file ? [file] : [] })
     } catch {
       setProblem({ summary: text.unconfirmed })
     } finally {
