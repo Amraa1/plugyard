@@ -20,6 +20,9 @@ test("an action on several chargers reports each target, including one that is u
   await plugyard.cli("start", "CP-1", "-s", "North")
   await page.getByRole("navigation").getByRole("link", { name: "Chargers" }).click()
   await expect(page.getByRole("row", { name: /V201/ })).toContainText("Online")
+  // Nothing announces the start of an offline charger, so the page learns of it
+  // from the inventory reading every 5 seconds.
+  await expect(page.getByRole("row", { name: /CP-1.*North/ })).not.toContainText("Stopped", { timeout: 15000 })
   await page.getByRole("combobox", { name: "Model" }).selectOption("Duo")
   await expect(page.getByRole("status").filter({ hasText: "2 of 6 chargers" })).toBeVisible()
   await page.getByRole("checkbox", { name: "Select all matching chargers" }).check()
