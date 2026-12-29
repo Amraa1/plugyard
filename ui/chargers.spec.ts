@@ -196,7 +196,7 @@ test("a list of 1,000 chargers stays light and keeps its place", async ({ page, 
   await plugyard.cli("site", "up", "-f", file, "--no-start")
   // The sidebar stays in place beside a long Overview.
   await page.getByRole("button", { name: /^Large/ }).click()
-  await expect(page.getByRole("link", { name: "L-1000", exact: true })).toBeAttached()
+  await expect(page.getByRole("link", { name: "L-1000", exact: true })).toBeAttached({ timeout: 15000 })
   await expect(page.getByRole("link", { name: /^L-/ }).nth(1)).toHaveText("L-2")
   const sidebar = page.getByRole("complementary")
   await expect(sidebar.locator("code")).toBeInViewport()

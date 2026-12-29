@@ -312,7 +312,9 @@ func TestInventoryEventsTrackTransactionOutage(t *testing.T) {
 
 	waitForOnline := func(scanner *bufio.Scanner) {
 		event, data := "", ""
-		deadline := time.After(5 * time.Second)
+		// A charger reconnects after the command has returned, so this can take
+		// until the next reading of the inventory, five seconds later.
+		deadline := time.After(15 * time.Second)
 		for {
 			select {
 			case <-deadline:
