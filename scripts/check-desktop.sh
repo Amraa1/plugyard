@@ -30,7 +30,7 @@ case "$(uname -s)" in
     }
     shortcut="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Plugyard.lnk"
     launcher() { [ -f "$shortcut" ] && MSYS2_ARG_CONV_EXCL='*' reg query "$key" >/dev/null 2>&1; }
-    on_path() { powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','User')" | tr -d '\r' | grep -qF "$(cygpath -w "$folder")"; }
+    on_path() { powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','User')" | tr -d '\r' | grep -qF "$(cygpath -wl "$folder")"; }
     ;;
   Darwin | Linux)
     exe="$folder/plugyard"

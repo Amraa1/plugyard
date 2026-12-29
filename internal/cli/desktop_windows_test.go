@@ -3,6 +3,7 @@ package cli
 import (
 	"testing"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -48,4 +49,21 @@ func isolatePath(t *testing.T) {
 		_ = registry.DeleteKey(registry.CURRENT_USER, userEnvironmentKey)
 		userEnvironmentKey = old
 	})
+}
+
+// otherName returns the short name of a folder.
+func otherName(t *testing.T, folder string) string {
+	long, err := windows.UTF16PtrFromString(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	if _, err := windows.GetShortPathName(long, &buffer[0], uint32(len(buffer))); err != nil {
+		t.Fatal(err)
+	}
+	short := windows.UTF16ToString(buffer)
+	if short == folder {
+		t.Skip("this drive has no short names")
+	}
+	return short
 }

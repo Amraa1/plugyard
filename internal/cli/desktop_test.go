@@ -63,7 +63,11 @@ func TestDesktopInstallKeepsWhatIsRunning(t *testing.T) {
 	t.Cleanup(func() { run("ui", "stop") })
 	there := fakeDesktop(t)
 	fakeProgram(t, "carried")
-	folder := filepath.Join(t.TempDir(), "It's a folder")
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(parent, "It's a folder")
 	installed := filepath.Join(folder, "plugyard.exe")
 	oldExecutable := operations.Executable
 	t.Cleanup(func() { operations.Executable = oldExecutable })
@@ -107,5 +111,34 @@ func TestDesktopInstallKeepsWhatIsRunning(t *testing.T) {
 	}
 	if len(dataFiles(dataDir)) == 0 {
 		t.Fatal("the saved chargers are gone")
+	}
+}
+
+// An uninstall knows the program by the full name of its folder. The installer
+// can be given another name, such as C:\Users\RUNNER~1.
+func TestUninstallFindsWhatWasInstalledUnderAnotherNameOfTheFolder(t *testing.T) {
+	useTempDataDir(t)
+	there := fakeDesktop(t)
+	fakeProgram(t, "the program")
+	oldExecutable := operations.Executable
+	t.Cleanup(func() { operations.Executable = oldExecutable })
+	folder := filepath.Join(t.TempDir(), "a long folder name")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "desktop", "install", filepath.Join(otherName(t, folder), "plugyard"))
+	installed, err := filepath.EvalSymlinks(filepath.Join(folder, "plugyard", "plugyard.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *there != installed {
+		t.Errorf("the launcher opens %s, want %s", *there, installed)
+	}
+	executablePath = func() (string, error) { return installed, nil } // fakeProgram puts it back.
+	if out := mustRun(t, "uninstall", "--yes"); !strings.Contains(out, "  the desktop launcher") || *there != "" {
+		t.Errorf("launcher %q after the uninstall:\n%s", *there, out)
+	}
+	if onUserPath(filepath.Dir(installed)) {
+		t.Error("the folder is still on the PATH")
 	}
 }

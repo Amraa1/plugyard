@@ -56,6 +56,11 @@ func newDesktopInstall() *cobra.Command {
 			if err := os.MkdirAll(folder, 0o755); err != nil {
 				return err
 			}
+			// The full name, as executablePath gives it. The launcher and the PATH
+			// entry are found by it later.
+			if folder, err = filepath.EvalSymlinks(folder); err != nil {
+				return err
+			}
 			exe := filepath.Join(folder, "plugyard"+filepath.Ext(source))
 			if err := live.stop(ctx, dataDir, out); err != nil {
 				return fmt.Errorf("%w. Nothing was changed", err)
