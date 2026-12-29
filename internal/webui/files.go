@@ -203,10 +203,38 @@ type pathRequest struct {
 	Path string `json:"path"`
 }
 
+// openProjects reads every site file that is known, including those of saved
+// sites, to find which models they use.
+func (l *liveInventory) openProjects(space workspace.Workspace, sites []operations.InventorySite) []*workspace.Project {
+	paths, _ := space.Sites()
+	paths = append(paths, l.files.list()...)
+	for _, s := range sites {
+		if s.File != "" {
+			paths = append(paths, s.File)
+		}
+	}
+	var projects []*workspace.Project
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if seen[real(path)] {
+			continue
+		}
+		seen[real(path)] = true
+		if p, err := workspace.OpenProject(path); err == nil {
+			projects = append(projects, p)
+		}
+	}
+	return projects
+}
+
 // serveBrowse lists the folders and YAML files of a folder, to choose a site
 // file from. It reads no file.
 func serveBrowse(w http.ResponseWriter, r *http.Request) {
-	var form pathRequest
+	var form struct {
+		pathRequest
+		// Models asks for the names that Chargerfiles have, too.
+		Models bool `json:"models"`
+	}
 	if !readRequest(w, r, &form) {
 		return
 	}
@@ -245,7 +273,7 @@ func serveBrowse(w http.ResponseWriter, r *http.Request) {
 		switch ext := strings.ToLower(filepath.Ext(name)); {
 		case info.IsDir():
 			answer.Folders = append(answer.Folders, name)
-		case info.Mode().IsRegular() && (ext == ".yaml" || ext == ".yml"):
+		case info.Mode().IsRegular() && (ext == ".yaml" || ext == ".yml" || form.Models && workspace.IsChargerfileName(name)):
 			answer.Files = append(answer.Files, name)
 		}
 	}
@@ -471,7 +499,7 @@ func draftOf(saved store.Site) (workspace.Draft, error) {
 		if !ok {
 			at = len(d.Groups)
 			groups[g.ID] = at
-			d.Groups = append(d.Groups, workspace.Group{Model: g})
+			d.Groups = append(d.Groups, workspace.Group{Model: workspace.Source{ReadyMade: g}})
 		}
 		d.Groups[at].IDs = append(d.Groups[at].IDs, c.ID)
 	}

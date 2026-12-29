@@ -13,7 +13,6 @@ import (
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/datadir"
-	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/preferences"
@@ -33,24 +32,9 @@ type newCharger struct {
 	Replaces string `json:"replaces"`
 }
 
-type modelChoice struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Protocol  string `json:"protocol"`
-	Connector string `json:"connector"`
-}
-
-func serveModels(w http.ResponseWriter, _ *http.Request) {
-	var choices []modelChoice
-	for _, g := range model.Generics() {
-		choices = append(choices, modelChoice{g.ID, g.Model.Name, g.Model.OCPPVersion(), g.Model.Connectors[0].Type})
-	}
-	writeJSON(w, http.StatusOK, choices)
-}
-
 // config resolves the form. The returned errors name each invalid field with
 // a reason that the interface explains.
-func (n newCharger) config() (charger.Config, map[string]string) {
+func (n newCharger) config(models modelChoices) (charger.Config, map[string]string) {
 	invalid := map[string]string{}
 	config := charger.Config{
 		ID: strings.TrimSpace(n.ID), Speed: 1,
@@ -64,12 +48,7 @@ func (n newCharger) config() (charger.Config, map[string]string) {
 	} else if reason := preferences.CheckCSMSURL(config.CSMS.URL); reason != "" {
 		invalid["csmsUrl"] = reason
 	}
-	for _, g := range model.Generics() {
-		if g.ID == n.Model {
-			config.Model = g.Model
-		}
-	}
-	if config.Model == nil {
+	if config.Model = models[n.Model].model; config.Model == nil {
 		invalid["model"] = "required"
 	}
 	if name := strings.TrimSpace(n.Name); name != "" && names.Validate(name) != nil {
@@ -87,13 +66,13 @@ func (n newCharger) config() (charger.Config, map[string]string) {
 
 // servePreview answers with the address the charger would connect to, or an
 // empty one while the form cannot say. It saves nothing.
-func servePreview(w http.ResponseWriter, r *http.Request) {
+func (l *liveInventory) servePreview(w http.ResponseWriter, r *http.Request) {
 	var form newCharger
 	if !readRequest(w, r, &form) {
 		return
 	}
 	address := ""
-	config, invalid := form.config()
+	config, invalid := form.config(l.files.models())
 	if invalid["id"] == "" && invalid["csmsUrl"] == "" && invalid["model"] == "" {
 		config.Speed = 1
 		if c, err := charger.New(config); err == nil {
@@ -127,7 +106,7 @@ func (l *liveInventory) serveCreate(w http.ResponseWriter, r *http.Request) {
 	if !readRequest(w, r, &form) {
 		return
 	}
-	config, invalid := form.config()
+	config, invalid := form.config(l.files.models())
 	if len(invalid) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": invalid})
 		return

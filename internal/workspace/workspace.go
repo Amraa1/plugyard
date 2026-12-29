@@ -46,7 +46,7 @@ func (e *ExistsError) Error() string {
 	return fmt.Sprintf("%s already exists and was left alone", e.Path)
 }
 
-// Draft is a site to write as files. Its models are ready-made ones.
+// Draft is a site to write as files.
 type Draft struct {
 	Name               string
 	CSMSURL            string
@@ -58,11 +58,25 @@ type Draft struct {
 // Group is one entry of a site file: chargers of one model. They have the
 // listed IDs, or those of the template ID with Count and Start.
 type Group struct {
-	Model model.Generic
+	Model Source
 	IDs   []string
 	ID    string
 	Count int
 	Start int
+}
+
+// Source is where the model of a group comes from: a file of the library, or
+// a ready-made model, which becomes one.
+type Source struct {
+	File      string
+	ReadyMade model.Generic
+}
+
+func (s Source) key() string {
+	if s.File != "" {
+		return "file:" + s.File
+	}
+	return s.ReadyMade.ID
 }
 
 type siteYAML struct {
@@ -98,18 +112,26 @@ func (w Workspace) CreateSite(draft Draft) (path string, undo func(), err error)
 	}()
 	refs := map[string]string{}
 	for _, g := range draft.Groups {
-		if refs[g.Model.ID] != "" {
+		key := g.Model.key()
+		if refs[key] != "" {
 			continue
 		}
-		text := schemaLine("chargerfile") + g.Model.Chargerfile
-		at, err := w.addModel(files, g.Model.ID+".yaml", []byte(text))
+		if g.Model.File != "" {
+			m, err := w.Model(g.Model.File)
+			if err != nil {
+				return "", nil, err
+			}
+			refs[key] = m.Path
+			continue
+		}
+		at, err := w.addModel(files, key+".yaml", ReadyMade(g.Model.ReadyMade))
 		if err != nil {
 			return "", nil, err
 		}
-		refs[g.Model.ID] = at
+		refs[key] = at
 	}
 	// A site folder is two levels below the workspace.
-	text, err := draft.render(func(id string) string { return "../../models/" + filepath.Base(refs[id]) })
+	text, err := draft.render(func(s Source) string { return literal("../../models/" + filepath.Base(refs[s.key()])) })
 	if err != nil {
 		return "", nil, err
 	}
@@ -128,7 +150,7 @@ func schemaLine(kind string) string {
 // reference in it.
 func literal(value string) string { return strings.ReplaceAll(value, "$", "$$") }
 
-func (d Draft) render(modelRef func(id string) string) ([]byte, error) {
+func (d Draft) render(modelRef func(Source) string) ([]byte, error) {
 	file := siteYAML{
 		Name:     literal(d.Name),
 		CSMS:     csmsYAML{URL: literal(d.CSMSURL), InsecureSkipVerify: d.InsecureSkipVerify},
@@ -138,7 +160,7 @@ func (d Draft) render(modelRef func(id string) string) ([]byte, error) {
 		file.Speed = d.Speed
 	}
 	for i, g := range d.Groups {
-		entry := entryYAML{Model: modelRef(g.Model.ID), ID: literal(g.ID)}
+		entry := entryYAML{Model: modelRef(g.Model), ID: literal(g.ID)}
 		for _, id := range g.IDs {
 			entry.IDs = append(entry.IDs, literal(id))
 		}

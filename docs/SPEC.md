@@ -1202,6 +1202,16 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Open folder** shows the folder in the system's file manager.
 - Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a resolved environment variable to a file.
 
+### Model library
+
+**Models** lists the ready-made models and the Chargerfiles in the `models/` folder of the [workspace](#project-files). Every form that asks for a model offers both. A site refers to the one file of a library model, so sites share it.
+
+- The ready-made models are 7.4 and 22 kW AC and 50, 150 and 350 kW DC, for each OCPP version. The first site that uses one saves it as a file. List that file as the ready-made model for as long as it is unchanged.
+- **New model** asks for the vendor, name, firmware, protocol, supply, and the power and connectors of each EVSE. Show what is wrong beside the field. Edit other settings in the file.
+- **Duplicate** copies a Chargerfile with every setting and comment, under another model name.
+- **Import** copies a Chargerfile from anywhere. **Export** copies one to a folder. Neither writes over a file.
+- Name the sites that use each model, by the files of the workspace, of opened projects and of saved sites. A standalone charger keeps a copy of its model and is not listed.
+
 ### Overview inventory
 
 After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), read the existing CLI environment on opening Overview and on manual refresh. Show the observation time. Follow [ADR 0025](adr/0025-read-inventory-without-changing-it.md). Discovery never changes site files, saved state or sockets, powers a charger on or off, reconnects it or initiates recovery. Keep this operation private to the local Web UI. Preserve CLI, public API and MCP contracts.

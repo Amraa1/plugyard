@@ -59,9 +59,9 @@ func tree(t *testing.T, root string) string {
 
 func draft(t *testing.T) Draft {
 	return Draft{Name: "Depot", CSMSURL: "wss://csms.example/$ocpp", InsecureSkipVerify: true, Speed: 60, Groups: []Group{
-		{Model: generic(t, "dc-50-1.6"), ID: "FAST-{n:03}", Count: 20, Start: 5},
-		{Model: generic(t, "ac-22-2.0.1"), IDs: []string{"WALL $1", "007"}},
-		{Model: generic(t, "dc-50-1.6"), ID: "SOLO", Count: 1, Start: 1},
+		{Model: Source{ReadyMade: generic(t, "dc-50-1.6")}, ID: "FAST-{n:03}", Count: 20, Start: 5},
+		{Model: Source{ReadyMade: generic(t, "ac-22-2.0.1")}, IDs: []string{"WALL $1", "007"}},
+		{Model: Source{ReadyMade: generic(t, "dc-50-1.6")}, ID: "SOLO", Count: 1, Start: 1},
 	}}
 }
 
@@ -255,5 +255,73 @@ func TestALinkDoesNotLeadOutOfTheWorkspace(t *testing.T) {
 	}
 	if w.Contains(filepath.Join(w.Root, "sites", "link", "site.yaml")) {
 		t.Error("a link counts as inside the workspace")
+	}
+}
+
+func TestTheLibraryKeepsOneFilePerModel(t *testing.T) {
+	w := Workspace{t.TempDir()}
+	text, err := WriteModel(NewModel{Vendor: "Acme", Model: "Fast: $One", Firmware: "1.10", OCPP: "2.0.1", Phases: 1, Voltage: 400,
+		EVSEs: []NewEVSE{{ID: 1, MaxPower: "50kW", Connectors: []NewConnector{{"CCS2"}, {"CHAdeMO"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := w.AddModel("Acme/Fast: $One", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := first.Model; m.Name != "Fast: $One" || m.Firmware != "1.10" || m.OCPPVersion() != "2.0.1" || len(m.Connectors) != 2 {
+		t.Errorf("the model is %+v", m)
+	}
+	if again, err := w.AddModel("Acme/Fast: $One", text); err != nil || again.Path != first.Path {
+		t.Errorf("the same model became %q: %v", again.Path, err)
+	}
+
+	// Two sites refer to the one file.
+	for _, name := range []string{"North", "South"} {
+		path, _, err := w.CreateSite(Draft{Name: name, CSMSURL: "ws://localhost", Speed: 1, Groups: []Group{{Model: Source{File: first.File}, ID: "A", Count: 1, Start: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := OpenProject(path)
+		if err != nil || len(p.Models) != 1 || p.Models[0] != first.Path {
+			t.Errorf("%s refers to %v: %v", name, p, err)
+		}
+		if _, err := sitefile.Load(path); err != nil {
+			t.Error(err)
+		}
+	}
+	if all, _ := w.Models(); len(all) != 1 {
+		t.Errorf("the library has %d models", len(all))
+	}
+}
+
+func TestADuplicateKeepsEverythingButTheName(t *testing.T) {
+	text := "# mine\nvendor: Acme\nmodel: 'Old'   # name\nfirmware: 1.0.0\nconnectors: [{ id: 1, type: CCS2, maxPower: 50kW }]\nsettings: { heartbeatInterval: 5m }\n"
+	got, err := RenameModel([]byte(text), "New: one")
+	if want := strings.Replace(text, "'Old'", `"New: one"`, 1); err != nil || string(got) != want {
+		t.Errorf("got %v\n%s", err, got)
+	}
+}
+
+func TestModelsStayInTheirFolders(t *testing.T) {
+	w := Workspace{t.TempDir()}
+	write(t, filepath.Join(w.Root, "secret.yaml"), "x: 1\n")
+	write(t, filepath.Join(w.Root, "models", "broken.yaml"), "vendor: Acme\n")
+	for _, file := range []string{"", ".", "..", "../secret.yaml", `..\secret.yaml`, "gone.yaml"} {
+		if _, err := w.Model(file); err == nil {
+			t.Errorf("%q is a model", file)
+		}
+	}
+	if m, err := w.Model("broken.yaml"); err != nil || m.Model != nil || m.Problem == nil {
+		t.Errorf("a broken file is %+v: %v", m, err)
+	}
+	out := t.TempDir()
+	path, err := w.ExportModel("broken.yaml", out)
+	if err != nil || read(t, path) != "vendor: Acme\n" {
+		t.Errorf("exported to %q: %v", path, err)
+	}
+	var exists *ExistsError
+	if _, err := w.ExportModel("broken.yaml", out); !errors.As(err, &exists) {
+		t.Errorf("exporting again: %v", err)
 	}
 }

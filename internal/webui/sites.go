@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/Amraa1/plugyard/internal/charger"
-	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/preferences"
 	"github.com/Amraa1/plugyard/internal/sitefile"
@@ -112,7 +111,7 @@ func (n newSite) expand() ([][]string, map[string]string) {
 }
 
 // site resolves the form to what a site file with the same groups declares.
-func (n newSite) site() (*sitefile.Site, map[string]string) {
+func (n newSite) site(models modelChoices) (*sitefile.Site, map[string]string) {
 	expanded, invalid := n.expand()
 	site := &sitefile.Site{Name: strings.TrimSpace(n.Name), Speed: 1}
 	if site.Name == "" {
@@ -134,12 +133,8 @@ func (n newSite) site() (*sitefile.Site, map[string]string) {
 	if len(n.Groups) == 0 {
 		invalid["groups"] = "required"
 	}
-	models := map[string]*model.Model{}
-	for _, g := range model.Generics() {
-		models[g.ID] = g.Model
-	}
 	for i, g := range n.Groups {
-		m := models[g.Model]
+		m := models[g.Model].model
 		if m == nil {
 			invalid[fmt.Sprintf("groups.%d.model", i)] = "required"
 		}
@@ -153,15 +148,10 @@ func (n newSite) site() (*sitefile.Site, map[string]string) {
 }
 
 // draft is the site as files. The form is valid, and site is what it says.
-func (n newSite) draft(site *sitefile.Site) workspace.Draft {
+func (n newSite) draft(site *sitefile.Site, models modelChoices) workspace.Draft {
 	d := workspace.Draft{Name: site.Name, CSMSURL: strings.TrimSpace(n.CSMSURL), InsecureSkipVerify: n.InsecureSkipVerify, Speed: site.Speed}
 	for i, g := range n.Groups {
-		group := workspace.Group{}
-		for _, ready := range model.Generics() {
-			if ready.ID == g.Model {
-				group.Model = ready
-			}
-		}
+		group := workspace.Group{Model: models[g.Model].source}
 		if g.List {
 			for _, c := range site.Entries[i].Chargers {
 				group.IDs = append(group.IDs, c.ID)
@@ -209,7 +199,8 @@ func (l *liveInventory) serveCreateSite(w http.ResponseWriter, r *http.Request) 
 	if !readRequest(w, r, &form) {
 		return
 	}
-	site, invalid := form.site()
+	models := l.files.models()
+	site, invalid := form.site(models)
 	if len(invalid) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": invalid})
 		return
@@ -219,6 +210,6 @@ func (l *liveInventory) serveCreateSite(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	l.create(w, r, form.Start, func(context.Context, string) (operations.Definition, func(), error) {
-		return l.writeSite(form.draft(site))
+		return l.writeSite(form.draft(site, models))
 	})
 }
