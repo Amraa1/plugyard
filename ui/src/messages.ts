@@ -413,6 +413,17 @@ export const messages = {
       "local-list-conflict": "Local list conflict", "reset-failure": "Reset failure", "other": "Other",
     },
   },
+  command: {
+    show: "Same from a terminal",
+    label: "Command",
+    copy: "Copy command",
+    copied: "Copied.",
+    shell: "Quoted for {shell}.",
+    needsTag: "Enter a tag to see the command.",
+    incomplete: "Enter an ID and a URL without a user, password or query to see the command.",
+    chargerfile:
+      "The command line has no built-in models, so this names a Chargerfile of yours. A password is not part of the command: set it in PLUGYARD_CSMS_PASSWORD.",
+  },
   bulk: {
     open: "Simulate…",
     title: "Simulate on {chargers}",

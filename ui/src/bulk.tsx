@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
 import type { Row } from "./charger-rows"
+import { Commands, execCommands } from "./command"
 import { Choice, useFault } from "./disrupt"
 import { act, lastTag, TagInput, type ActionRequest } from "./drive"
 import type { Connector } from "./inventory"
@@ -57,23 +58,26 @@ export function Bulk({ rows: live, onClose, onExpired, onReport }: {
   const transactions = targets.filter((target) => target.transaction).length
   const sites = [...new Set(rows.map((row) => row.site))]
 
+  const request: ActionRequest = { action: name }
+  if (place && (addressed || faultActions.includes(name))) Object.assign(request, { evse: place.evse, connector: place.connector })
+  if (name === "tap") request.tag = tag.trim()
+  if (name === "plug") request.ev = evs.find((saved) => saved.name === ev)
+  if (name === "offline") request.seconds = Number(seconds)
+  if (name === "fault") request.fault = fault
+  if (name === "fail") request.fail = step
+  const refs = rows.map((row) => ({ site: row.site.name, id: row.charger.id }))
+
   async function run() {
-    const request: ActionRequest = { action: name }
-    if (place && (addressed || faultActions.includes(name))) Object.assign(request, { evse: place.evse, connector: place.connector })
     if (name === "tap") {
-      if (!tag.trim()) {
+      if (!request.tag) {
         setProblem(messages.drive.noTag)
         return document.getElementById(id + "tag")?.focus()
       }
-      request.tag = lastTag.value = tag.trim()
+      lastTag.value = request.tag
     }
-    if (name === "plug") request.ev = evs.find((saved) => saved.name === ev)
-    if (name === "offline") request.seconds = Number(seconds)
-    if (name === "fault") request.fault = fault
-    if (name === "fail") request.fail = step
     setProblem("")
     setRunning(live)
-    const results = await act(live.map((row) => ({ site: row.site.name, id: row.charger.id })), request)
+    const results = await act(refs, request)
     onClose()
     if (!results) return onExpired()
     if (typeof results === "string") return onReport({ ok: false, summary: results, details: [] })
@@ -171,6 +175,8 @@ export function Bulk({ rows: live, onClose, onExpired, onReport }: {
             </div>
           </>
         )}
+        {name === "tap" && !request.tag ? <Commands lines={[]} note={messages.command.needsTag} />
+          : <Commands lines={execCommands(refs, request)} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{messages.lifecycle.cancel}</Button>
           <Button type="submit" disabled={busy || ready === 0}>

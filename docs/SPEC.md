@@ -1242,6 +1242,14 @@ A selection in the charger list takes the lifecycle actions, a power cut, and th
 - Before running, list every charger by site with its state at that connector. Say which are stopped, have no such connector or have an active transaction. The preview follows the live state.
 - A charger that cannot take the action does not hold back the others. Name each one that failed, was refused by the CSMS or could not be confirmed, with its reason. Nothing is rolled back, and the selection stays for the next action.
 
+### Showing the command
+
+Each confirmation, the actions on one or several chargers, and the form for a new charger can show the `plugyard` commands that do the same.
+
+- Build them from the operation that the browser sends, with the site, the EVSE and the connector. Give every parameter of an EV as a flag. Use one line per site for lifecycle actions and one per charger for the others, because `exec` takes one charger or pattern.
+- Quote every argument for PowerShell on Windows and for a Unix shell elsewhere, and escape pattern characters in IDs. The commands are text to copy. Neither the browser nor the server runs them.
+- Leave out passwords, and show no command for an address that contains credentials or a query. Say what is missing instead. Say that the command for a new charger needs a Chargerfile, since the built-in models exist only in the browser.
+
 ### Reading the logs
 
 **Logs** follows the [logs](#11-logs) of all sites, one site or one charger. The details of a charger link to its own log.
