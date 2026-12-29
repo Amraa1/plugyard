@@ -85,12 +85,20 @@ type Conn struct {
 	callMu sync.Mutex // OCPP allows one outstanding call per direction
 
 	mu      sync.Mutex
-	pending map[string]chan Message
+	pending map[string]*pendingCall
 
 	cancel  context.CancelFunc
 	done    chan struct{}
 	err     error
 	handler sync.WaitGroup
+}
+
+// pendingCall is a call that waits for its answer.
+type pendingCall struct {
+	answer chan Message
+	// written is closed once the call was sent and reported to OnFrame, or
+	// could not be sent.
+	written chan struct{}
 }
 
 // Dial opens a connection to url.
@@ -158,7 +166,7 @@ func NewConn(ws *websocket.Conn, opts Options) *Conn {
 		ws:          ws,
 		opts:        opts,
 		subprotocol: ws.Subprotocol(),
-		pending:     map[string]chan Message{},
+		pending:     map[string]*pendingCall{},
 		cancel:      cancel,
 		done:        make(chan struct{}),
 	}
@@ -190,9 +198,9 @@ func (c *Conn) Call(ctx context.Context, action string, payload, result any) err
 	defer c.callMu.Unlock()
 
 	id := newMessageID()
-	answer := make(chan Message, 1)
+	call := &pendingCall{answer: make(chan Message, 1), written: make(chan struct{})}
 	c.mu.Lock()
-	c.pending[id] = answer
+	c.pending[id] = call
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -200,12 +208,14 @@ func (c *Conn) Call(ctx context.Context, action string, payload, result any) err
 		c.mu.Unlock()
 	}()
 
-	if err := c.write(ctx, Message{Type: TypeCall, ID: id, Action: action, Payload: body}); err != nil {
+	err = c.write(ctx, Message{Type: TypeCall, ID: id, Action: action, Payload: body})
+	close(call.written)
+	if err != nil {
 		return err
 	}
 
 	select {
-	case m := <-answer:
+	case m := <-call.answer:
 		if m.Type == TypeCallError {
 			return &CallError{Code: m.ErrorCode, Description: m.ErrorDescription, Details: m.ErrorDetails}
 		}
@@ -253,9 +263,18 @@ func (c *Conn) readLoop(ctx context.Context) {
 		if typ != websocket.MessageText {
 			continue
 		}
-		c.frame(Received, data)
-
 		m, err := Decode(data)
+		var answered *pendingCall
+		if err == nil && m.Type != TypeCall {
+			c.mu.Lock()
+			answered = c.pending[m.ID]
+			c.mu.Unlock()
+		}
+		if answered != nil {
+			// The answer can arrive before the call has been reported.
+			<-answered.written
+		}
+		c.frame(Received, data)
 		if err != nil {
 			// A frame that cannot be read is answered with an error when it
 			// carries an ID to answer to, and ignored otherwise.
@@ -273,12 +292,9 @@ func (c *Conn) readLoop(ctx context.Context) {
 				c.handle(ctx, m)
 			}()
 		case TypeCallResult, TypeCallError:
-			c.mu.Lock()
-			answer := c.pending[m.ID]
-			c.mu.Unlock()
-			if answer != nil {
+			if answered != nil {
 				select {
-				case answer <- m:
+				case answered.answer <- m:
 				default:
 				}
 			}
