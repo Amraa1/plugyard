@@ -32,6 +32,12 @@ Other ways:
 
 The programs are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
 
+### Local Web UI preview
+
+In a build that includes the Web UI, run `plugyard ui` to start or reopen the overview. Keep the first terminal open. For manual access, run `plugyard ui --no-open` and follow the printed link on the same computer. Check the address with `plugyard ui status`. Closing a tab leaves the server running. Press Ctrl+C or run `plugyard ui stop` to stop just the UI.
+
+The preview works offline and includes a theme switcher. Use it to create, find, inspect, start, stop and remove chargers. Starting or stopping the UI itself leaves your sites alone.
+
 ### Update
 
 If you're upgrading from 0.3.x, review the [upgrade notes](CHANGELOG.md) and stop running sites before updating. Update their Chargerfiles and site files before starting them again.
@@ -44,6 +50,8 @@ plugyard update             # install it
 `plugyard update` replaces the program with the latest release, after checking the download against its checksums. Your saved chargers and logs are kept. If you installed with `go install`, run that command again instead.
 
 Sites and the API that are running are restarted on the new version, because a site started by one version cannot be controlled by another. `plugyard update` says which ones and asks first; `--yes` answers in advance. Transactions that are running end with `StopTransaction`, and the chargers boot again, as real chargers would after a restart.
+
+**Upgrading from v1.2.0 on Linux:** Finish active transactions, stop running sites with `plugyard site stop -s <site>` and stop the API if running before updating. Restart only what was running. If the update already installed the new version but reports a missing `.old` executable, check `plugyard version` and run `plugyard site start -s <site>` for each affected site.
 
 ### Uninstall
 
@@ -521,7 +529,9 @@ Your CSMS may want them to arrive more gently: `plugyard site up --connect-rate 
 
 ## Building from source
 
-Requires Go 1.26 or newer.
+Requires Go 1.26 or newer. The [embedded Web UI](docs/adr/0022-commit-embedded-web-ui-assets.md) is already compiled.
+
+After changing `ui/` or `logo.png`, use Node.js 24 to run `npm ci --prefix ui` and `npm run build --prefix ui` from the repository root. Commit the regenerated `internal/webui/static` files with the source changes. Rebuild the Go binary and run `./plugyard ui` (`.\plugyard.exe ui` in PowerShell) to preview it.
 
 ```sh
 go build .

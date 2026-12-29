@@ -721,3 +721,12 @@ func TestTheDescriptionMatchesTheServer(t *testing.T) {
 		t.Errorf("the description has the options %v, the server takes %v", options, fields)
 	}
 }
+
+func TestInventoryIsPrivateToBrowserManagement(t *testing.T) {
+	s := serve(t, Config{DataDir: dataDir(t), Backend: &fakeBackend{}})
+	for _, path := range []string{"/_ui/inventory", "/v1/inventory"} {
+		if code, _ := call(t, s, "GET", path, "", ""); code != 404 {
+			t.Errorf("%s returned %d", path, code)
+		}
+	}
+}

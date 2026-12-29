@@ -14,6 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // statsRow is one charger in "plugyard stats".
@@ -128,16 +129,14 @@ func newStats() *cobra.Command {
 
 // gatherStats reads the running chargers, sorted by charge point ID.
 func gatherStats(ctx context.Context, siteName string) ([]statsRow, error) {
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return nil, err
 	}
-	defer w.close()
+	defer w.Close()
 	rows := []statsRow{}
-	for _, t := range w.targets {
-		if t.state.Powered {
-			rows = append(rows, newStatsRow(t.state))
-		}
+	for _, state := range w.Chargers(false) {
+		rows = append(rows, newStatsRow(state))
 	}
 	return rows, nil
 }

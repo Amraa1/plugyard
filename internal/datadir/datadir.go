@@ -46,11 +46,22 @@ func Path() (string, error) {
 	return "", errors.New("cannot work out where to keep plugyard's data; set " + Env)
 }
 
+const siteHashBytes = 6
+
+// IsSiteRef recognizes the shared file stem for a site's local artifacts.
+func IsSiteRef(ref string) bool {
+	if len(ref) != 2+2*siteHashBytes || ref[:2] != "s-" {
+		return false
+	}
+	_, err := hex.DecodeString(ref[2:])
+	return err == nil
+}
+
 // SiteBase returns the path, without extension, of the files a site keeps in
 // the data directory: its socket, its saved state and its log. The name is a
 // short hash, because site names may be long or contain characters that file
 // names cannot, and socket paths have a tight length limit.
 func SiteBase(dataDir, siteName string) string {
 	sum := sha256.Sum256([]byte(siteName))
-	return filepath.Join(dataDir, "s-"+hex.EncodeToString(sum[:6]))
+	return filepath.Join(dataDir, "s-"+hex.EncodeToString(sum[:siteHashBytes]))
 }

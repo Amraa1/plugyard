@@ -13,6 +13,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // waitInterval is how often wait looks at the chargers.
@@ -84,7 +85,7 @@ func newWait() *cobra.Command {
 				return err
 			}
 			for _, p := range patterns {
-				if err := checkPattern(p); err != nil {
+				if err := operations.CheckPattern(p); err != nil {
 					return err
 				}
 			}
@@ -196,18 +197,18 @@ func (q waiting) run(ctx context.Context) ([]api.Waited, error) {
 
 // look says where every charger is right now.
 func (q waiting) look(ctx context.Context, first bool) ([]api.Waited, error) {
-	w, err := loadWorld(ctx, q.site)
+	w, err := operations.Open(ctx, q.site)
 	if err != nil {
 		return nil, err
 	}
-	defer w.close()
+	defer w.Close()
 
 	var chargers []api.Waited
 	seen := map[string]bool{}
 	for _, p := range q.patterns {
-		matched, err := w.match(p, nil)
+		matched, err := w.Match(p, nil)
 		if err == nil && len(matched) == 0 {
-			err = &matchError{kind: matchNone, text: fmt.Sprintf("no charger matches %q", p)}
+			err = operations.NoMatch(p)
 			// A charger that was never there is a mistake in the
 			// command.
 			if first {
@@ -218,25 +219,25 @@ func (q waiting) look(ctx context.Context, first bool) ([]api.Waited, error) {
 			return nil, err
 		}
 		for _, t := range matched {
-			key := t.state.Site + "/" + t.state.ChargePointID
+			key := t.State.Site + "/" + t.State.ChargePointID
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 
-			c := api.Waited{Site: t.state.Site, ChargePointID: t.state.ChargePointID, State: t.state.Connection}
-			if !t.state.Powered {
+			c := api.Waited{Site: t.State.Site, ChargePointID: t.State.ChargePointID, State: t.State.Connection}
+			if !t.State.Powered {
 				c.State = charger.Stopped
 			}
 			if !q.connection {
-				if !slices.Contains(charger.EVSEStates, q.state) && !charger.SupportsNativeStatus(t.state.OCPP.Version, q.state) {
-					return nil, &UsageError{Err: fmt.Errorf("unknown state %q for OCPP %s on charger %s", q.state, t.state.OCPP.Version, t.state.ChargePointID)}
+				if !slices.Contains(charger.EVSEStates, q.state) && !charger.SupportsNativeStatus(t.State.OCPP.Version, q.state) {
+					return nil, &UsageError{Err: fmt.Errorf("unknown state %q for OCPP %s on charger %s", q.state, t.State.OCPP.Version, t.State.ChargePointID)}
 				}
-				k, err := charger.ConnectorReading(t.state.Snapshot, q.evse, q.connector)
+				k, err := charger.ConnectorReading(t.State.Snapshot, q.evse, q.connector)
 				if err != nil {
-					return nil, &UsageError{Err: fmt.Errorf("charger %s: %w", t.state.ChargePointID, err)}
+					return nil, &UsageError{Err: fmt.Errorf("charger %s: %w", t.State.ChargePointID, err)}
 				}
-				if t.state.Powered {
+				if t.State.Powered {
 					c.EVSE, c.Connector, c.OCPP = k.EVSE, k.Connector, &k.OCPP
 					c.State = k.State
 					c.Reached = c.State == q.state || k.OCPP.Status == q.state

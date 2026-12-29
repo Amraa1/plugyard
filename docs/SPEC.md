@@ -5,18 +5,17 @@ Terms in **bold** on first use are defined in [CONTEXT.md](../CONTEXT.md).
 
 ## 1. Purpose
 
-`plugyard` is a terminal tool that simulates EV chargers so that a **CSMS** can be developed and tested without hardware. Its command line follows Docker's conventions: a file describes a kind of charger, a YAML file starts many of them together, and commands such as `ps`, `logs` and `exec` operate on the running ones.
+Plugyard simulates OCPP chargers so anyone can develop and test a **CSMS** without physical hardware. Its CLI uses Chargerfiles, site YAML and commands such as `ps`, `logs` and `exec`. The [v1.3.0 design](v1.3.0-plan.md) adds a **Web UI** over the same operations. Section 15 describes the agreed changes, pending implementation.
 
 - Repository and Go module: `github.com/Amraa1/plugyard`
 - License: Apache-2.0
-- Language: Go
+- Languages: Go and, for the v1.3.0 browser interface, TypeScript
 - Platforms: Windows, Linux, macOS (x86-64 and ARM64)
 
 ### Users
 
-1. **Primary: CSMS developers** running one charger or many against a local or staging CSMS.
-2. **Secondary: QA and CI**, driving the tool from scripts.
-3. **AI agents**, such as coding assistants, driving the tool for one of the above (section 12).
+1. People running one charger or many against a local or staging CSMS through the CLI, Web UI or both.
+2. Scripts, CI jobs and AI agents automating tests (sections 12 and 14).
 
 ### Scale
 
@@ -46,8 +45,8 @@ One site must run 2,000 simulated chargers on a developer laptop with low CPU an
 - EVs as persistent entities
 - Load-testing features: ramp-up profiles, throughput reports, multi-machine runs
 - Deliberate protocol violations (malformed messages, missing or late responses, wrong ordering)
-- A build step, a model store or a registry
-- A background daemon or system service; automatic start after reboot
+- A user-side build step or hosted model registry. The v1.3.0 model library uses ordinary Chargerfiles.
+- A required daemon, system service or automatic site startup after reboot. UI launch at sign-in is optional.
 - Through the HTTP API: anything but actions on chargers and reading them (section 14)
 - An MCP server that the agent's client starts on its own machine; the command line and the guide serve an agent there (section 12)
 - Assertions, conditions or loops in scenarios
@@ -92,9 +91,9 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 | Command | Effect |
 |---|---|
-| `plugyard site up [-d] [-y] [--speed N] [--connect-rate N] [--api <address>]` | Read the site file, create the site's chargers, reusing saved state, and start all of them but those declared `stopped` (section 6). Runs in the foreground showing the log of every charger, as `docker compose up` does; `-d` runs it in the background. `--api` also serves the API while the site runs (section 13). |
+| `plugyard site up [--no-start] [-d] [-y] [--speed N] [--connect-rate N] [--api <address>]` | Read the site file, create the site's chargers, reusing saved state, and start all of them but those declared `stopped` (section 6). Runs in the foreground showing the log of every charger, as `docker compose up` does; `-d` runs it in the background. `--api` also serves the API while the site runs (section 13). |
 | `plugyard site stop` | Power off all chargers. They stay listed in `ps -a`. State is kept. |
-| `plugyard site start` | Power on every charger of a stopped site, in the background, as saved, or in its declared state where it has one. Those declared `stopped` stay off. No file is read. |
+| `plugyard site start` | Power on every charger of a stopped site, in the background, as saved, or in its declared state where it has one. Those declared `stopped` stay off. Passwords are read from the original site file when needed. |
 | `plugyard site down [--reset]` | Stop and remove the chargers from the listing. Saved state is kept unless `--reset` is given, which wipes it. |
 | `plugyard site ls [-a]` | List running sites. `-a` includes sites that are `stopped` or `down`. `plugyard site list` and `plugyard sites` are equivalent. |
 | `plugyard site logs [-f] [--events] [--since <when>] [--tail N]` | Show the log of every charger of the site. Here `-f` follows, as in `docker compose logs`; another site file is named with `--file`. |
@@ -102,7 +101,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 - `site up -d` starts a background copy of plugyard, waits until it reports the site running, and returns (see ADR 0005). Its chargers log to the site's log files like those of any other site; `site logs -f` follows them. It keeps running after the terminal closes, and ends when the user signs out.
 - `site stop` and `site down` shut a site down in an orderly way: transactions end with `StopTransaction`, then connections close. They work on a site in the foreground of another terminal as well as one in the background. Pressing Ctrl+C in a foreground `site up` does the same as `site stop`.
-- `site up` and `site start` differ as in Docker compose. `site up` reads the site file again and applies what changed. `site start` reads nothing and works from any directory with `-s <name>`. A site that was taken down is refused by `site start`, with a message to use `site up`.
+- `site up` and `site start` differ as in Docker compose. `site up` reads the site file again and applies what changed. `site start` restores the saved definition and works from any directory with `-s <name>`. A site that was taken down is refused by `site start`, with a message to use `site up`.
 - A site is `running` while its process lives, `stopped` when it has saved state and no process, and `down` after `site down`. A site whose process was killed or crashed shows as `stopped`.
 - `site down --reset` does not ask for confirmation.
 - Every charger connects at once by default. `--connect-rate N`, or `connectRate:` in the site file, limits new connections to N per second; `0` means no limit.
@@ -123,7 +122,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 | `plugyard restart <charger>...` | `stop` then `start`. |
 | `plugyard kill <charger>...` | Power cut. State is kept as it was last saved. |
 | `plugyard rm [-f] <charger>...` | Wipe the charger's saved state. Refuses a running charger unless `-f`, which stops it first. The charger is recreated fresh on the next `site up` if the site file still declares it. |
-| `plugyard run <Chargerfile> --csms <url> --id <charge point ID> [-d]` | Start one charger without a site file, in an implicit site named after the ID. |
+| `plugyard run <Chargerfile> --csms <url> --id <charge point ID> [-d] [--no-start]` | Start one charger without a site file, in an implicit site named after the ID. |
 
 **The `charger` suite.** Every charger command also exists under `plugyard charger`, as Docker has `docker container ls` beside `docker ps`. A suite command is the short command under a second name, with the same flags, output and exit codes:
 
@@ -144,6 +143,10 @@ The command line thus has three suites: `site`, `charger` and `api` (section 14)
 - `start` on a charger whose site has no process starts the site in the background with only the named chargers powered on. The others stay stopped until they are started or `site start` is run.
 - `stop` on a charger that is already stopped succeeds. `kill` on one fails.
 - `rm` does not ask for confirmation. Removing the last charger of a site removes the site.
+
+With `--no-start`, `run` and `site up` save the definition and return without launching a site process or opening a CSMS connection. The chargers appear in `ps -a`. A later `site start` honors declared startup states. Speed and connection rate overrides persist. Combining `--no-start` with `--detach`, `--yes`, `--rm` or `--api` is a usage error.
+
+An identical retry preserves saved state and names. It restores visibility for a down site. A running site or any change to the resolved definition, including membership or the absolute site file path, rejects the entire request. Use ordinary `run` or `site up` for configuration changes. See [ADR 0023](adr/0023-create-stopped-sites-without-reconfiguration.md).
 
 `run` stays in the foreground printing the charger's log until interrupted, then shuts the charger down in an orderly way. With `-d, --detach` it starts the charger in the background as `site up -d` does, prints how to follow its log and how to stop it, and returns; `plugyard stop <ID>` shuts it down. `--detach` and `--rm` cannot be used together, since a charger in the background runs from its saved state. Its state is saved like that of any other charger: running the same charge point ID again brings the same charger back, and `plugyard rm <ID>` wipes it. `--name <name>` gives the charger its name. `--rm` saves nothing, for a throwaway charger. `-y` answers the question `site up` asks when the Chargerfile no longer fits the saved state. It also accepts `--speed N`, with the same meaning as on `site up`, `--password <password>` for HTTP Basic Auth, which falls back to the `PLUGYARD_CSMS_PASSWORD` environment variable so the password can stay off the command line, `--insecure-skip-verify`, and `--allow-upload <host>`, which may be repeated, and `--upload-insecure-skip-verify`, which mean what `uploads.allow` and `uploads.insecureSkipVerify` mean in a site file.
 
@@ -1126,3 +1129,115 @@ claude mcp add --transport http plugyard https://plugyard.example.com/mcp --head
 - **Each call of a tool is a line in the log of calls**, with the action as a call under `/v1` names it: `plug CP-1: EV plugged in`. A call that reached no tool, because no tool has that name for this token or because its arguments are wrong, is recorded with `400` and the name it used. The requests the protocol makes for itself are not recorded, except those turned away.
 - **Tools cannot start, stop, add or remove chargers**, or do anything else the API does not do.
 - The tools are tested with a client of the protocol against real simulated chargers.
+
+## 15. Web UI and shared operations (v1.3.0 design)
+
+These requirements extend the command reference and distribution rules above. See the [release plan](v1.3.0-plan.md) and [acceptance tests](v1.3.0-acceptance.md) for the full workflows. They are not commands promised by v1.2.0.
+
+### Launch and lifetime
+
+| Invocation | Required behavior |
+| --- | --- |
+| Double-click, `plugyard` without arguments or `plugyard ui` | Start or reuse the local UI server and open the default browser. Keep `plugyard --help` available. |
+| `plugyard ui --port 8080` | Select the listening port. Without `--port`, start from the saved port preference or localhost port 7455. If it is unavailable, use the next available port and report the actual address. |
+| `plugyard ui --no-open` | Start without opening a browser. Support headless use. |
+| `plugyard ui status` | Report whether the UI is running and its address without starting it. |
+| `plugyard ui stop` | Quit the UI server, equivalent to Quit in the browser or tray. |
+| `plugyard run <Chargerfile> --csms <url> --id <ID> --no-start` | Create a stopped charger in its implicit site without connecting. List it in `ps -a` and allow either interface to start it. |
+
+The first native `plugyard ui` stays in the foreground. Later launches for the same user and data directory reuse it and exit. If an explicit port is unavailable or differs from the running server's port, explain the conflict and leave the running server alone.
+
+Each launch creates a private, single-use [launch file](adr/0024-authorize-native-web-ui-launches.md). With `--no-open` or if opening the browser fails, print its location and the listener address. The file expires after two minutes. Status reports the address without issuing a browser session.
+
+Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
+
+Without `--port`, try the starting port and the 20 after it, skipping ports that are busy or reserved by the system. If none is available, fail with the range tried and suggest `--port`. Show a notice in the Web UI when it is not on its starting port, and leave the saved preference unchanged. An explicit `--port` never falls back.
+
+### Workspace and preferences
+
+- Give each page its own address so that refresh, Back and bookmarks work. Return 404 for unknown paths. Start with Overview, Chargers, Preferences and Help. Add other destinations and global actions when they work.
+- On narrow screens open the navigation as a panel from a header button. Escape closes it and returns focus to the button. Choosing a page closes it and moves focus to the page heading. Support widths down to 360 px.
+- Make every control reachable by keyboard with visible focus. Provide a link that skips to the content. Move focus to the page heading after navigation. Reserve custom shortcuts for the command palette.
+- Keep English interface text in one typed catalogue. Keep protocol, configuration and command names outside it.
+
+Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in-a-file-per-environment.md). Show a preference only when something uses it.
+
+| Preference | Initial value | Behavior |
+| --- | --- | --- |
+| Theme | System | Light, dark or system. Saved immediately. |
+| Sidebar | Expanded | Saved immediately. |
+| Charger list | Table | Table or cards. Saved immediately. |
+| UI port | 7455 | Applies the next time the UI starts. Launching again reopens a running server on its current port. |
+| CSMS URL | Empty | Pre-fills new chargers. Accept `ws://` or `wss://` with an optional path. Reject user info, queries and fragments. Warn against putting a token in the path. |
+| Protocol | OCPP 1.6J | Selects which models are offered first. The chosen model decides the OCPP version. |
+
+- Save the port and connection defaults explicitly. On an invalid value, explain the problem beside the field and keep the input. Allow each section to be reset.
+- Write only changed fields. The last write to a field wins. Update other tabs live, keeping their unsaved edits and showing that the saved value changed.
+- Start with defaults if the file is damaged. Show a notice and back the file up before replacing it. If one value is invalid, use the default for that field alone. Preserve unknown fields.
+
+### Overview inventory
+
+After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), read the existing CLI environment on opening Overview and on manual refresh. Show the observation time. Follow [ADR 0025](adr/0025-read-inventory-without-changing-it.md). Discovery never changes site files, saved state or sockets, powers a charger on or off, reconnects it or initiates recovery. Keep this operation private to the local Web UI. Preserve CLI, public API and MCP contracts.
+
+- Show a site index beside the charger rows for the selected site. Order chargers naturally by ID, so that CP-2 precedes CP-10, and link each to its [details](#browsing-and-inspecting-chargers). On narrow screens place the index above the rows. Keep the site name and lifecycle visible in the index so a user can distinguish sites that share a charge point ID. Use the welcome illustration for a confirmed empty inventory. Show running and stopped sites, including never-started chargers. Mark a confirmed implicit site Standalone. List down sites separately in a collapsed section without charger rows.
+- Match chargers by site and charge point ID. Use live membership and readings when available. Enrich with verified saved metadata. Show ID, name, model, OCPP version and power even for stopped chargers where known. Use a dash for missing values. A powered-off charger has no live connectivity, registration or EVSE readings.
+- Show simulator connectivity separately from the last BootNotification response. Pending and Rejected can occur while connecting. Mark retained replies as historical when they cannot establish current registration. Group connectors by EVSE, using one line for a single connector. Keep active charging and any other connector faults visible together, including while offline.
+- Show site lifecycle, speed and charger counts in the header. Count each charger once per applicable category (online, charging, faulted). Include charger and connector faults. Mark incomplete totals and exclude stale readings from current counts. Send only scheme, host and port to the browser, excluding credentials, paths, queries and fragments.
+- Isolate failures by site. A socket that does not answer means Unresponsive. Show Stopped only for a saved, non-down site with no evidence of a process. A control protocol mismatch means Incompatible. Show verified saved identities as saved. Explain how to use a compatible Plugyard version, check transactions, stop with the original version and deliberately start with the current one. Warn that stopping ends active transactions.
+- Distinguish older schemas requiring explicit upgrade, newer schemas requiring newer Plugyard and unreadable saved state requiring investigation. Give recovery guidance and a safe diagnostic reference if the site cannot be identified. Never infer a release version from a protocol number.
+- On refresh failure retain previous readings in page memory with a stale label and their original observation time. Replace them on a verified update, clear them on confirmed removal or page reload, and never persist them. A partial result cannot establish removal by omission.
+
+### Browsing and inspecting chargers
+
+**Chargers** lists the chargers of all sites that Overview shows, except those of down sites. Overview stays the view of one site at a time.
+
+- Show ID, name, site, model, OCPP version, connection, last boot reply and EVSE states, as a table or as cards. Sort by site and then ID until the user chooses another column. Order IDs naturally, so that CP-2 precedes CP-10.
+- Search ID, name, site and model. Filter by site, state and OCPP version. A charger can match several states, such as online and charging. Stale chargers match no state.
+- Label stale readings and link to the sites that cannot be read. Chargers without a verified current state cannot be selected.
+- Apply the [lifecycle actions](#lifecycle-actions) to chargers chosen across sites, and group the confirmation by site. Selecting all takes every charger that matches, including those not scrolled to. Chosen chargers that a filter hides stay chosen, and the count says how many are hidden.
+- Keep search, filters, order, selection, open details and scroll position while the tab is open. Forget them on reload.
+- Stay responsive with 1,000 chargers.
+
+Choosing a charger opens its details in a panel beside the list. Resize the panel by dragging its edge or with the arrow keys. On narrow screens, and from the panel's button, open the details as a page at `/chargers/<site>/<charge point ID>`.
+
+- Show identity, model, CSMS destination, connection, last boot reply and faults. For each connector show its state, native OCPP status, power, energy, EV charge and transaction. Leave out tags, configuration values and the full CSMS address. A powered-off charger has no live readings.
+- Read the details every 2 seconds while they are open and the tab is visible. Reading one charger changes nothing and needs no other site.
+- If a reading fails, keep the last one with its time, label it stale and hide the actions. If the charger or its site was removed, say so.
+
+### Creating a standalone charger
+
+**Create** in the header opens a form at its own address. It asks for a charge point ID, CSMS URL and model, with name, simulation speed and TLS verification as advanced settings. The URL and the order of the models come from the [preferences](#workspace-and-preferences). The model decides the OCPP version.
+
+- Offer generic 7.4 and 22 kW AC and 50, 150 and 350 kW DC models for each OCPP version. Each has one connector.
+- Show the full connection address while typing, as the charger will use it. Previewing saves nothing.
+- Apply the URL rules of the CSMS URL preference. Passwords are never saved, so point to `plugyard run --password`.
+- **Create** behaves as `plugyard run --no-start`. **Create & start** then behaves as `plugyard site start`. If only the start fails, keep the saved charger and say so.
+- Never change a saved charger. An identical request finds the existing one. The same ID with other settings is refused.
+- Explain each invalid value beside its field. Keep the input after any failure.
+
+### Lifecycle actions
+
+Start, stop, restart or remove a site, or chargers chosen within one site or across several. Offer only the actions that would change something, and only where the current state is verified. Stale, unresponsive and incompatible sites offer none.
+
+| Action | On chargers | On a site |
+| --- | --- | --- |
+| Start | `plugyard start` | `plugyard site start` |
+| Stop | `plugyard stop` | `plugyard site stop` |
+| Restart | `plugyard restart` | `plugyard restart` for its running chargers, so the site keeps its process and stopped chargers stay off |
+| Remove | `plugyard rm`, with `-f` only for chargers shown as running | `plugyard site down`, with `--reset` only if the user chooses to delete saved state |
+
+- Starting needs no confirmation. Before the other actions, list the affected chargers, their active transactions and what happens to saved state. Say when a site runs only in memory, because stopping it deletes its chargers. Follow live changes until the user confirms. Cancel is focused first, and cancelling changes nothing.
+- Address chargers by site and charge point ID. Never match names or patterns.
+- Finish an accepted operation even if its tab closes. Report each charger that was refused or could not be confirmed. Never retry automatically.
+- On a control protocol mismatch, change nothing and explain it. As in the CLI, an incompatible site also blocks charger actions on other sites. Starting, stopping and removing another site still work.
+- Reduce CSMS addresses in messages to scheme, host and port.
+
+### Shared state and configuration
+
+Both interfaces apply the same validation and address the same site, charge point ID and applicable EVSE and connector. Keep connectivity, EVSE state, action delivery and CSMS acceptance distinct. Report partial results per target. Reconnect a stale view from a fresh snapshot. See [ADR 0018](adr/0018-share-cli-and-web-ui-operations.md) and [ADR 0019](adr/0019-serve-the-web-ui-locally.md).
+
+Create saves a stopped definition and makes it discoverable without a connection. Create & start additionally runs it. Preserve `plugyard run` semantics for an implicit site and `site up` semantics for a named site. Reject conflicting new identities without replacing saved state. Separate edits from applying changes as specified in [ADR 0020](adr/0020-keep-configuration-in-user-readable-files.md).
+
+### Scenario runs
+
+Both interfaces can identify, inspect and cancel active runs, including runs started in the other interface. Preserve existing `scenario run` arguments, output and exit behavior. A run retains its selected site, speed and step targets when an observer leaves. See [ADR 0021](adr/0021-decouple-scenario-runs-from-interfaces.md).

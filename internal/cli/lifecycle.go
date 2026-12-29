@@ -2,13 +2,11 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"sort"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/control"
-	"github.com/Amraa1/plugyard/internal/store"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // newPowerCommands returns start, stop, restart, kill and rm: the commands
@@ -76,16 +74,16 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 		return err
 	}
 	for _, arg := range args {
-		if err := checkPattern(arg); err != nil {
+		if err := operations.CheckPattern(arg); err != nil {
 			return err
 		}
 	}
 	ctx := cmd.Context()
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return err
 	}
-	defer w.close()
+	defer w.Close()
 
 	results, started, err := powerOn(ctx, w, op, args, force)
 	if err != nil {
@@ -106,7 +104,7 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 	} else {
 		writeExecResults(out, results, failed)
 		for _, info := range started {
-			reportBackground(out, w.dir, info)
+			reportBackground(out, w.Dir, info)
 		}
 	}
 	if failed > 0 {
@@ -115,113 +113,15 @@ func runPower(cmd *cobra.Command, op string, args []string, siteName, format str
 	return nil
 }
 
-// powerOn resolves every selector before acting. It returns one result per
-// charger, sorted by charge point ID, and the sites started in the background.
-func powerOn(ctx context.Context, w *world, op string, args []string, force bool) ([]control.ExecResult, []control.Info, error) {
-	var targets []target
-	type chargerKey struct{ site, id string }
-	seen := map[chargerKey]bool{}
-	for _, arg := range args {
-		matches, err := w.match(arg, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(matches) == 0 {
-			return nil, nil, fmt.Errorf("no charger matches %q", arg)
-		}
-		for _, match := range matches {
-			key := chargerKey{match.state.Site, match.state.ChargePointID}
-			if !seen[key] {
-				seen[key] = true
-				targets = append(targets, match)
-			}
-		}
+// Keep the public CLI, API and scenario result shape unchanged.
+func replies(results []operations.Result) []control.ExecResult {
+	var out []control.ExecResult
+	for _, r := range results {
+		out = append(out, r.Reply)
 	}
-
-	// Group the chargers by site: a running site is asked to act, and a
-	// site with no process is acted on through its saved state.
-	type group struct {
-		client *control.Client
-		ids    []string
-	}
-	groups := map[string]*group{}
-	var order []string
-	for _, t := range targets {
-		g := groups[t.state.Site]
-		if g == nil {
-			g = &group{client: t.client}
-			groups[t.state.Site] = g
-			order = append(order, t.state.Site)
-		}
-		g.ids = append(g.ids, t.state.ChargePointID)
-	}
-
-	var results []control.ExecResult
-	var started []control.Info
-	failAll := func(ids []string, reason string) {
-		for _, id := range ids {
-			results = append(results, control.ExecResult{ChargePointID: id, Message: reason})
-		}
-	}
-	okAll := func(ids []string, message string) {
-		for _, id := range ids {
-			results = append(results, control.ExecResult{ChargePointID: id, OK: true, Message: message})
-		}
-	}
-
-	for _, name := range order {
-		g := groups[name]
-		if g.client != nil {
-			got, err := g.client.Power(ctx, control.PowerRequest{ChargePointIDs: g.ids, Op: op, Force: force})
-			if err != nil {
-				failAll(g.ids, fmt.Sprintf("site %q did not answer: %v", name, err))
-				continue
-			}
-			results = append(results, got...)
-			continue
-		}
-
-		switch op {
-		case control.OpStop:
-			okAll(g.ids, "already stopped")
-		case control.OpKill:
-			failAll(g.ids, "the charger is not running")
-		case control.OpStart, control.OpRestart:
-			st, err := store.OpenExisting(w.dir, name)
-			if err == nil {
-				err = st.SetPower(g.ids)
-				st.Close()
-			}
-			var info control.Info
-			if err == nil {
-				info, err = startBackground(ctx, w.dir, name)
-			}
-			if err != nil {
-				failAll(g.ids, err.Error())
-				continue
-			}
-			started = append(started, info)
-			okAll(g.ids, "started")
-		case control.OpRemove:
-			st, err := store.OpenExisting(w.dir, name)
-			if err == nil {
-				err = st.Apply(store.Change{Remove: g.ids})
-			}
-			if err != nil {
-				if st != nil {
-					st.Close()
-				}
-				failAll(g.ids, err.Error())
-				continue
-			}
-			left, _ := st.Chargers()
-			st.Close()
-			if len(left) == 0 {
-				_ = store.Delete(w.dir, name)
-			}
-			okAll(g.ids, "removed")
-		}
-	}
-	sort.SliceStable(results, func(i, j int) bool { return results[i].ChargePointID < results[j].ChargePointID })
-	return results, started, nil
+	return out
+}
+func powerOn(ctx context.Context, w *operations.Session, op string, args []string, force bool) ([]control.ExecResult, []control.Info, error) {
+	results, started, err := w.Power(ctx, operations.Selection{Patterns: args}, op, force)
+	return replies(results), started, err
 }

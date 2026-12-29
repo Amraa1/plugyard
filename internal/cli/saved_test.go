@@ -10,11 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
-	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
-	"github.com/Amraa1/plugyard/internal/store"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 // background runs a plugyard command that stays in the foreground, as a
@@ -375,7 +374,7 @@ func TestKillingTheProcessMidTransactionReportsPowerLoss(t *testing.T) {
 
 	// End the site's process the hard way, as a crash or a pulled plug would.
 	_, ls, _ := run("site", "ls", "--format", "json")
-	var row siteRow
+	var row operations.SiteRow
 	if err := json.Unmarshal([]byte(ls), &row); err != nil || row.PID == 0 {
 		t.Fatalf("site ls --format json printed %q (%v)", ls, err)
 	}
@@ -587,12 +586,27 @@ func TestChargerNames(t *testing.T) {
 	if code != ExitFailure || !strings.Contains(stderr, `charger "FAST-1" exists in sites FAST-1 and depot; choose one with -s, or use its name`) {
 		t.Errorf("stop of an ambiguous ID: exit %d, stderr %q", code, stderr)
 	}
+	// The explicit reference affects only depot despite the duplicate ID.
+	session, err := operations.Open(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := operations.ChargerRef{Site: "depot", ChargePointID: "FAST-1"}
+	got, err := session.Exec(t.Context(), operations.Selection{Refs: []operations.ChargerRef{ref}}, control.ExecRequest{Action: control.ActionPlug, EVSE: 1, Connector: 1})
+	session.Close()
+	if err != nil || len(got) != 1 || got[0].Charger != ref || got[0].Outcome != operations.Succeeded {
+		t.Fatalf("explicit plug: %+v %v", got, err)
+	}
+	if row := mustRun(t, "ps", "-s", "FAST-1"); !strings.Contains(row, "1:idle") {
+		t.Fatalf("other site changed: %s", row)
+	}
 	if code, stdout, _ := run("stop", "loner"); code != ExitOK || stdout != "FAST-1  ok  stopped\n" {
 		t.Errorf("stop by name: exit %d, stdout %q", code, stdout)
 	}
 	if code := stop(); code != ExitOK {
 		t.Errorf("run exited with %d after its charger was stopped", code)
 	}
+	mustRun(t, "exec", "FAST-1", "unplug", "--evse", "1")
 }
 
 func TestSiteFileNameRules(t *testing.T) {
@@ -621,71 +635,5 @@ chargers:
 	good := writeSite(t, "ws://localhost:9000/ocpp", twoEntries)
 	if code, stdout, _ := run("site", "validate", "-f", good); code != ExitOK || !strings.Contains(stdout, "name front-desk") {
 		t.Errorf("site validate: exit %d\n%s", code, stdout)
-	}
-}
-
-func TestReconcile(t *testing.T) {
-	spec := func(connectors int) store.Spec {
-		m := &model.Model{}
-		for i := 1; i <= connectors; i++ {
-			m.Connectors = append(m.Connectors, model.Connector{ID: i})
-		}
-		return store.Spec{Model: m}
-	}
-	ran := &charger.State{}
-	have := []store.Charger{
-		{ID: "KEEP", Name: "keeper", Spec: spec(1), State: ran},
-		{ID: "GROW", Name: "grower", Spec: spec(1), State: ran},
-		{ID: "GONE", Name: "leaver", Spec: spec(1), State: ran},
-		{ID: "FRESH-GONE", Name: "unused", Spec: spec(1)},
-	}
-	others := []store.Site{
-		{Meta: store.Meta{Name: "depot"}, Chargers: have},
-		{Meta: store.Meta{Name: "yard"}, Chargers: []store.Charger{{ID: "Y", Name: "elsewhere", Spec: spec(1)}}},
-	}
-	want := []desired{
-		{ID: "KEEP", Spec: spec(1)},
-		{ID: "GROW", Name: "renamed", Spec: spec(2)},
-		{ID: "NEW", Spec: spec(1)},
-		{ID: "NAMED", Name: "leaver", Spec: spec(1)},
-	}
-
-	p, err := reconcile("depot", want, have, others)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(p.change.Remove, ","); got != "GONE,FRESH-GONE" {
-		t.Errorf("Remove = %s", got)
-	}
-	if got := strings.Join(p.change.Reset, ","); got != "GROW" {
-		t.Errorf("Reset = %s", got)
-	}
-	// Only chargers that would lose state need a yes: not the one that
-	// never ran.
-	if len(p.confirm) != 2 || p.confirm[0][0] != "GONE" || p.confirm[1][0] != "GROW" {
-		t.Errorf("confirm = %v, want GONE and GROW", p.confirm)
-	}
-	names := map[string]string{}
-	for _, c := range p.change.Put {
-		names[c.ID] = c.Name
-		if !c.Power {
-			t.Errorf("%s is not marked to be powered on", c.ID)
-		}
-	}
-	// A kept charger keeps its name, a given name wins, and a name freed by
-	// a removed charger can be given again.
-	if names["KEEP"] != "keeper" || names["GROW"] != "renamed" || names["NAMED"] != "leaver" {
-		t.Errorf("names = %v", names)
-	}
-	if !regexp.MustCompile(`^[a-z]+_[a-z]+$`).MatchString(names["NEW"]) {
-		t.Errorf("the new charger is named %q, want a made-up name", names["NEW"])
-	}
-
-	// A name in use, in this site or another, is refused.
-	for name, where := range map[string]string{"keeper": "charger KEEP", "elsewhere": "charger Y of site yard"} {
-		_, err := reconcile("depot", []desired{{ID: "KEEP", Spec: spec(1)}, {ID: "X", Name: name, Spec: spec(1)}}, have, others)
-		if err == nil || !strings.Contains(err.Error(), "is already used by "+where) {
-			t.Errorf("reconcile with the taken name %q returned %v", name, err)
-		}
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/api"
 	"github.com/Amraa1/plugyard/internal/buildinfo"
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 func newAPI() *cobra.Command {
@@ -193,7 +194,7 @@ func startAPIBackground(cmd *cobra.Command, dir string, args []string) (api.Info
 	child := exec.Command(exe, args...)
 	child.Stdout, child.Stderr = outFile, outFile
 	child.Dir = dir
-	setDetached(child)
+	operations.SetDetached(child)
 	if err := child.Start(); err != nil {
 		return none, fmt.Errorf("cannot start the background process: %w", err)
 	}
@@ -201,16 +202,16 @@ func startAPIBackground(cmd *cobra.Command, dir string, args []string) (api.Info
 	go func() { exited <- child.Wait() }()
 
 	ctx := cmd.Context()
-	deadline := time.After(detachTimeout)
+	deadline := time.After(operations.DetachTimeout)
 	for {
 		if info, err := api.Probe(ctx, dir); err == nil {
 			return info, nil
 		}
 		select {
 		case <-exited:
-			return none, fmt.Errorf("the API did not start:\n%s", strings.TrimSpace(tailFrom(outPath, 0, 20)))
+			return none, fmt.Errorf("the API did not start:\n%s", strings.TrimSpace(operations.TailFrom(outPath, 0, 20)))
 		case <-deadline:
-			return none, fmt.Errorf("the API did not report as running within %s; see %s", detachTimeout, outPath)
+			return none, fmt.Errorf("the API did not report as running within %s; see %s", operations.DetachTimeout, outPath)
 		case <-ctx.Done():
 			return none, ctx.Err()
 		case <-time.After(50 * time.Millisecond):

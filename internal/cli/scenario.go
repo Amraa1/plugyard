@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/scenario"
 	"github.com/Amraa1/plugyard/schemas"
 )
@@ -60,18 +61,19 @@ func loadScenario(path string) (*scenario.Scenario, error) {
 // runningSite finds the site a scenario runs against: the one named, or the
 // only one running.
 func runningSite(ctx context.Context, siteName string) (control.Info, error) {
-	w, err := loadWorld(ctx, "")
+	w, err := operations.Open(ctx, "")
 	if err != nil {
 		return control.Info{}, err
 	}
-	defer w.close()
+	defer w.Close()
 
+	sites := w.RunningSites()
 	var names []string
-	for _, client := range w.clients {
-		if client.Info.Site == siteName {
-			return client.Info, nil
+	for _, info := range sites {
+		if info.Site == siteName {
+			return info, nil
 		}
-		names = append(names, client.Info.Site)
+		names = append(names, info.Site)
 	}
 	switch {
 	case siteName != "":
@@ -81,7 +83,7 @@ func runningSite(ctx context.Context, siteName string) (control.Info, error) {
 	case len(names) > 1:
 		return control.Info{}, fmt.Errorf("several sites are running (%s); choose one with -s", strings.Join(names, ", "))
 	}
-	return w.clients[0].Info, nil
+	return sites[0], nil
 }
 
 // stepResult is one line of what a scenario did, as --format json prints it.
@@ -277,11 +279,11 @@ func runStep(ctx context.Context, siteName string, step scenario.Step) []control
 	}
 	// The site is looked at afresh for every step: earlier steps may have
 	// stopped or started chargers.
-	w, err := loadWorld(ctx, siteName)
+	w, err := operations.Open(ctx, siteName)
 	if err != nil {
 		return fail(err)
 	}
-	defer w.close()
+	defer w.Close()
 
 	var results []control.ExecResult
 	if step.Power() {
@@ -354,15 +356,15 @@ func newScenarioValidate() *cobra.Command {
 					note = "No site is running, so the charger patterns were not checked; name a site with -s, or start one."
 				}
 			}
-			var w *world
+			var w *operations.Session
 			if siteName != "" {
-				if w, err = loadWorld(ctx, siteName); err != nil {
+				if w, err = operations.Open(ctx, siteName); err != nil {
 					return err
 				}
-				defer w.close()
-				for _, client := range w.clients {
-					if client.Info.Site == siteName {
-						speed = client.Info.Speed
+				defer w.Close()
+				for _, info := range w.RunningSites() {
+					if info.Site == siteName {
+						speed = info.Speed
 					}
 				}
 			}
@@ -383,7 +385,7 @@ func newScenarioValidate() *cobra.Command {
 			for _, step := range sc.Steps {
 				row := []cell{plain("  " + strconv.Itoa(step.Number)), plain(step.At.String()), plain(step.Charger), plain(step.Describe())}
 				if w != nil {
-					matches, _ := w.match(step.Charger, nil)
+					matches, _ := w.Match(step.Charger, nil)
 					count := cell{plain: strconv.Itoa(len(matches)), rendered: strconv.Itoa(len(matches))}
 					if len(matches) == 0 {
 						unmatched++

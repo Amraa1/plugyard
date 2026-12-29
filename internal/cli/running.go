@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/api"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
@@ -32,19 +33,20 @@ type running struct {
 // findRunning looks for sites and an API that are running.
 func findRunning(ctx context.Context, dataDir string) (running, error) {
 	var r running
-	w, err := loadWorld(ctx, "")
+	w, err := operations.Open(ctx, "")
 	if err != nil {
 		return r, err
 	}
-	defer w.close()
-	for _, client := range w.clients {
-		site := liveSite{name: client.Info.Site}
-		for _, t := range w.targets {
-			if t.state.Site != site.name || !t.state.Powered {
+	defer w.Close()
+	powered := w.Chargers(false)
+	for _, info := range w.RunningSites() {
+		site := liveSite{name: info.Site}
+		for _, state := range powered {
+			if state.Site != site.name {
 				continue
 			}
-			site.powered = append(site.powered, t.state.ChargePointID)
-			for _, k := range t.state.Connectors {
+			site.powered = append(site.powered, state.ChargePointID)
+			for _, k := range state.Connectors {
 				if len(k.TransactionID) != 0 {
 					r.transactions++
 				}
@@ -87,7 +89,7 @@ func (r running) ending() string {
 // stop shuts down every site, in an orderly way, and the API.
 func (r running) stop(ctx context.Context, dataDir string, out io.Writer) error {
 	for _, s := range r.sites {
-		if _, err := shutDownSite(ctx, dataDir, s.name); err != nil {
+		if _, err := operations.ShutdownSite(ctx, dataDir, s.name); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Site %s is stopped\n", s.name)
@@ -119,7 +121,7 @@ func (r running) start(cmd *cobra.Command, dataDir string, out io.Writer) []stri
 			if err != nil {
 				return err
 			}
-			_, err = startBackground(ctx, dataDir, s.name)
+			_, err = operations.StartBackground(ctx, dataDir, s.name)
 			return err
 		}()
 		if err != nil {

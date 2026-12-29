@@ -18,8 +18,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestScenarioAcrossOCPPVersions(t *testing.T) {
-	useTempDataDir(t)
+func mixedProtocolSite(t *testing.T) (*csmstest.CSMS, string, <-chan json.RawMessage) {
+	t.Helper()
 	legacy := csmstest.Start(t)
 	events := make(chan json.RawMessage, 8)
 	modern := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -59,6 +59,12 @@ chargers:
 	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "Chargerfile201"), []byte(testChargerfile+"ocpp: 2.0.1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return legacy, path, events
+}
+
+func TestScenarioAcrossOCPPVersions(t *testing.T) {
+	useTempDataDir(t)
+	legacy, path, events := mixedProtocolSite(t)
 	startSiteUp(t, legacy, path, []string{"CP-16"})
 	mustRun(t, "wait", "CP-*", "online", "--timeout", "5s")
 	out := mustRun(t, "scenario", "run", writeScenario(t, `

@@ -7,7 +7,7 @@ on:
       - 'logo.png'
       - '.github/workflows/docs.yml'
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     paths:
       - 'website/**'
       - 'logo.png'
