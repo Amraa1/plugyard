@@ -231,3 +231,54 @@ func TestAFileKeepsItsNameWhenItIsGone(t *testing.T) {
 		t.Errorf("after: got %q, want %q", got, want)
 	}
 }
+
+func TestSecretsAreNotWrittenAgain(t *testing.T) {
+	b, dir := lifecycleTab(t)
+	secrets := map[string]string{
+		"MY_URL": "ws://user:hunter2@localhost:9001/ocpp", "MY_OTHER_URL": "ws://localhost:9001/ocpp?token=hunter3", "MY_KEY": "0123456789012345",
+	}
+	for name, value := range secrets {
+		t.Setenv(name, value)
+	}
+	parent := t.TempDir()
+	put(t, filepath.Join(parent, "old", "fast.yaml"), yardFast)
+	was := put(t, filepath.Join(parent, "old", "site.yaml"), `
+name: Keys
+csms: { url: "${MY_URL}" }
+chargers:
+  a: { model: ./fast.yaml, ids: [A, B] }
+  c: { model: ./fast.yaml, id: C, csms: { url: "${MY_OTHER_URL}" } }
+  d: { model: ./fast.yaml, id: D, ocppConfig: { AuthorizationKey: "${MY_KEY}", Other: "open" } }
+`)
+	b.send("/_ui/files/open", `{"path":`+quote(was)+`}`, http.StatusOK)
+	b.send("/_ui/files/add", `{"path":`+quote(was)+`}`, http.StatusOK)
+	if err := os.Rename(filepath.Join(parent, "old"), filepath.Join(parent, "new")); err != nil {
+		t.Fatal(err)
+	}
+	before := observe(t, dir, "Keys")
+
+	got := b.send("/_ui/files/save", `{"site":"Keys"}`, http.StatusOK)
+	expect(t, got["variables"], `["PLUGYARD_CSMS_URL","PLUGYARD_CSMS_URL_2","PLUGYARD_OCPP_AUTHORIZATIONKEY"]`)
+	written := []string{got["file"].(string)}
+	written = append(written, must(filepath.Glob(filepath.Join(b.files()["workspace"].(string), "models", "*")))...)
+	for _, path := range written {
+		text := string(must(os.ReadFile(path)))
+		for _, secret := range []string{"hunter2", "hunter3", "0123456789012345"} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s has a secret:\n%s", path, text)
+			}
+		}
+	}
+	after := observe(t, dir, "Keys")
+	after.Meta.File = before.Meta.File
+	if got, want := string(must(json.Marshal(after))), string(must(json.Marshal(before))); got != want {
+		t.Errorf("saved\n%s, want\n%s", got, want)
+	}
+
+	t.Setenv("PLUGYARD_CSMS_URL", secrets["MY_URL"])
+	t.Setenv("PLUGYARD_CSMS_URL_2", secrets["MY_OTHER_URL"])
+	t.Setenv("PLUGYARD_OCPP_AUTHORIZATIONKEY", secrets["MY_KEY"])
+	if p := b.projectOf("Keys"); p["problem"] != nil || p["pending"] != nil {
+		t.Errorf("with the variables: %v", p)
+	}
+}

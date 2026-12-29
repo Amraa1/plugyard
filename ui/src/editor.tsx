@@ -203,7 +203,7 @@ export default function Editor({ path, title, kind = "site", saved = false, belo
   const [reviewing, setReviewing] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
-  const { models, problem: modelsProblem } = useModels(onExpired)
+  const { models, usersOf, problem: modelsProblem } = useModels(onExpired)
 
   // ask answers with the status and the body, or explains why there is none.
   const ask = useCallback(async (route: string, body: object, signal?: AbortSignal) => {
@@ -299,7 +299,7 @@ export default function Editor({ path, title, kind = "site", saved = false, belo
       setFailure(text.unreachable)
     }
   }
-  const users = models.find((known) => known.path === path)?.usedBy ?? []
+  const users = usersOf(path)
   async function save(name?: string, invalid?: (reason: string) => void) {
     // A state change shows only after a render, too late for a double click.
     if (sending.current) return
@@ -321,7 +321,7 @@ export default function Editor({ path, title, kind = "site", saved = false, belo
         drafts.delete(path)
         if (name !== undefined) setReport({ ok: true, summary: format(messages.models.saved, { model: body.name }), details: [body.path] })
         else if (model) {
-          setReport({ ok: true, summary: format(text.updated, { model: title }), details: users.length ? [format(text.applyTo, { sites: users.join(", ") })] : [] })
+          setReport({ ok: true, summary: format(text.updated, { model: title }), details: users?.length ? [format(text.applyTo, { sites: users.join(", ") })] : [] })
         } else setReport({ ok: true, summary: format(text.saved, { site: title }), details: [saved ? text.apply : path] })
         onClose()
       }
@@ -423,7 +423,11 @@ export default function Editor({ path, title, kind = "site", saved = false, belo
             <CodeChanges label={text.reviewTitle} before={draft.base} after={draft.text} />
             {list(text.warnings, warnings, "text-warning")}
             <p>{scenario ? text.scenarioHint : text.reviewHint}</p>
-            {model && <p className="font-medium">{users.length ? format(text.users, { sites: users.join(", ") }) : text.noUsers}</p>}
+            {model && (
+              <p className="font-medium">
+                {!users ? text.unknownUsers : users.length ? format(text.users, { sites: users.join(", ") }) : text.noUsers}
+              </p>
+            )}
             <div className="flex gap-2">
               <Button type="button" aria-disabled={busy} onClick={() => void save()}>{model ? text.update : text.save}</Button>
               <Button type="button" variant="ghost" autoFocus onClick={() => setReviewing(false)}>{messages.create.cancel}</Button>

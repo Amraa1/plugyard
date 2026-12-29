@@ -88,6 +88,8 @@ type siteYAML struct {
 	Log         *logYAML          `yaml:"log,omitempty"`
 	Uploads     *uploadsYAML      `yaml:"uploads,omitempty"`
 	Chargers    yaml.Node         `yaml:"chargers"`
+
+	refs references
 }
 
 type csmsYAML struct {
@@ -117,6 +119,8 @@ type entryYAML struct {
 	EV    string     `yaml:"ev,omitempty"`
 	CSMS  *csmsYAML  `yaml:"csms,omitempty"`
 	State *stateYAML `yaml:"state,omitempty"`
+	// OCPPConfig has environment references only.
+	OCPPConfig map[string]string `yaml:"ocppConfig,omitempty"`
 }
 
 // CreateSite writes a site file for the draft, and a Chargerfile for each of
@@ -209,7 +213,7 @@ func (f *siteYAML) encode() ([]byte, error) {
 	if err := root.Encode(f); err != nil {
 		return nil, err
 	}
-	escape(&root)
+	f.escape(&root)
 	var out bytes.Buffer
 	out.WriteString(schemaLine("site"))
 	enc := yaml.NewEncoder(&out)
@@ -220,15 +224,19 @@ func (f *siteYAML) encode() ([]byte, error) {
 	return out.Bytes(), enc.Close()
 }
 
-// escape makes every text of a site file literal, except for a password,
-// which is an environment reference.
-func escape(node *yaml.Node) {
+// escape makes every text of a site file literal, except for environment
+// references: a password, and what stands for another secret.
+func (f *siteYAML) escape(node *yaml.Node) {
+	if f.refs.has(node.Value) {
+		node.Style = yaml.DoubleQuotedStyle // The value stays a text.
+		return
+	}
 	node.Value = literal(node.Value)
 	for i, child := range node.Content {
 		if node.Kind == yaml.MappingNode && i%2 == 1 && node.Content[i-1].Value == "password" {
 			continue
 		}
-		escape(child)
+		f.escape(child)
 	}
 }
 

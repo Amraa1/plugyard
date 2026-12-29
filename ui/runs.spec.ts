@@ -95,3 +95,42 @@ test("a part of a scenario runs at its own speed and stops at the first failure"
   await expect(page.getByLabel("Speed")).toHaveValue("60")
   await page.screenshot({ path: "test-results/plan-run.png", fullPage: true })
 })
+
+test("a run waits for the plan of the site that was chosen last", async ({ page, plugyard }) => {
+  await openScenario(page, plugyard, "at: 0s, charger: CP-1, do: fault, kind: ground-failure")
+  const run = (site: string) => button(page, "Run on " + site)
+  await expect(run("North")).toHaveAttribute("aria-disabled", "false")
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/_ui/scenarios/preview", async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByLabel("Site", { exact: true }).selectOption("South")
+  await expect(run("South")).toHaveAttribute("aria-disabled", "true")
+  await expect(main(page).getByRole("columnheader", { name: /South/ })).toHaveCount(0)
+  answer()
+  await expect(run("South")).toHaveAttribute("aria-disabled", "false")
+  await expect(main(page).getByRole("columnheader", { name: /South/ })).toHaveCount(1)
+})
+
+// A browser allows a server few connections, which hidden tabs would use up.
+test("a hidden tab does not follow a run", async ({ page, plugyard }) => {
+  await openScenario(page, plugyard, "at: 0s, charger: CP-1, do: fault, kind: ground-failure", "at: 1h, charger: CP-1, do: clear")
+  const hide = (hidden: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  }, hidden)
+  const follows = (request: { url: () => string }) => /_ui\/runs\/North\/[^/]+$/.test(request.url())
+  await button(page, "Run on North").click()
+  await expect(main(page)).toContainText("1 of 2 steps done.")
+  const closed = page.waitForEvent("requestfailed", { predicate: follows, timeout: 5000 })
+  await hide(true)
+  await closed
+  await expect(main(page).getByRole("alert")).toHaveCount(0)
+  const [{ id }] = await listed(plugyard)
+  await plugyard.cli("scenario", "cancel", id)
+  await expect(main(page)).toContainText("1 of 2 steps done.")
+  await hide(false)
+  await expect(main(page)).toContainText("Cancelled. The site keeps running.")
+})

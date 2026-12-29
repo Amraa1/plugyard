@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
@@ -84,11 +86,11 @@ func (l *liveInventory) serveSaveAsFiles(w http.ResponseWriter, r *http.Request)
 		}
 		l.files.writing.Lock()
 		defer l.files.writing.Unlock()
-		path, undo, err := space.Rebuild(saved)
+		path, secrets, undo, err := space.Rebuild(saved)
 		if err != nil {
 			return nil, &operations.Error{Kind: operations.Conflict, Err: err}
 		}
-		def, err := rebuiltDefinition(path)
+		def, err := rebuiltDefinition(path, secrets)
 		if err == nil {
 			err = operations.AttachFile(ctx, dir, def, saved.Meta.File)
 		}
@@ -100,19 +102,26 @@ func (l *liveInventory) serveSaveAsFiles(w http.ResponseWriter, r *http.Request)
 		if passwords(saved) > 0 {
 			answer["passwordVariable"] = workspace.PasswordVariable
 		}
+		if len(secrets) > 0 {
+			answer["variables"] = slices.Sorted(maps.Keys(secrets))
+		}
 		return answer, nil
 	})
 }
 
 // rebuiltDefinition reads a file that was just written. Its passwords are not
 // known, only that there are some.
-func rebuiltDefinition(path string) (def operations.Definition, err error) {
+func rebuiltDefinition(path string, secrets map[string]string) (def operations.Definition, err error) {
 	text, err := os.ReadFile(path)
 	if err != nil {
 		return def, err
 	}
 	site, err := sitefile.Parse(text, filepath.Dir(path), func(name string) (string, bool) {
-		return "unknown", name == workspace.PasswordVariable
+		if name == workspace.PasswordVariable {
+			return "unknown", true
+		}
+		value, ok := secrets[name]
+		return value, ok
 	})
 	if err != nil {
 		return def, &operations.Error{Kind: operations.Conflict, Err: err}

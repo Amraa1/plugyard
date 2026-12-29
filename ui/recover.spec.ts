@@ -6,12 +6,12 @@ import { test, type Environment } from "./environment"
 const site = (page: Page, name: string) => page.locator("main").getByRole("listitem", { name, exact: true })
 
 // A site Yard whose folder has moved since it was brought up.
-async function moveYard(plugyard: Environment, password = "") {
+async function moveYard(plugyard: Environment, password = "", query = "") {
   const home = join(plugyard.dir, "home")
   await mkdir(join(home, "old"))
   await writeFile(join(home, "old", "Chargerfile"), await readFile(join(plugyard.dir, "Chargerfile"), "utf8"))
   await writeFile(join(home, "old", "site.yaml"), [
-    "# Mine", "name: Yard", `csms: { url: ws://localhost:9001/ocpp${password && ", password: " + password} }`, "chargers:",
+    "# Mine", "name: Yard", `csms: { url: "ws://localhost:9001/ocpp${query}"${password && ", password: " + password} }`, "chargers:",
     "  bay: { model: ./Chargerfile, id: 'BAY-{n}', count: 2, state: { connection: offline } }",
   ].join("\n"))
   await plugyard.cli("site", "up", "-f", join(home, "old", "site.yaml"), "--no-start")
@@ -45,7 +45,7 @@ test("a site whose folder moved keeps running and finds its file again", async (
 })
 
 test("lost files are written again without making up a password", async ({ page, plugyard }) => {
-  await moveYard(plugyard, "hunter2")
+  await moveYard(plugyard, "hunter2", "?token=hunter3")
   await page.getByRole("link", { name: "Files", exact: true }).click()
   await expect(site(page, "Yard")).toContainText("2 chargers need a password")
   await page.screenshot({ path: "test-results/recover.png", fullPage: true })
@@ -56,9 +56,11 @@ test("lost files are written again without making up a password", async ({ page,
   await site(page, "Yard").getByRole("button", { name: "Write the file of Yard again" }).click()
   await expect(page.getByText("The files of Yard are saved.")).toBeVisible()
   await expect(page.getByText("the file refers to PLUGYARD_CSMS_PASSWORD")).toBeVisible()
+  await expect(page.getByText("the file refers to PLUGYARD_CSMS_URL.")).toBeVisible()
   await expect(site(page, "Yard")).toContainText("PLUGYARD_CSMS_PASSWORD is not set")
   await page.screenshot({ path: "test-results/recover-written.png", fullPage: true })
   const text = await readFile(join(plugyard.dir, "home", "Plugyard", "sites", "Yard", "site.yaml"), "utf8")
   expect(text).toContain("password: ${PLUGYARD_CSMS_PASSWORD}")
-  expect(text).not.toContain("hunter2")
+  expect(text).toContain("${PLUGYARD_CSMS_URL}")
+  expect(text).not.toContain("hunter")
 })

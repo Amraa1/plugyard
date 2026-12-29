@@ -124,15 +124,18 @@ export function RunView({ site, id, onClose, onExpired }: { site: string; id: st
   const [cancelling, setCancelling] = useState(false)
   const route = `/_ui/runs/${encodeURIComponent(site)}/${encodeURIComponent(id)}`
   useEffect(() => {
-    const controller = new AbortController()
+    let controller = new AbortController()
+    let ended = false
     async function follow() {
-      let ended = false
-      while (!ended && !controller.signal.aborted) {
+      controller.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      while (!ended && !signal.aborted) {
         // The stream tells everything from the start again.
         let seen: Step[] = []
         try {
           await managementStream(route, (event, data) => {
-            if (controller.signal.aborted) return
+            if (signal.aborted) return
             setLost(false)
             if (event === "step") seen = [...seen, data as Step]
             else {
@@ -140,18 +143,28 @@ export function RunView({ site, id, onClose, onExpired }: { site: string; id: st
               ended = (data as Run).status !== "running"
             }
             setSteps(seen)
-          }, controller.signal)
+          }, signal)
         } catch (error) {
-          if (controller.signal.aborted) return
+          if (signal.aborted) return
           if (error instanceof Error && error.message === "unauthorized") return onExpired()
         }
-        if (ended || controller.signal.aborted) return
+        if (ended || signal.aborted) return
         setLost(true)
         await new Promise((resolve) => setTimeout(resolve, interval))
       }
     }
-    void follow()
-    return () => controller.abort()
+    // A browser allows a server few connections, so a hidden tab gives its own
+    // back. The stream starts from the beginning again.
+    const visible = () => {
+      if (document.hidden) controller.abort()
+      else if (!ended) void follow()
+    }
+    if (!document.hidden) void follow()
+    document.addEventListener("visibilitychange", visible)
+    return () => {
+      controller.abort()
+      document.removeEventListener("visibilitychange", visible)
+    }
   }, [route, onExpired])
 
   const cancel = useCallback(async () => {

@@ -49,9 +49,16 @@ func (f *projectFiles) serveScenarios(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	listed := map[string]bool{}
+	for _, path := range paths {
+		listed[real(path)] = true
+	}
 	f.mu.Lock()
 	var opened []string
 	for path := range f.scenarios {
+		if listed[path] {
+			continue
+		}
 		opened = append(opened, path)
 	}
 	f.mu.Unlock()
@@ -115,11 +122,12 @@ func (f *projectFiles) serveOpenScenario(w http.ResponseWriter, r *http.Request)
 		writeFailure(w, refuse("%w", err))
 		return
 	}
+	// The workspace lists only its own folder of scenarios.
+	f.mu.Lock()
+	f.scenarios[real(path)] = true
+	f.mu.Unlock()
 	if !space.Contains(path) {
 		path = real(path)
-		f.mu.Lock()
-		f.scenarios[path] = true
-		f.mu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, describeScenario(space, path))
 }

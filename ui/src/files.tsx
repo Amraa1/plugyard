@@ -95,10 +95,11 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
     await read()
   }
   async function save(site: string) {
-    const saved = await run<{ file: string; passwordVariable?: string }>("save", { site }, refuse)
+    const saved = await run<{ file: string; passwordVariable?: string; variables?: string[] }>("save", { site }, refuse)
     if (!saved) return
     const password = saved.passwordVariable ? [format(text.setPassword, { variable: saved.passwordVariable })] : []
-    setReport({ ok: true, summary: format(text.saved, { site }), details: [saved.file, ...password] })
+    const secrets = saved.variables ? [format(text.setSecrets, { variables: saved.variables.join(", ") })] : []
+    setReport({ ok: true, summary: format(text.saved, { site }), details: [saved.file, ...password, ...secrets] })
     await read()
   }
   async function relink(site: string, path: string) {
