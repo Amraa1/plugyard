@@ -3,6 +3,7 @@ package control_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -372,6 +373,43 @@ func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	server.Close()
 	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Close left the socket file behind (Lstat: %v)", err)
+	}
+}
+
+// A busy computer can keep a running site from answering in time.
+func TestDiscoverKeepsTheSocketOfASlowSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	if clients := discover(t, dir); len(clients) != 0 {
+		t.Fatalf("Discover found %d sites that did not answer, want none", len(clients))
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("the socket of a running site is gone: %v", err)
+	}
+}
+
+func TestDiscoverRemovesTheSocketOfACrashedSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	listener.Close()
+
+	if _, err := control.Probe(ctx, dir, "depot"); !control.NobodyListens(err) {
+		t.Errorf("a probe of the dead socket says %v, want that nobody listens", err)
+	}
+	discover(t, dir)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the dead socket file is still there (Lstat: %v)", err)
 	}
 }
 
