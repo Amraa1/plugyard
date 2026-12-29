@@ -1201,10 +1201,10 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Save as files** writes the files of a saved site that has none. The files must declare exactly what is saved. The site keeps its state and may be running.
 - Mark a saved site whose file is gone, also when the site is down. Say that starting, stopping and restarting still use the saved settings, and that chargers with a password cannot start, since only the file had it. Offer two ways back:
   - **Find the file** uses the file that the user chooses, if it names the same site. It changes no setting. Other settings in the file wait to be [applied](#applying-a-site-file).
-  - **Write it again** does what Save as files does. Use the library models that declare the same, and write the others as Chargerfiles. Where a password belongs, write `${PLUGYARD_CSMS_PASSWORD}` and say so. Never make up a password. Comments and environment references of the lost file cannot be restored.
+  - **Write it again** does what Save as files does. Use the library models that declare the same, and write the others as Chargerfiles. Where a password belongs, write `${PLUGYARD_CSMS_PASSWORD}` and say so. Never make up a password. A CSMS address with a user name or a query, and an OCPP 1.6 configuration key that holds a secret, get a variable too, such as `${PLUGYARD_CSMS_URL}`. Name every variable to set. Other settings that came from a variable are written with the value they had. Comments and environment references of the lost file cannot be restored.
 - Never use either way for a site whose file still exists.
 - **Open folder** shows the folder in the system's file manager.
-- Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a resolved environment variable to a file.
+- Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a secret from an environment variable to a file.
 
 ### Editing a site file
 
@@ -1224,7 +1224,7 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 
 - Name the new chargers, the ones whose saved state is deleted or reset, and which settings change, of the site and of each charger. Never show a value, which could be a secret. Say that a changed password cannot be seen, since passwords are never saved.
 - Show the active transactions of a running site, live, and say that stopping ends them. Cancelling changes nothing.
-- Apply only what was reviewed. When the file, a model, the saved settings or whether the site runs has changed since, change nothing and show the review again. Find conflicts, such as a name in use, before the site stops.
+- Apply only what was reviewed. When the file, a password in it, a model, the saved settings or whether the site runs has changed since, change nothing and show the review again. Find conflicts, such as a name in use, before the site stops.
 - Say when the site was last brought up from another file, and when the file has a new site name, which creates another site.
 - Starting a site restores its saved settings and never reads the changes in its file. Say so in the review.
 
@@ -1241,18 +1241,18 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 
 ### Scenarios in the Web UI
 
-**Scenarios** lists the scenario files in the `scenarios/` folder of the [workspace](#project-files) and the ones the user opened elsewhere.
+**Scenarios** lists the scenario files in the `scenarios/` folder of the [workspace](#project-files) and the ones the user opened elsewhere, also in another folder of the workspace.
 
-- **New scenario** asks for a name and starts with one short charging session on every charger. Never write over a file.
+- **New scenario** asks for a name and starts with one short transaction on every charger. Never write over a file.
 - A scenario elsewhere can be used after the user opens it, until the Web UI stops. Edit it in place, or import a copy as it is. Do not open a file that has no steps.
 - Edit a scenario as YAML, with the checks and the review of the [site file editor](#editing-a-site-file). Show each mistake with its line. The scenario stays open after it is saved.
 - **Plan** shows what the text would do, saved or not: each step's scenario time, the real time it runs after, its action, and the chargers it matches in one selected site, running or stopped. Mark a step that matches none. Choose the only running site at first.
 - The plan takes the site's speed, or a speed of its own, and a range of steps. A part starts at once, as `--from` and `--to` do.
 - Checking and planning send nothing to a charger.
-- **Run** carries out what the plan shows, also when the text is not saved yet, against the selected site, which must be running. It can stop at the first step that fails. Say when the text is unsaved. Only a saved text has a command that does the same.
+- **Run** carries out what the plan shows, also when the text is not saved yet, against the selected site, which must be running. Wait for the plan of that site first. It can stop at the first step that fails. Say when the text is unsaved. Only a saved text has a command that does the same.
 - **Runs** lists the runs of every running site, active ones first, whichever interface started them. Read them every 2 seconds while the page is visible. A site that does not answer hides only its own runs.
 - Opening a run shows its steps with one result per charger from the beginning, and follows it live. Show the failures first when a step has more than 5 results.
-- **Cancel run** ends a run before its next step, as `scenario cancel` does. Say that what was sent is not undone. Closing the run, the tab or the Web UI does not affect it.
+- **Cancel run** ends a run before its next step, as `scenario cancel` does. Say that what was sent is not undone. Closing the run, the tab or the Web UI does not affect it. A hidden tab stops following and catches up when it is shown again.
 
 ### Overview inventory
 

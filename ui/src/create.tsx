@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -40,14 +40,14 @@ export function post(path: string, body: unknown, signal?: AbortSignal) {
 
 // useModels reads the models that a charger can have.
 export function useModels(onExpired: () => void) {
-  const [models, setModels] = useState<Model[]>([])
+  const [all, setAll] = useState<Model[]>()
   const [failed, setFailed] = useState(false)
   async function read() {
     try {
       const response = await managementRequest("/_ui/models")
       if (response.status === 401 || response.status === 403) return onExpired()
       if (!response.ok) throw Error()
-      setModels((await response.json() as Model[]).filter((model) => !model.problem))
+      setAll(await response.json())
       setFailed(false)
     } catch {
       setFailed(true)
@@ -62,7 +62,10 @@ export function useModels(onExpired: () => void) {
       </Button>
     </div>
   )
-  return { models, problem }
+  const models = useMemo(() => (all ?? []).filter((model) => !model.problem), [all])
+  // A model that is broken has users too. They are unknown until it is read.
+  const usersOf = (path: string) => all && (all.find((model) => model.path === path)?.usedBy ?? [])
+  return { models, usersOf, problem }
 }
 
 // ModelSelect lists the models of the preferred protocol version first.

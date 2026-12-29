@@ -20,7 +20,7 @@ _Avoid_: Model file, definition file
 The collection of charger models a user can choose from and reuse across sites.
 
 **Workspace**:
-The user's chosen home for site definitions and charger models created through the Web UI. A site can also belong to an external project.
+The user's chosen home for site definitions, charger models and scenarios created through the Web UI. A site can also belong to an external project.
 
 **Site**:
 A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.

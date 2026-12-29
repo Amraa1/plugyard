@@ -55,7 +55,7 @@ export function Apply({ path, sites, onDone, onExpired, onClose }: {
       if (response.status === 401 || response.status === 403) return void onExpired()
       const answer = await response.json()
       if (response.ok) return answer as T
-      setFailure(answer.message)
+      setFailure(answer.message ?? messages.files.nameTaken)
     } catch {
       setFailure(route === "apply" ? text.unconfirmed : messages.files.unreachable)
     }
@@ -116,6 +116,7 @@ export function Apply({ path, sites, onDone, onExpired, onClose }: {
                 </ul>
               </div>
             ) : <p>{text.same}</p>}
+            <p className="text-muted-foreground">{text.passwords}</p>
             {review.running && (
               <div role="group" aria-label={text.transactions}>
                 <p role="status" className={charging.length ? "font-medium text-warning" : ""}>

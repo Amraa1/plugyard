@@ -139,3 +139,20 @@ func TestAChargerfileIsUpdatedOrSavedAsANewModel(t *testing.T) {
 		t.Errorf("the updated model:\n%s", text)
 	}
 }
+
+func TestANewPasswordNeedsAnotherReview(t *testing.T) {
+	b, _ := lifecycleTab(t)
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "Chargerfile"), chargerfile)
+	text := "name: Yard\ncsms: { url: \"ws://localhost:1\", password: hunter2 }\nchargers:\n" +
+		"  a: { model: ./Chargerfile, id: A, state: { connection: stopped } }\n"
+	path := put(t, filepath.Join(dir, "site.yaml"), text)
+	at := `{"path":` + quote(path)
+	b.send("/_ui/files/open", at+`}`, http.StatusOK)
+	b.send("/_ui/files/add", at+`,"start":false}`, http.StatusOK)
+	token := b.send("/_ui/files/review", at+`}`, http.StatusOK)["token"].(string)
+	put(t, path, strings.Replace(text, "hunter2", "hunter3", 1))
+	if got := b.send("/_ui/files/apply", at+`,"token":`+quote(token)+`}`, http.StatusOK); got["result"] != "outdated" {
+		t.Errorf("a password changed after the review: %v", got)
+	}
+}

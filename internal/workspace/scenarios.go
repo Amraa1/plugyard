@@ -53,7 +53,7 @@ func ReadScenario(path string) ([]byte, error) {
 	return text, nil
 }
 
-// NewScenario is the text a scenario starts from: one short charging session
+// NewScenario is the text a scenario starts from: one short transaction
 // on every charger of the site it runs against.
 func NewScenario(name string) []byte {
 	quoted, _ := yaml.Marshal(name)

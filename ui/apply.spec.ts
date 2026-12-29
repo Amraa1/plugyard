@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test"
-import { readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { connector, fact, open, press } from "./drive"
 import { test } from "./environment"
@@ -128,4 +128,40 @@ test("a shared model is updated for its sites, or kept and saved as a new one", 
   const review = page.getByRole("dialog", { name: "Apply the file of West?" })
   await expect(review).toContainText("Changed: model")
   await expect(review.getByRole("button", { name: "Apply and start" })).toBeVisible()
+})
+
+test("a name that another site has is explained, and nothing is applied", async ({ page, plugyard }) => {
+  const file = join(plugyard.dir, "Lobby.yaml")
+  const text = ["name: Lobby", "csms: { url: ws://localhost:9001 }", "chargers:", "  a: { model: ./Chargerfile, id: L-1, name: lobby, state: { connection: offline } }"].join("\n")
+  await writeFile(file, text)
+  await plugyard.cli("site", "up", "-f", file, "--no-start")
+  await writeFile(file, text.replace("name: Lobby", "name: Foyer"))
+  await visit(page, "Files")
+  await row(page, "Lobby").getByRole("button", { name: "Open" }).click()
+  await button(page, "Apply the file of Foyer").click()
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Another charger has a name that this file gives.")
+})
+
+test("a broken shared model still names the sites that use it", async ({ page, plugyard }) => {
+  const space = join(plugyard.dir, "home", "Plugyard")
+  const good = await readFile(join(plugyard.dir, "Chargerfile"), "utf8")
+  await mkdir(join(space, "models"), { recursive: true })
+  await writeFile(join(space, "models", "duo.yaml"), good)
+  for (const name of ["East", "West"]) {
+    await mkdir(join(space, "sites", name), { recursive: true })
+    await writeFile(join(space, "sites", name, "site.yaml"), [
+      "name: " + name, "csms: { url: ws://localhost:9001 }", "chargers:", `  a: { model: ../../models/duo.yaml, id: ${name} }`].join("\n"))
+  }
+  await writeFile(join(space, "models", "duo.yaml"), good + "\nunknownSetting: 1\n")
+  await visit(page, "Models")
+  await main(page).getByRole("button", { name: /^Edit duo/ }).click()
+  const code = main(page).getByRole("textbox", { name: "Chargerfile" })
+  await expect(code).toContainText("unknownSetting")
+  await code.click()
+  await page.keyboard.press("ControlOrMeta+a")
+  await page.keyboard.press("Backspace")
+  await page.keyboard.insertText(good)
+  await expect(button(page, "Review changes")).toHaveAttribute("aria-disabled", "false")
+  await button(page, "Review changes").click()
+  await expect(page.getByRole("dialog", { name: "Save these changes?" })).toContainText("Sites that use this model: East, West")
 })

@@ -89,3 +89,20 @@ func TestAPreviewMatchesOneSiteAndSendsNothing(t *testing.T) {
 	b.send("/_ui/scenarios/preview", `{"path":`+quote(path)+`,"text":"name: a","site":"Yard"}`, http.StatusUnprocessableEntity)
 	b.send("/_ui/scenarios/preview", `{"path":`+quote(path)+`,"text":`+quote(rush)+`,"site":"Gone"}`, http.StatusNotFound)
 }
+
+func TestAnOpenedScenarioIsListedWhereverItIs(t *testing.T) {
+	b, _ := lifecycleTab(t)
+	space := b.files()["workspace"].(string)
+	nested := put(t, filepath.Join(space, "sites", "Yard", "rush.yaml"), rush)
+	listed := put(t, filepath.Join(space, "scenarios", "night.yaml"), rush)
+	for _, path := range []string{nested, listed} {
+		b.send("/_ui/scenarios/open", `{"path":`+quote(path)+`}`, http.StatusOK)
+	}
+	var names []string
+	for _, s := range b.scenarios() {
+		names = append(names, filepath.Base(s.(map[string]any)["path"].(string)))
+	}
+	if strings.Join(names, " ") != "night.yaml rush.yaml" {
+		t.Errorf("listed: %v", names)
+	}
+}

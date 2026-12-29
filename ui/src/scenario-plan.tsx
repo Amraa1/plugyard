@@ -45,8 +45,8 @@ export function Plan({ path, source, saved, sites: all, options, setOptions, onS
   const site = sites.find((site) => site.name === name)
   const [preview, setPreview] = useState<Preview>()
   const [failure, setFailure] = useState("")
-  // planned is the text that the preview is of.
-  const [planned, setPlanned] = useState<string>()
+  // planned is the text and the site that the preview is of.
+  const [planned, setPlanned] = useState<{ source: string; target: string }>()
   const [starting, setStarting] = useState(false)
   const [refused, setRefused] = useState("")
   const sending = useRef(false)
@@ -63,7 +63,7 @@ export function Plan({ path, source, saved, sites: all, options, setOptions, onS
         const body = await response.json()
         if (controller.signal.aborted) return
         setPreview(response.ok ? body : undefined)
-        setPlanned(source)
+        setPlanned({ source, target })
         setFailure(response.ok ? "" : response.status === 422 ? text.mistakes : body.message)
       } catch {
         if (!controller.signal.aborted) setFailure(messages.editor.unreachable)
@@ -85,12 +85,12 @@ export function Plan({ path, source, saved, sites: all, options, setOptions, onS
   // A part starts at once, without the wait before its first step.
   const base = picked.length && (first.trim() || last.trim()) ? picked[0].at : 0
   const length = picked.length ? picked[picked.length - 1].at - base : 0
-  const matched = !!site && Object.keys(preview?.matches ?? {}).length > 0
+  const matched = !!site && planned?.target === target && Object.keys(preview?.matches ?? {}).length > 0
   const unmatched = matched ? picked.filter((step) => !preview!.matches[step.charger]?.chargers.length).length : 0
 
   // What is started is what the plan shows.
   const blocked = !site ? text.needSite : site.status !== "running" ? format(text.needRunning, { site: site.name })
-    : !picked.length || badSpeed || failure || planned !== source ? text.needPlan : ""
+    : !picked.length || badSpeed || failure || planned?.source !== source || planned.target !== target ? text.needPlan : ""
   async function start() {
     // A state change shows only after a render, too late for a double click.
     if (blocked || sending.current) return

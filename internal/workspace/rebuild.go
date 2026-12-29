@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,9 +26,68 @@ import (
 // where a password belongs. Passwords are never saved, so it cannot have them.
 const PasswordVariable = "PLUGYARD_CSMS_PASSWORD"
 
+// The variables that a rebuilt site file names for a CSMS address with a
+// secret in it, and for a secret OCPP configuration key.
+const (
+	addressVariable = "PLUGYARD_CSMS_URL"
+	keyVariable     = "PLUGYARD_OCPP_"
+)
+
+// references are the environment variables that stand for the secrets of a
+// site, with their values. The saved settings do not tell which ones came
+// from a variable, so none is written to a file.
+type references map[string]string
+
+// to returns a reference to a variable with the given value. Another value
+// under the same name gets a number.
+func (r references) to(name, value string) string {
+	for n := 1; ; n++ {
+		numbered := name
+		if n > 1 {
+			numbered += "_" + strconv.Itoa(n)
+		}
+		if have, taken := r[numbered]; !taken || have == value {
+			r[numbered] = value
+			return "${" + numbered + "}"
+		}
+	}
+}
+
+// has reports whether text is a reference that to returned.
+func (r references) has(text string) bool {
+	name, ok := strings.CutPrefix(text, "${")
+	if !ok {
+		return false
+	}
+	_, known := r[strings.TrimSuffix(name, "}")]
+	return known && strings.HasSuffix(name, "}")
+}
+
+var notInVariable = regexp.MustCompile(`[^A-Z0-9]+`)
+
+// keys takes the secret configuration keys out of a model, since a Chargerfile
+// has no references. The site file sets them for the charger instead.
+func (r references) keys(m *model.Model) (*model.Model, map[string]string) {
+	var secret map[string]string
+	for _, key := range slices.Sorted(maps.Keys(m.OCPPConfig)) {
+		if value := m.OCPPConfig[key]; value != "" && SecretName.MatchString(key) {
+			if secret == nil {
+				without := *m
+				without.OCPPConfig = maps.Clone(m.OCPPConfig)
+				m, secret = &without, map[string]string{}
+			}
+			delete(m.OCPPConfig, key)
+			secret[key] = r.to(keyVariable+notInVariable.ReplaceAllString(strings.ToUpper(key), "_"), value)
+		}
+	}
+	return m, secret
+}
+
 // Rebuild writes the files of a saved site from its saved settings, as
 // CreateSite does for a new one. The caller checks that they say the same.
-func (w Workspace) Rebuild(saved store.Site) (path string, undo func(), err error) {
+// secrets has the values of the environment variables that the site file
+// refers to, except for the password, which is not saved.
+func (w Workspace) Rebuild(saved store.Site) (path string, secrets map[string]string, undo func(), err error) {
 	files := &written{}
 	defer func() {
 		if err != nil {
@@ -36,6 +98,7 @@ func (w Workspace) Rebuild(saved store.Site) (path string, undo func(), err erro
 		Name:        saved.Meta.Name,
 		ConnectRate: saved.Meta.ConnectRate,
 		Chargers:    yaml.Node{Kind: yaml.MappingNode},
+		refs:        references{},
 	}
 	if saved.Meta.Speed != 1 {
 		site.Speed = saved.Meta.Speed
@@ -64,37 +127,45 @@ func (w Workspace) Rebuild(saved store.Site) (path string, undo func(), err erro
 		shared = shared && csmsOf(c.Spec) == csmsOf(saved.Chargers[0].Spec)
 	}
 	if shared && len(saved.Chargers) > 0 {
-		csms := csmsOf(saved.Chargers[0].Spec)
+		csms := site.refs.csms(saved.Chargers[0].Spec)
 		site.CSMS = &csms
 	}
 	models, err := w.knownModels()
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	var entries []*entryYAML
 	alike := map[string]*entryYAML{}
 	for _, c := range saved.Chargers {
+		var ocppConfig map[string]string
 		key, err := json.Marshal(c.Spec.Model)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		known, ok := models[string(key)]
 		if !ok {
-			text, err := RebuildModel(c.Spec.Model)
-			if err != nil {
-				return "", nil, fmt.Errorf("charger %q: %w", c.ID, err)
+			var m *model.Model
+			m, ocppConfig = site.refs.keys(c.Spec.Model)
+			if key, err = json.Marshal(m); err != nil {
+				return "", nil, nil, err
 			}
-			known = knownModel{name: folderName(c.Spec.Model.Name) + ".yaml", text: text}
+			if known, ok = models[string(key)]; !ok {
+				text, err := RebuildModel(m)
+				if err != nil {
+					return "", nil, nil, fmt.Errorf("charger %q: %w", c.ID, err)
+				}
+				known = knownModel{name: folderName(m.Name) + ".yaml", text: text}
+			}
 		}
 		if known.path == "" {
 			if known.path, err = w.addModel(files, known.name, known.text); err != nil {
-				return "", nil, err
+				return "", nil, nil, err
 			}
 			models[string(key)] = known
 		}
-		entry := entryYAML{Model: "../../models/" + filepath.Base(known.path), EV: c.Spec.EV, State: writeState(c.Spec.Declared, c.Spec.Model)}
+		entry := entryYAML{Model: "../../models/" + filepath.Base(known.path), EV: c.Spec.EV, OCPPConfig: ocppConfig, State: writeState(c.Spec.Declared, c.Spec.Model)}
 		if !shared {
-			csms := csmsOf(c.Spec)
+			csms := site.refs.csms(c.Spec)
 			entry.CSMS = &csms
 		}
 		// A name that the user gave stays in the file, which can give one
@@ -104,7 +175,7 @@ func (w Workspace) Rebuild(saved store.Site) (path string, undo func(), err erro
 		}
 		same, err := yaml.Marshal(entry)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		if alike[string(same)] == nil {
 			alike[string(same)] = &entry
@@ -114,17 +185,26 @@ func (w Workspace) Rebuild(saved store.Site) (path string, undo func(), err erro
 	}
 	for _, entry := range entries {
 		if err := site.add(*entry); err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 	}
 	text, err := site.encode()
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	if path, err = w.addSite(files, saved.Meta.Name, text, 0o644, false); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return path, files.undo, nil
+	return path, site.refs, files.undo, nil
+}
+
+// csms is csmsOf, with a reference for an address that holds a secret.
+func (r references) csms(spec store.Spec) csmsYAML {
+	csms := csmsOf(spec)
+	if secretURL.MatchString(csms.URL) {
+		csms.URL = r.to(addressVariable, csms.URL)
+	}
+	return csms
 }
 
 func csmsOf(spec store.Spec) csmsYAML {
