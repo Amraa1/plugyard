@@ -23,9 +23,10 @@ case "$(uname -s)" in
     exe="$folder/plugyard.exe"
     setup="$files/plugyard_windows_${arch}_setup.exe"
     key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Plugyard'
+    # -Wait would also wait for the site and the Web UI that it starts again.
     install() {
       SETUP="$(cygpath -w "$setup")" ARGS="/S $1 /D=$(cygpath -w "$folder")" \
-        powershell.exe -NoProfile -Command 'exit (Start-Process $env:SETUP $env:ARGS -Wait -PassThru).ExitCode'
+        powershell.exe -NoProfile -Command '$p = Start-Process $env:SETUP $env:ARGS -PassThru; $null = $p.Handle; $p.WaitForExit(); exit $p.ExitCode'
     }
     shortcut="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Plugyard.lnk"
     launcher() { [ -f "$shortcut" ] && MSYS2_ARG_CONV_EXCL='*' reg query "$key" >/dev/null 2>&1; }
