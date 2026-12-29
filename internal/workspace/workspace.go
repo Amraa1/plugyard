@@ -80,23 +80,43 @@ func (s Source) key() string {
 }
 
 type siteYAML struct {
-	Name     string    `yaml:"name"`
-	CSMS     csmsYAML  `yaml:"csms"`
-	Speed    float64   `yaml:"speed,omitempty"`
-	Chargers yaml.Node `yaml:"chargers"`
+	Name        string            `yaml:"name"`
+	CSMS        *csmsYAML         `yaml:"csms,omitempty"`
+	Speed       float64           `yaml:"speed,omitempty"`
+	ConnectRate float64           `yaml:"connectRate,omitempty"`
+	EVs         map[string]evYAML `yaml:"evs,omitempty"`
+	Log         *logYAML          `yaml:"log,omitempty"`
+	Uploads     *uploadsYAML      `yaml:"uploads,omitempty"`
+	Chargers    yaml.Node         `yaml:"chargers"`
 }
 
 type csmsYAML struct {
-	URL                string `yaml:"url"`
+	URL string `yaml:"url"`
+	// Password is an environment reference, never a password.
+	Password           string `yaml:"password,omitempty"`
 	InsecureSkipVerify bool   `yaml:"insecureSkipVerify,omitempty"`
 }
 
+type logYAML struct {
+	MaxSize string `yaml:"maxSize,omitempty"`
+	Files   int    `yaml:"files,omitempty"`
+}
+
+type uploadsYAML struct {
+	Allow              []string `yaml:"allow"`
+	InsecureSkipVerify bool     `yaml:"insecureSkipVerify,omitempty"`
+}
+
 type entryYAML struct {
-	Model string   `yaml:"model"`
-	ID    string   `yaml:"id,omitempty"`
-	Count int      `yaml:"count,omitempty"`
-	Start *int     `yaml:"start,omitempty"`
-	IDs   []string `yaml:"ids,omitempty"`
+	Model string     `yaml:"model"`
+	Name  string     `yaml:"name,omitempty"`
+	ID    string     `yaml:"id,omitempty"`
+	Count int        `yaml:"count,omitempty"`
+	Start *int       `yaml:"start,omitempty"`
+	IDs   []string   `yaml:"ids,omitempty"`
+	EV    string     `yaml:"ev,omitempty"`
+	CSMS  *csmsYAML  `yaml:"csms,omitempty"`
+	State *stateYAML `yaml:"state,omitempty"`
 }
 
 // CreateSite writes a site file for the draft, and a Chargerfile for each of
@@ -131,7 +151,7 @@ func (w Workspace) CreateSite(draft Draft) (path string, undo func(), err error)
 		refs[key] = at
 	}
 	// A site folder is two levels below the workspace.
-	text, err := draft.render(func(s Source) string { return literal("../../models/" + filepath.Base(refs[s.key()])) })
+	text, err := draft.render(func(s Source) string { return "../../models/" + filepath.Base(refs[s.key()]) })
 	if err != nil {
 		return "", nil, err
 	}
@@ -152,39 +172,64 @@ func literal(value string) string { return strings.ReplaceAll(value, "$", "$$") 
 
 func (d Draft) render(modelRef func(Source) string) ([]byte, error) {
 	file := siteYAML{
-		Name:     literal(d.Name),
-		CSMS:     csmsYAML{URL: literal(d.CSMSURL), InsecureSkipVerify: d.InsecureSkipVerify},
+		Name:     d.Name,
+		CSMS:     &csmsYAML{URL: d.CSMSURL, InsecureSkipVerify: d.InsecureSkipVerify},
 		Chargers: yaml.Node{Kind: yaml.MappingNode},
 	}
 	if d.Speed != 1 {
 		file.Speed = d.Speed
 	}
-	for i, g := range d.Groups {
-		entry := entryYAML{Model: modelRef(g.Model), ID: literal(g.ID)}
-		for _, id := range g.IDs {
-			entry.IDs = append(entry.IDs, literal(id))
-		}
+	for _, g := range d.Groups {
+		entry := entryYAML{Model: modelRef(g.Model), ID: g.ID, IDs: g.IDs}
 		if len(g.IDs) == 0 && strings.Contains(g.ID, "{") {
 			entry.Count = g.Count
 			if g.Start != 1 {
 				entry.Start = &g.Start
 			}
 		}
-		var value yaml.Node
-		if err := value.Encode(entry); err != nil {
+		if err := file.add(entry); err != nil {
 			return nil, err
 		}
-		file.Chargers.Content = append(file.Chargers.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Value: fmt.Sprintf("group-%d", i+1)}, &value)
 	}
+	return file.encode()
+}
+
+func (f *siteYAML) add(entry entryYAML) error {
+	var value yaml.Node
+	if err := value.Encode(entry); err != nil {
+		return err
+	}
+	f.Chargers.Content = append(f.Chargers.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Value: fmt.Sprintf("group-%d", len(f.Chargers.Content)/2+1)}, &value)
+	return nil
+}
+
+func (f *siteYAML) encode() ([]byte, error) {
+	var root yaml.Node
+	if err := root.Encode(f); err != nil {
+		return nil, err
+	}
+	escape(&root)
 	var out bytes.Buffer
 	out.WriteString(schemaLine("site"))
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
-	if err := enc.Encode(file); err != nil {
+	if err := enc.Encode(&root); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), enc.Close()
+}
+
+// escape makes every text of a site file literal, except for a password,
+// which is an environment reference.
+func escape(node *yaml.Node) {
+	node.Value = literal(node.Value)
+	for i, child := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 1 && node.Content[i-1].Value == "password" {
+			continue
+		}
+		escape(child)
+	}
 }
 
 // addModel returns the path of a file in models with the given text. A file

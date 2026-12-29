@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 var valid = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -39,6 +41,12 @@ func Generate(taken func(string) bool) string {
 			return name
 		}
 	}
+}
+
+// Generated reports whether a name looks like one that Generate made up.
+func Generated(name string) bool {
+	adjective, noun, ok := strings.Cut(strings.TrimRight(name, "0123456789"), "_")
+	return ok && slices.Contains(adjectives, adjective) && slices.Contains(nouns, noun)
 }
 
 func random() string {

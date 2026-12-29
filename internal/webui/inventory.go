@@ -74,6 +74,7 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/files/apply", live.serveApply)
 	mux.HandleFunc("POST /_ui/files/copy", live.files.serveCopyModel)
 	mux.HandleFunc("POST /_ui/files/save", live.serveSaveAsFiles)
+	mux.HandleFunc("POST /_ui/files/relink", live.serveRelink)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
