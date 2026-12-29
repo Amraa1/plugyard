@@ -132,7 +132,7 @@ func newScenarioRun() *cobra.Command {
 			}
 
 			flags := cmd.Flags()
-			steps, partial := sc.Steps, false
+			steps, base := sc.Steps, time.Duration(0)
 			switch {
 			case flags.Changed("step") && (flags.Changed("from") || flags.Changed("to")):
 				return &UsageError{Err: errors.New("give either --step, or --from and --to, not both")}
@@ -146,10 +146,9 @@ func newScenarioRun() *cobra.Command {
 				if !flags.Changed("to") && !flags.Changed("step") {
 					to = len(sc.Steps)
 				}
-				if from < 1 || to > len(sc.Steps) || from > to {
-					return &UsageError{Err: fmt.Errorf("the scenario has steps 1 to %d; steps %d to %d cannot be run", len(sc.Steps), from, to)}
+				if steps, base, err = sc.Part(from, to); err != nil {
+					return &UsageError{Err: err}
 				}
-				steps, partial = sc.Steps[from-1:to], true
 			}
 			if flags.Changed("speed") && speed <= 0 {
 				return &UsageError{Err: errors.New("--speed must be above 0")}
@@ -165,11 +164,6 @@ func newScenarioRun() *cobra.Command {
 				if speed <= 0 {
 					speed = 1
 				}
-			}
-			// A part of a scenario starts at once.
-			base := time.Duration(0)
-			if partial {
-				base = steps[0].At
 			}
 			w, err := operations.Open(ctx, site.Site)
 			if err != nil {

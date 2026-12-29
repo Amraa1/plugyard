@@ -13,6 +13,8 @@ export type Environment = {
   dir: string
   cli: (...args: string[]) => Promise<string>
   ps: () => Promise<Record<string, string>>
+  // restartUI quits the Web UI, and opens a new one after meanwhile.
+  restartUI: (meanwhile?: () => Promise<void>) => Promise<void>
 }
 
 // Two sites that both have CP-1 and CP-2, offline so that they need no CSMS.
@@ -74,19 +76,32 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
       ].join("\n"))
       await cli("site", "up", "-f", file, "--no-start")
     }
-    const server = spawn(exe, ["ui", "--no-open"], { env })
-    const exited = once(server, "exit")
-    let output = ""
-    for (const stream of [server.stdout, server.stderr]) stream.on("data", (data) => (output += data))
-    await expect.poll(() => output).toMatch(/file:\/\/\S+\.html/)
+    // launch starts the Web UI and opens it, and answers with how to quit it.
+    const launch = async () => {
+      const server = spawn(exe, ["ui", "--no-open"], { env })
+      const exited = once(server, "exit")
+      let output = ""
+      for (const stream of [server.stdout, server.stderr]) stream.on("data", (data) => (output += data))
+      await expect.poll(() => output).toMatch(/file:\/\/\S+\.html/)
+      await page.goto(output.match(/file:\/\/\S+\.html/)![0])
+      return async () => {
+        if (server.exitCode === null) server.kill()
+        await exited
+      }
+    }
     const violations: string[] = []
     page.on("console", (message) => {
       if (/content security policy/i.test(message.text())) violations.push(message.text())
     })
-    await page.goto(output.match(/file:\/\/\S+\.html/)![0])
+    let quit = await launch()
     try {
       await use({
         dir, cli,
+        restartUI: async (meanwhile) => {
+          await quit()
+          await meanwhile?.()
+          quit = await launch()
+        },
         // The state of every charger, by site and charge point ID.
         ps: async () => Object.fromEntries((await cli("ps", "-a", "--format", "json")).trim().split("\n")
           .filter(Boolean).map((line) => JSON.parse(line)).map((c) => [c.site + "/" + c.chargePointId, c.state])),
@@ -96,8 +111,7 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
       await page.close()
       const left = (await cli("ps", "--format", "json")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line).site)
       await Promise.all([...new Set(left)].map((site) => cli("site", "stop", "-s", site).catch(() => {})))
-      if (server.exitCode === null) server.kill()
-      await exited
+      await quit()
       await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   },

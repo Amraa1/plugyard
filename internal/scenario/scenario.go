@@ -49,6 +49,15 @@ func (s *Scenario) Duration() time.Duration {
 	return s.Steps[len(s.Steps)-1].At
 }
 
+// Part returns the steps from one number to another, and the time at which a
+// run of them starts: that of its first step, without the wait before it.
+func (s *Scenario) Part(from, to int) ([]Step, time.Duration, error) {
+	if from < 1 || to > len(s.Steps) || from > to {
+		return nil, 0, fmt.Errorf("the scenario has steps 1 to %d; steps %d to %d cannot be run", len(s.Steps), from, to)
+	}
+	return s.Steps[from-1 : to], s.Steps[from-1].At, nil
+}
+
 type file struct {
 	Name  string     `yaml:"name"`
 	Steps []fileStep `yaml:"steps"`

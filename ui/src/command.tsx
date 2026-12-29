@@ -70,6 +70,17 @@ export function applyCommands(site: string, path: string, running: boolean, lose
   return [...(running ? [siteCommand("stop", site, false)] : []), line("site", "up", "-d", "-f", path, loses && "-y")]
 }
 
+// scenarioCommand reproduces a run of a scenario file.
+export function scenarioCommand(path: string, site: string, { speed, from, to, failFast }: { speed: string; from: string; to: string; failFast: boolean }) {
+  const flag = (name: string, value: string) => (value.trim() ? [name, value.trim()] : [])
+  return line("scenario", "run", path, "-s", site, ...flag("--speed", speed), ...flag("--from", from), ...flag("--to", to), failFast && "--fail-fast", "-d")
+}
+
+// runCommands follows a run and, while it is active, ends it.
+export function runCommands(id: string, active: boolean) {
+  return [line("scenario", "attach", id), ...(active ? [line("scenario", "cancel", id)] : [])]
+}
+
 export type NewCharger = { id: string; csmsUrl: string; name: string; speed: string; insecureSkipVerify: boolean }
 
 // runCommand reproduces the creation of a charger. It returns nothing for an

@@ -25,6 +25,11 @@ type process struct {
 	inspect  map[string]any
 	power    func(control.PowerRequest) []control.ExecResult
 	exec     func(control.ExecRequest) []control.ExecResult
+	speed    float64
+	// run is the run that was asked for, runs what the site lists and
+	// follow how its run r1 goes.
+	run          control.RunRequest
+	runs, follow string
 
 	mu    sync.Mutex
 	asked []string
@@ -65,7 +70,7 @@ func lifecycleTab(t *testing.T, sites ...*process) (tab, string) {
 func (p *process) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/info":
-		json.NewEncoder(w).Encode(control.Info{Site: p.name, Protocol: p.protocol, Chargers: 2})
+		json.NewEncoder(w).Encode(control.Info{Site: p.name, Protocol: p.protocol, Chargers: 2, Speed: p.speed})
 	case "/v1/chargers":
 		fmt.Fprintf(w, p.chargers, p.name)
 	case "/v1/inspect":
@@ -84,6 +89,20 @@ func (p *process) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.asked = append(p.asked, fmt.Sprintf("%s:%s:%d/%d:%s", req.Action, strings.Join(req.ChargePointIDs, "+"), req.EVSE, req.Connector, req.Tag))
 		p.mu.Unlock()
 		json.NewEncoder(w).Encode(p.exec(req))
+	case "/v1/runs":
+		if r.Method == http.MethodPost {
+			json.NewDecoder(r.Body).Decode(&p.run)
+			json.NewEncoder(w).Encode(control.Run{ID: "r1", Site: p.name, Scenario: p.run.Scenario, Status: control.RunActive, Speed: p.run.Speed})
+			return
+		}
+		fmt.Fprint(w, p.runs)
+	case "/v1/runs/r1":
+		fmt.Fprint(w, p.follow)
+	case "/v1/runs/r1/cancel":
+		p.asked = append(p.asked, "cancel r1")
+		fmt.Fprint(w, `{"id":"r1","status":"cancelled"}`)
+	case "/v1/runs/gone":
+		http.Error(w, control.ErrNoRun.Error(), http.StatusGone)
 	default:
 		http.NotFound(w, r)
 	}

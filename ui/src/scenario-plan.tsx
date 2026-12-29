@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { Play } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Commands, scenarioCommand } from "./command"
 import { post } from "./create"
 import type { Site } from "./inventory"
 import { format, messages } from "./messages"
+import { duration, type Run } from "./runs"
 
 const text = messages.scenarios
 
@@ -18,28 +23,33 @@ type Preview = {
   matches: Record<string, Match>
 }
 
-// duration writes milliseconds as in 1h 30m or 2.5s.
-export function duration(ms: number) {
-  const seconds = Math.round(ms) / 1000
-  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, +(seconds % 60).toFixed(3)]
-  return [hours && hours + "h", minutes && minutes + "m", rest && rest + "s"].filter(Boolean).join(" ") || "0s"
-}
+// Options are the choices for a run. Empty means that of the site, and the
+// first and last step.
+export type Options = { site?: string; speed: string; from: string; to: string; failFast: boolean }
+export const noOptions: Options = { speed: "", from: "", to: "", failFast: false }
 
 const plain = { autoComplete: "off", spellCheck: false }
 const usable = (site: Site) => site.status === "running" || site.status === "stopped"
 
-// Plan shows what an edited scenario would do to the chargers of one site. It
-// sends nothing to them.
-export function Plan({ path, source, sites: all, onExpired }: { path: string; source: string; sites: Site[]; onExpired: () => void }) {
+// Plan shows what an edited scenario would do to the chargers of one site, and
+// sends nothing to them before the user starts a run.
+export function Plan({ path, source, saved, sites: all, options, setOptions, onStarted, onExpired }: {
+  path: string; source: string; saved: boolean; sites: Site[]
+  options: Options; setOptions: (options: Options) => void; onStarted: (run: Run) => void; onExpired: () => void
+}) {
   const sites = all.filter(usable)
   const running = sites.filter((site) => site.status === "running")
-  const [chosen, setChosen] = useState<string>()
-  const name = chosen ?? (running.length === 1 ? running[0].name : "")
+  const { speed, from: first, to: last, failFast } = options
+  const set = (change: Partial<Options>) => setOptions({ ...options, ...change })
+  const name = options.site ?? (running.length === 1 ? running[0].name : "")
   const site = sites.find((site) => site.name === name)
-  const [speed, setSpeed] = useState("")
-  const [range, setRange] = useState({ from: "", to: "" })
   const [preview, setPreview] = useState<Preview>()
   const [failure, setFailure] = useState("")
+  // planned is the text that the preview is of.
+  const [planned, setPlanned] = useState<string>()
+  const [starting, setStarting] = useState(false)
+  const [refused, setRefused] = useState("")
+  const sending = useRef(false)
 
   // The matches change with the chargers of the site too.
   const known = site ? JSON.stringify(site.chargers.map(({ id, name }) => [id, name])) : ""
@@ -53,6 +63,7 @@ export function Plan({ path, source, sites: all, onExpired }: { path: string; so
         const body = await response.json()
         if (controller.signal.aborted) return
         setPreview(response.ok ? body : undefined)
+        setPlanned(source)
         setFailure(response.ok ? "" : response.status === 422 ? text.mistakes : body.message)
       } catch {
         if (!controller.signal.aborted) setFailure(messages.editor.unreachable)
@@ -66,16 +77,41 @@ export function Plan({ path, source, sites: all, onExpired }: { path: string; so
 
   const steps = preview?.steps ?? []
   const bound = (value: string, otherwise: number) => (value.trim() ? Number(value) : otherwise)
-  const [from, to] = [bound(range.from, 1), bound(range.to, steps.length)]
+  const [from, to] = [bound(first, 1), bound(last, steps.length)]
   const badRange = steps.length > 0 && !(Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to <= steps.length && from <= to)
   const rate = speed.trim() ? Number(speed) : site?.speed || 1
   const badSpeed = !(rate > 0 && Number.isFinite(rate))
   const picked = badRange ? [] : steps.slice(from - 1, to)
   // A part starts at once, without the wait before its first step.
-  const base = picked.length && (range.from.trim() || range.to.trim()) ? picked[0].at : 0
+  const base = picked.length && (first.trim() || last.trim()) ? picked[0].at : 0
   const length = picked.length ? picked[picked.length - 1].at - base : 0
   const matched = !!site && Object.keys(preview?.matches ?? {}).length > 0
   const unmatched = matched ? picked.filter((step) => !preview!.matches[step.charger]?.chargers.length).length : 0
+
+  // What is started is what the plan shows.
+  const blocked = !site ? text.needSite : site.status !== "running" ? format(text.needRunning, { site: site.name })
+    : !picked.length || badSpeed || failure || planned !== source ? text.needPlan : ""
+  async function start() {
+    // A state change shows only after a render, too late for a double click.
+    if (blocked || sending.current) return
+    sending.current = true
+    setStarting(true)
+    setRefused("")
+    try {
+      const response = await post("/_ui/runs", {
+        path, text: source, site: site!.name, speed: speed.trim() ? rate : 0, from: first.trim() ? from : 0, to: last.trim() ? to : 0, failFast,
+      })
+      if (response.status === 401 || response.status === 403) return onExpired()
+      const body = await response.json()
+      if (response.ok) onStarted(body)
+      else setRefused(body.message ?? text.mistakes)
+    } catch {
+      setRefused(messages.editor.unreachable)
+    } finally {
+      sending.current = false
+      setStarting(false)
+    }
+  }
 
   return (
     <Card className="min-w-0">
@@ -87,7 +123,7 @@ export function Plan({ path, source, sites: all, onExpired }: { path: string; so
         <FieldGroup className="flex-row flex-wrap items-start gap-4">
           <Field className="w-auto basis-full">
             <FieldLabel htmlFor="plan-site">{text.site}</FieldLabel>
-            <NativeSelect id="plan-site" value={site?.name ?? ""} onChange={(event) => setChosen(event.target.value)}>
+            <NativeSelect id="plan-site" value={site?.name ?? ""} onChange={(event) => set({ site: event.target.value })}>
               <NativeSelectOption value="">{sites.length ? text.chooseSite : text.noSites}</NativeSelectOption>
               {sites.map(({ ref, name, status }) => (
                 <NativeSelectOption key={ref} value={name}>{status === "running" ? name : format(text.stoppedSite, { site: name })}</NativeSelectOption>
@@ -97,14 +133,14 @@ export function Plan({ path, source, sites: all, onExpired }: { path: string; so
           <Field className="w-auto basis-40 grow" data-invalid={badSpeed}>
             <FieldLabel htmlFor="plan-speed">{text.speed}</FieldLabel>
             <Input id="plan-speed" {...plain} inputMode="decimal" placeholder={String(site?.speed || 1)} value={speed}
-              aria-invalid={badSpeed} aria-describedby="plan-speed-hint" onChange={(event) => setSpeed(event.target.value)} />
+              aria-invalid={badSpeed} aria-describedby="plan-speed-hint" onChange={(event) => set({ speed: event.target.value })} />
             <FieldDescription id="plan-speed-hint">{badSpeed ? text.badSpeed : text.speedHint}</FieldDescription>
           </Field>
           {(["from", "to"] as const).map((end) => (
             <Field key={end} className="w-auto basis-24 grow" data-invalid={badRange}>
               <FieldLabel htmlFor={"plan-" + end}>{text[end]}</FieldLabel>
-              <Input id={"plan-" + end} {...plain} inputMode="numeric" placeholder={end === "from" ? "1" : String(steps.length || "")} value={range[end]}
-                aria-invalid={badRange} aria-describedby="plan-range" onChange={(event) => setRange((previous) => ({ ...previous, [end]: event.target.value }))} />
+              <Input id={"plan-" + end} {...plain} inputMode="numeric" placeholder={end === "from" ? "1" : String(steps.length || "")} value={options[end]}
+                aria-invalid={badRange} aria-describedby="plan-range" onChange={(event) => set({ [end]: event.target.value })} />
             </Field>
           ))}
         </FieldGroup>
@@ -151,6 +187,18 @@ export function Plan({ path, source, sites: all, onExpired }: { path: string; so
             </table>
           </div>
         )}
+        <Field orientation="horizontal">
+          <Checkbox id="plan-fail-fast" checked={failFast} onCheckedChange={(checked) => set({ failFast: checked === true })} />
+          <FieldLabel htmlFor="plan-fail-fast">{text.failFast}</FieldLabel>
+        </Field>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Button type="button" aria-disabled={!!blocked || starting} aria-describedby="plan-blocked" className="aria-disabled:opacity-60" onClick={() => void start()}>
+            <Play data-icon="inline-start" />{site ? format(text.runOn, { site: site.name }) : text.run}
+          </Button>
+          <span id="plan-blocked" className="min-w-0 text-muted-foreground">{blocked || (saved ? "" : text.runsUnsaved)}</span>
+        </div>
+        {refused && <p role="alert" className="text-sm break-words text-destructive">{refused}</p>}
+        {!blocked && <Commands lines={saved ? [scenarioCommand(path, site!.name, options)] : []} note={saved ? undefined : text.saveFirst} />}
       </CardContent>
     </Card>
   )
