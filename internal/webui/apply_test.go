@@ -118,7 +118,7 @@ func TestAChargerfileIsUpdatedOrSavedAsANewModel(t *testing.T) {
 	version := opened["version"].(string)
 	next := strings.Replace(opened["text"].(string), "50kW", "60kW", 1)
 	body := func(text, more string) string {
-		return `{"path":` + quote(path) + `,"model":true,"text":` + quote(text) + `,"version":"` + version + `"` + more + `}`
+		return `{"path":` + quote(path) + `,"kind":"model","text":` + quote(text) + `,"version":"` + version + `"` + more + `}`
 	}
 
 	bad := b.send("/_ui/files/write", body(strings.Replace(next, "60kW", "60", 1), ""), http.StatusUnprocessableEntity)

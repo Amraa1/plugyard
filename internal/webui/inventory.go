@@ -26,7 +26,7 @@ import (
 func Management(prefs *Preferences) http.Handler {
 	live := &liveInventory{
 		preferences: prefs,
-		files:       &projectFiles{preferences: prefs, show: showFolder, opened: map[string]bool{}, key: []byte(rand.Text())},
+		files:       &projectFiles{preferences: prefs, show: showFolder, opened: map[string]bool{}, scenarios: map[string]bool{}, key: []byte(rand.Text())},
 		subscribers: make(map[chan inventoryEvent]struct{}),
 		sources:     make(map[string]*control.Subscription),
 	}
@@ -75,6 +75,11 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/files/copy", live.files.serveCopyModel)
 	mux.HandleFunc("POST /_ui/files/save", live.serveSaveAsFiles)
 	mux.HandleFunc("POST /_ui/files/relink", live.serveRelink)
+	mux.HandleFunc("GET /_ui/scenarios", live.files.serveScenarios)
+	mux.HandleFunc("POST /_ui/scenarios", live.files.serveNewScenario)
+	mux.HandleFunc("POST /_ui/scenarios/open", live.files.serveOpenScenario)
+	mux.HandleFunc("POST /_ui/scenarios/import", live.files.serveImportScenario)
+	mux.HandleFunc("POST /_ui/scenarios/preview", live.files.servePreview)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)

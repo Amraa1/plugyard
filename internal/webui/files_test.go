@@ -23,7 +23,12 @@ func quote(path string) string {
 
 func (b tab) files() map[string]any {
 	b.t.Helper()
-	res := b.do(http.MethodGet, "/_ui/files", "")
+	return b.get("/_ui/files")
+}
+
+func (b tab) get(path string) map[string]any {
+	b.t.Helper()
+	res := b.do(http.MethodGet, path, "")
 	text, err := io.ReadAll(res.Body)
 	if err != nil || res.StatusCode != http.StatusOK {
 		b.t.Fatalf("%d %s %v", res.StatusCode, text, err)

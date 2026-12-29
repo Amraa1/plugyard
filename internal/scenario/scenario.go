@@ -131,9 +131,11 @@ func Parse(data []byte) (*Scenario, error) {
 		step.Number = number
 		// One numbering serves the file, the plan and --step: steps are
 		// written in the order they run.
-		if step.At < last {
+		switch {
+		case step.At < 0: // Its time is a problem of its own.
+		case step.At < last:
 			problem("step %d: at %s is earlier than the step before it (%s); write the steps in time order", number, step.At, last)
-		} else {
+		default:
 			last = step.At
 		}
 		s.Steps = append(s.Steps, step)
@@ -149,7 +151,7 @@ func parseStep(fs fileStep) (Step, []error) {
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
-	step := Step{Charger: strings.TrimSpace(fs.Charger), Do: strings.TrimSpace(fs.Do)}
+	step := Step{At: -1, Charger: strings.TrimSpace(fs.Charger), Do: strings.TrimSpace(fs.Do)}
 	step.Request.Action = step.Do
 	if step.Do == control.StepStopTransaction {
 		step.Request.Action = control.ActionStop
@@ -165,8 +167,9 @@ func parseStep(fs fileStep) (Step, []error) {
 			fail("at %q is not a time such as 0s, 30s or 10m", *fs.At)
 		case at < 0:
 			fail("at cannot be negative")
+		default:
+			step.At = at
 		}
-		step.At = at
 	}
 
 	switch {

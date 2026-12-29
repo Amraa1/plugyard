@@ -31,6 +31,8 @@ type projectFiles struct {
 	writing sync.Mutex
 	mu      sync.Mutex
 	opened  map[string]bool
+	// scenarios are the scenario files that were opened the same way.
+	scenarios map[string]bool
 	// key makes the marks that stand for secrets in an editor.
 	key []byte
 }
@@ -85,7 +87,7 @@ func real(path string) string {
 func (f *projectFiles) allowed(w workspace.Workspace, path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.opened[real(path)] || w.Contains(path)
+	return f.opened[real(path)] || f.scenarios[real(path)] || w.Contains(path)
 }
 
 // project opens a site file that the user may use here.
