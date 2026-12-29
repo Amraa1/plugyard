@@ -167,3 +167,28 @@ test("a site takes its place when its name becomes known", async ({ page, plugya
   await expect(sites).toHaveText([/^North/, /^South/])
   await expect(page.getByRole("region", { name: "North" })).toBeVisible()
 })
+
+test("a late first reading does not hide a newer change", async ({ page, plugyard }) => {
+  // The page asks for a reading and follows the changes at the same time, and
+  // the answers can arrive in any order.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route("**/_ui/inventory", async (route) => {
+    if (!first) return route.continue()
+    first = false
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  await page.getByRole("link", { name: "Overview" }).click()
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect.poll(() => first).toBe(false)
+  await plugyard.cli("site", "start", "-s", "South")
+  await expect(page.getByRole("button", { name: /South Running/ })).toBeVisible({ timeout: 20000 })
+  const answered = page.waitForResponse("**/_ui/inventory")
+  release()
+  await answered
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled()
+  await expect(page.getByRole("button", { name: /South Running/ })).toBeVisible()
+})

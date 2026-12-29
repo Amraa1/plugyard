@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { FolderOpen, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { FileBrowser, FileRow } from "./browser"
 import { errorText, post, type Model } from "./create"
+import { drafts } from "./drafts"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Modal } from "./modal"
@@ -14,6 +15,7 @@ import { managementRequest } from "./session"
 import { power, protocolName, terms } from "./terms"
 
 const text = messages.models
+const Editor = lazy(() => import("./editor"))
 
 const supplies = {
   ac1: { phases: "1", voltage: "230" }, ac3: { phases: "3", voltage: "230" },
@@ -26,7 +28,7 @@ type Errors = Record<string, string>
 type Send = <T>(route: string, body: object, invalid?: (errors: Errors) => void) => Promise<T | undefined>
 
 // A problem with a Chargerfile comes in the simulator's own words.
-function reasonText(reason: string) {
+export function reasonText(reason: string) {
   if (Object.hasOwn(text.errors, reason)) return text.errors[reason as keyof typeof text.errors]
   return reason.includes(" ") ? reason[0].toUpperCase() + reason.slice(1) + "." : errorText(reason)
 }
@@ -175,6 +177,7 @@ export function ModelsPage({ setReport, onExpired }: { setReport: (report?: Repo
   const [duplicating, setDuplicating] = useState<Model>()
   const [exporting, setExporting] = useState<Model>()
   const [importing, setImporting] = useState(false)
+  const [editing, setEditing] = useState<Model>()
   const sending = useRef(false)
 
   const read = useCallback(async () => {
@@ -222,7 +225,7 @@ export function ModelsPage({ setReport, onExpired }: { setReport: (report?: Repo
   const row = (model: Model) => {
     const evses = model.evses.map((evse) => format(text.evse, { power: power(evse.power), connectors: evse.connectors.join(" / ") }))
     return (
-      <FileRow key={model.id} title={model.name} path={model.path} tags={model.protocol ? [protocolName(model.protocol)] : []} note={(
+      <FileRow key={model.id} title={model.name} path={model.path} tags={[model.protocol ? protocolName(model.protocol) : "", model.path && drafts.has(model.path) ? messages.editor.dirty : ""].filter(Boolean)} note={(
         <div className="text-xs break-words text-muted-foreground">
           {model.problem
             ? <p className="whitespace-pre-wrap text-warning">{model.problem}</p>
@@ -232,6 +235,12 @@ export function ModelsPage({ setReport, onExpired }: { setReport: (report?: Repo
           )}
         </div>
       )}>
+        {model.library && (
+          <Button type="button" variant="outline" size="sm" aria-label={format(text.editOf, { model: model.name })} onClick={() => {
+            setReport(undefined)
+            setEditing(model)
+          }}>{text.edit}</Button>
+        )}
         {!model.problem && (
           <>
             <Button type="button" variant="outline" size="sm" aria-label={format(text.duplicateOf, { model: model.name })} onClick={() => setDuplicating(model)}>{text.duplicate}</Button>
@@ -246,6 +255,17 @@ export function ModelsPage({ setReport, onExpired }: { setReport: (report?: Repo
     )
   }
   const library = models?.filter((model) => model.library) ?? []
+
+  if (editing) {
+    return (
+      <Suspense>
+        <Editor model path={editing.path!} title={editing.name} setReport={setReport} onExpired={onExpired} onClose={() => {
+          setEditing(undefined)
+          void read()
+        }} />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="page">

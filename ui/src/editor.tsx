@@ -3,16 +3,16 @@ import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { CodeChanges, CodeEditor, type Problem } from "./code-editor"
-import { quote } from "./command"
 import { ModelSelect, post, useModels, type Model } from "./create"
 import { drafts, type Draft } from "./drafts"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Modal } from "./modal"
+import { reasonText } from "./models"
 import { Notice } from "./notice"
 import { Rich } from "./rich"
 import { addEntry, change, mistakes, number, readSite, type Entry, type Site } from "./site-yaml"
@@ -157,15 +157,39 @@ function EntryFields({ entry, site, models, refs, checked, edit, onModel, onRemo
   )
 }
 
-// Editor changes a site file. Nothing is written before the user has seen the
+// NewCopy saves the text as another model, for sites that are to keep this one.
+function NewCopy({ name: suggested, busy, onSave }: { name: string; busy: boolean; onSave: (name: string, invalid: (reason: string) => void) => void }) {
+  const [name, setName] = useState(suggested)
+  const [error, setError] = useState("")
+  return (
+    <form noValidate className="flex flex-col gap-3 border-t pt-4" onSubmit={(event) => {
+      event.preventDefault()
+      onSave(name, setError)
+    }}>
+      <h3 className="font-medium">{text.copyTitle}</h3>
+      <Field data-invalid={!!error}>
+        <FieldLabel htmlFor="copy">{text.copyName}</FieldLabel>
+        <Input id="copy" {...plain} value={name} aria-invalid={!!error} aria-describedby={(error ? "copy-error " : "") + "copy-hint"} onChange={(event) => {
+          setName(event.target.value)
+          setError("")
+        }} />
+        {error && <FieldError id="copy-error">{reasonText(error)}</FieldError>}
+        <FieldDescription id="copy-hint">{text.copyHint}</FieldDescription>
+      </Field>
+      <Button type="submit" variant="outline" className="self-start" aria-disabled={busy}>{text.copy}</Button>
+    </form>
+  )
+}
+
+// Editor changes a site file, or a Chargerfile of the library. Nothing is written before the user has seen the
 // changes and confirmed them.
-export default function Editor({ path, site: title, saved, setReport, onExpired, onClose }: {
-  path: string; site: string; saved: boolean
+export default function Editor({ path, title, model = false, saved = false, setReport, onExpired, onClose }: {
+  path: string; title: string; model?: boolean; saved?: boolean
   setReport: (report?: Report) => void; onExpired: () => void; onClose: () => void
 }) {
   const [draft, setDraft] = useState<Draft | undefined>(() => drafts.get(path))
   const [failure, setFailure] = useState("")
-  const [mode, setMode] = useState<"form" | "yaml">("form")
+  const [mode, setMode] = useState<"form" | "yaml">(model ? "yaml" : "form")
   const [line, setLine] = useState<{ number: number }>()
   const [found, setFound] = useState<Problem[]>([])
   const [refs, setRefs] = useState<RefModel[]>([])
@@ -179,13 +203,13 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
 
   // ask answers with the status and the body, or explains why there is none.
   const ask = useCallback(async (route: string, body: object, signal?: AbortSignal) => {
-    const response = await post("/_ui/files/" + route, { path, ...body }, signal)
+    const response = await post("/_ui/files/" + route, { path, model, ...body }, signal)
     if (response.status === 401 || response.status === 403) {
       onExpired()
       throw Error()
     }
     return { status: response.status, body: await response.json() }
-  }, [path, onExpired])
+  }, [path, model, onExpired])
 
   // read takes the file as it is now. With keep, the edited text stays.
   const read = useCallback(async (keep: boolean) => {
@@ -271,23 +295,25 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
       setFailure(text.unreachable)
     }
   }
-  async function save() {
+  const users = models.find((known) => known.path === path)?.usedBy ?? []
+  async function save(name?: string, invalid?: (reason: string) => void) {
     // A state change shows only after a render, too late for a double click.
     if (sending.current) return
     sending.current = true
     setBusy(true)
     try {
-      const { status, body } = await ask("write", { text: draft!.text, version: draft!.version })
+      const { status, body } = await ask(name === undefined ? "write" : "copy", { text: draft!.text, version: draft!.version, name })
+      if (status === 422 && body.errors) return invalid?.(body.errors.name)
       setReviewing(false)
       if (status === 422) setFound(body.problems)
       else if (body.kind === "fileChanged") setVisits((count) => count + 1)
       else if (status !== 200) setFailure(body.message)
       else {
         drafts.delete(path)
-        setReport({
-          ok: true, summary: format(text.saved, { site: title }),
-          details: saved ? [format(text.apply, { command: terms.siteUp + " -f " + quote(path) })] : [path],
-        })
+        if (name !== undefined) setReport({ ok: true, summary: format(messages.models.saved, { model: body.name }), details: [body.path] })
+        else if (model) {
+          setReport({ ok: true, summary: format(text.updated, { model: title }), details: users.length ? [format(text.applyTo, { sites: users.join(", ") })] : [] })
+        } else setReport({ ok: true, summary: format(text.saved, { site: title }), details: [saved ? text.apply : path] })
         onClose()
       }
     } catch {
@@ -303,7 +329,7 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
   const problems: Problem[] = syntax.length ? syntax : found
   const errors = problems.filter((problem) => !problem.warning)
   const warnings = problems.filter((problem) => problem.warning)
-  const site = readSite(draft.text)
+  const site = model ? undefined : readSite(draft.text)
   const list = (title: string, items: Problem[], look: string) => items.length > 0 && (
     <div className={"text-sm " + look}>
       <p className="font-medium">{title}</p>
@@ -338,12 +364,12 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
       )}
       {kept && <p role="status" className="text-sm">{text.kept}</p>}
       {failure && <p role="alert" className="text-sm whitespace-pre-wrap text-destructive">{failure}</p>}
-      <div role="group" aria-label={text.view} className="flex w-fit gap-0.5 rounded-lg border bg-muted p-0.5">
+      {!model && <div role="group" aria-label={text.view} className="flex w-fit gap-0.5 rounded-lg border bg-muted p-0.5">
         {(["form", "yaml"] as const).map((name) => (
           <Button key={name} type="button" variant="ghost" size="sm" aria-pressed={mode === name} onClick={() => setMode(name)}
             className="h-7 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">{text[name]}</Button>
         ))}
-      </div>
+      </div>}
       <div aria-live="polite" className="contents">
         {list(text.problems, errors, "text-destructive")}
         {list(text.warnings, warnings, "text-warning")}
@@ -351,7 +377,7 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
       {mark && <p className="text-sm text-muted-foreground"><Rich text={text.hidden} values={{ mark: <code>{mark}</code> }} /></p>}
       {mode === "yaml" ? (
         <div className="flex flex-col gap-2">
-          <CodeEditor label={text.file} describedBy="yaml-hint" text={draft.text} problems={problems} line={line} onChange={(next) => setText(() => next)} />
+          <CodeEditor label={model ? text.chargerfile : text.file} describedBy="yaml-hint" text={draft.text} problems={problems} line={line} onChange={(next) => setText(() => next)} />
           <small id="yaml-hint" className="text-muted-foreground">{text.yamlHint}</small>
         </div>
       ) : site ? (
@@ -387,10 +413,12 @@ export default function Editor({ path, site: title, saved, setReport, onExpired,
             <CodeChanges label={text.reviewTitle} before={draft.base} after={draft.text} />
             {list(text.warnings, warnings, "text-warning")}
             <p>{text.reviewHint}</p>
+            {model && <p className="font-medium">{users.length ? format(text.users, { sites: users.join(", ") }) : text.noUsers}</p>}
             <div className="flex gap-2">
-              <Button type="button" aria-disabled={busy} onClick={() => void save()}>{text.save}</Button>
+              <Button type="button" aria-disabled={busy} onClick={() => void save()}>{model ? text.update : text.save}</Button>
               <Button type="button" variant="ghost" autoFocus onClick={() => setReviewing(false)}>{messages.create.cancel}</Button>
             </div>
+            {model && <NewCopy name={title + " copy"} busy={busy} onSave={(name, invalid) => void save(name, invalid)} />}
           </div>
         </Modal>
       )}

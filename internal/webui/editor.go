@@ -11,7 +11,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
-// editing reads a site file that the user may use here, with its secrets
+// editing reads a configuration file that the user may use here, with its secrets
 // hidden.
 func (f *projectFiles) editing(path string) (*workspace.Text, workspace.Workspace, error) {
 	w, err := f.workspace()
@@ -33,6 +33,8 @@ type editRequest struct {
 	Text string `json:"text"`
 	// Version is that of the file the text was made from.
 	Version string `json:"version"`
+	// Model says that the text is a Chargerfile and not a site file.
+	Model bool `json:"model"`
 }
 
 func (f *projectFiles) serveRead(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +54,11 @@ func (f *projectFiles) serveRead(w http.ResponseWriter, r *http.Request) {
 func check(current *workspace.Text, form editRequest) (string, []workspace.Problem) {
 	restored, problems := current.Restore(form.Text)
 	if len(problems) == 0 {
-		problems = workspace.CheckSite(restored, filepath.Dir(form.Path))
+		if form.Model {
+			problems = workspace.CheckModel(restored)
+		} else {
+			problems = workspace.CheckSite(restored, filepath.Dir(form.Path))
+		}
 	}
 	for i := range problems {
 		problems[i].Message = hideURLs(current.Conceal(problems[i].Message))
@@ -84,6 +90,44 @@ func libraryIDs(space workspace.Workspace) map[string]string {
 		}
 	}
 	return ids
+}
+
+// cannotSave answers with the problems of a text that cannot be saved.
+func cannotSave(w http.ResponseWriter, problems []workspace.Problem) bool {
+	for _, p := range problems {
+		if !p.Warning {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems})
+			return true
+		}
+	}
+	return false
+}
+
+// serveCopyModel saves an edited Chargerfile as a new model of the library,
+// and leaves the one it was made from as it is.
+func (f *projectFiles) serveCopyModel(w http.ResponseWriter, r *http.Request) {
+	var form struct {
+		editRequest
+		Name string `json:"name"`
+	}
+	if !readRequest(w, r, &form) {
+		return
+	}
+	current, _, err := f.editing(form.Path)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	form.Model = true
+	restored, problems := check(current, form.editRequest)
+	if cannotSave(w, problems) {
+		return
+	}
+	old := ""
+	if m, err := workspace.LoadModel(form.Path); err == nil {
+		old = m.Name
+	}
+	f.addRenamed(w, []byte(restored), old, form.Name)
 }
 
 // serveCheck finds what is wrong with an edited text, without saving it.
@@ -131,11 +175,8 @@ func (f *projectFiles) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	restored, problems := check(current, form)
-	for _, p := range problems {
-		if !p.Warning {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"problems": problems})
-			return
-		}
+	if cannotSave(w, problems) {
+		return
 	}
 	err = current.Replace(form.Path, restored)
 	if errors.Is(err, workspace.ErrChanged) {

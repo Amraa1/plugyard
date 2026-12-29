@@ -65,6 +65,11 @@ export function siteCommand(op: "start" | "stop" | "remove", site: string, reset
   return op === "remove" ? line("site", "down", "-s", site, reset && "--reset") : line("site", op, "-s", site)
 }
 
+// applyCommands reproduces applying a site file to a site that may be running.
+export function applyCommands(site: string, path: string, running: boolean, loses: boolean) {
+  return [...(running ? [siteCommand("stop", site, false)] : []), line("site", "up", "-d", "-f", path, loses && "-y")]
+}
+
 export type NewCharger = { id: string; csmsUrl: string; name: string; speed: string; insecureSkipVerify: boolean }
 
 // runCommand reproduces the creation of a charger. It returns nothing for an

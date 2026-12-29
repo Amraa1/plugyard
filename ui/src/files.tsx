@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Apply } from "./apply"
 import { FileBrowser, FileRow } from "./browser"
 import { post, type Created } from "./create"
 import { drafts } from "./drafts"
+import type { Site } from "./inventory"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Rich } from "./rich"
@@ -16,10 +18,10 @@ import { terms } from "./terms"
 const text = messages.files
 const Editor = lazy(() => import("./editor"))
 
-type Project = { path: string; name: string; models: string[]; workspace: boolean; saved: boolean; problem?: string }
+type Project = { path: string; name: string; models: string[]; workspace: boolean; saved: boolean; pending?: boolean; problem?: string }
 type Listing = { workspace: string; projects: Project[]; elsewhere: { site: string; path: string }[]; unfiled: string[] }
-export function FilesPage({ preferences, setReport, refresh, onExpired }: {
-  preferences: ReactNode; setReport: (report?: Report) => void; refresh: () => Promise<unknown>; onExpired: () => void
+export function FilesPage({ sites, preferences, setReport, refresh, onExpired }: {
+  sites: Site[]; preferences: ReactNode; setReport: (report?: Report) => void; refresh: () => Promise<unknown>; onExpired: () => void
 }) {
   const [listing, setListing] = useState<Listing>()
   const [failed, setFailed] = useState("")
@@ -29,6 +31,7 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const [editing, setEditing] = useState<Project>()
+  const [applying, setApplying] = useState<Project>()
 
   const read = useCallback(async () => {
     try {
@@ -104,7 +107,7 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
   if (editing) {
     return (
       <Suspense>
-        <Editor path={editing.path} site={editing.name} saved={editing.saved} setReport={setReport} onExpired={onExpired} onClose={() => {
+        <Editor path={editing.path} title={editing.name} saved={editing.saved} setReport={setReport} onExpired={onExpired} onClose={() => {
           setEditing(undefined)
           void read().then(() => document.getElementById("project-" + editing.path)?.focus())
         }} />
@@ -142,14 +145,20 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
               <ul>
                 {listing.projects.map((project) => (
                   <FileRow key={project.path} title={project.name} path={project.path}
-                    tags={[project.workspace ? "" : text.outside, project.saved ? text.inUse : "", drafts.has(project.path) ? messages.editor.dirty : ""].filter(Boolean)}
+                    tags={[project.workspace ? "" : text.outside, project.saved ? text.inUse : "", project.pending ? text.pending : "", drafts.has(project.path) ? messages.editor.dirty : ""].filter(Boolean)}
                     note={(
                       <div id={"project-" + project.path} tabIndex={-1} className="text-xs break-words text-muted-foreground outline-none">
                         {project.models.length > 0 && format(text.models, { models: project.models.map((model) => model.split(/[\\/]/).pop()).join(", ") })}
                         {project.problem && <p className="whitespace-pre-wrap text-warning">{project.problem}</p>}
                       </div>
                     )}>
-                    {!project.saved && !project.problem && (
+                    {(project.saved || project.pending) && !project.problem && (
+                      <Button type="button" variant={project.pending ? "default" : "outline"} size="sm" aria-label={format(text.applyOf, { site: project.name })} onClick={() => {
+                        setReport(undefined)
+                        setApplying(project)
+                      }}>{text.apply}</Button>
+                    )}
+                    {!project.saved && !project.pending && !project.problem && (
                       <>
                         <Button type="button" size="sm" aria-disabled={busy} onClick={() => void add(project, true)}>{text.start}</Button>
                         <Button type="button" variant="outline" size="sm" aria-disabled={busy} onClick={() => void add(project, false)}>{text.add}</Button>
@@ -208,6 +217,16 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
             </CardContent>
           </Card>
         </>
+      )}
+      {applying && (
+        <Apply path={applying.path} sites={sites} onExpired={onExpired} onClose={() => {
+          setApplying(undefined)
+          void read() // It may have changed since the list was read.
+        }} onDone={(report) => {
+          setApplying(undefined)
+          setReport(report)
+          void Promise.all([read(), refresh()])
+        }} />
       )}
       {browsing && (
         <FileBrowser pick="site" onClose={() => setBrowsing(false)} onExpired={onExpired} onChoose={(chosen) => {

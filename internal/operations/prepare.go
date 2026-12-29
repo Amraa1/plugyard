@@ -186,11 +186,8 @@ func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOption
 		result.Existing = true
 		result.Restored = old.Down
 	}
-	if len(have) > 0 && old.Implicit != meta.Implicit {
-		if old.Implicit {
-			return nil, &Error{Kind: Conflict, Err: fmt.Errorf("the name %q is taken by a charger started with \"plugyard run\"; remove it with \"plugyard rm %s\" or give the site another name", meta.Name, meta.Name)}
-		}
-		return nil, &Error{Kind: Conflict, Err: fmt.Errorf("a site named %q already exists; use another charge point ID, or wipe the site with \"plugyard site down --reset -s %s\"", meta.Name, meta.Name)}
+	if err := checkOwner(meta, old, have); err != nil {
+		return nil, err
 	}
 
 	p, err := reconcile(meta.Name, want, have, others)
@@ -253,6 +250,18 @@ func Prepare(ctx context.Context, dir string, def Definition, opts PrepareOption
 	}
 
 	return result, nil
+}
+
+// checkOwner keeps a standalone charger and a site with a file from taking
+// each other's name.
+func checkOwner(meta, old store.Meta, have []store.Charger) error {
+	if len(have) == 0 || old.Implicit == meta.Implicit {
+		return nil
+	}
+	if old.Implicit {
+		return &Error{Kind: Conflict, Err: fmt.Errorf("the name %q is taken by a charger started with \"plugyard run\"; remove it with \"plugyard rm %s\" or give the site another name", meta.Name, meta.Name)}
+	}
+	return &Error{Kind: Conflict, Err: fmt.Errorf("a site named %q already exists; use another charge point ID, or wipe the site with \"plugyard site down --reset -s %s\"", meta.Name, meta.Name)}
 }
 
 func definitionConflict(name string) error {

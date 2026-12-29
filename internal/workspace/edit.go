@@ -17,6 +17,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 )
@@ -266,6 +267,12 @@ func CheckSite(text, dir string) []Problem {
 		}
 	}
 	return problems
+}
+
+// CheckModel checks the text of a Chargerfile.
+func CheckModel(text string) []Problem {
+	_, err := model.Parse([]byte(text))
+	return locate(text, err)
 }
 
 var (
