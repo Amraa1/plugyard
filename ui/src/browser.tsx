@@ -17,7 +17,7 @@ function join(folder: string, name: string) {
 
 // FileBrowser chooses a file or a folder on the computer that the server runs on.
 export function FileBrowser({ pick, onChoose, onClose, onExpired }: {
-  pick: "site" | "model" | "folder"; onChoose: (path: string) => void; onClose: () => void; onExpired: () => void
+  pick: "site" | "model" | "scenario" | "folder"; onChoose: (path: string) => void; onClose: () => void; onExpired: () => void
 }) {
   const [folder, setFolder] = useState<FolderListing>()
   const [problem, setProblem] = useState("")

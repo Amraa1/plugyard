@@ -259,7 +259,7 @@ export function ModelsPage({ setReport, onExpired }: { setReport: (report?: Repo
   if (editing) {
     return (
       <Suspense>
-        <Editor model path={editing.path!} title={editing.name} setReport={setReport} onExpired={onExpired} onClose={() => {
+        <Editor kind="model" path={editing.path!} title={editing.name} setReport={setReport} onExpired={onExpired} onClose={() => {
           setEditing(undefined)
           void read()
         }} />

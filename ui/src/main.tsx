@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  Boxes, CircleHelp, EvCharger, FolderOpen, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, X,
+  Boxes, CircleHelp, EvCharger, FolderOpen, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, Timer, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
@@ -26,6 +26,7 @@ import { PreferencesPage } from "./preferences"
 import { Rich } from "./rich"
 import { PageLink, usePage, type Address } from "./router"
 import { connect } from "./session"
+import { ScenariosPage } from "./scenarios"
 import { Sheet } from "./sheet"
 import { Saved } from "./simulation"
 import { terms } from "./terms"
@@ -46,6 +47,7 @@ const pages = [
   ["chargers", EvCharger],
   ["logs", ScrollText],
   ["models", Boxes],
+  ["scenarios", Timer],
   ["files", FolderOpen],
   ["preferences", SlidersHorizontal],
   ["help", CircleHelp],
@@ -212,7 +214,9 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         }} />
     )
   } else if (page === "models") content = <ModelsPage onExpired={expire} setReport={inventory.setReport} />
-  else if (page === "files") {
+  else if (page === "scenarios") {
+    content = <ScenariosPage sites={inventory.snapshot?.sites ?? []} onExpired={expire} setReport={inventory.setReport} />
+  } else if (page === "files") {
     content = (
       <FilesPage sites={inventory.snapshot?.sites ?? []} onExpired={expire} setReport={inventory.setReport} refresh={inventory.refresh}
         preferences={<PageLink page="preferences" navigate={navigate} className="underline underline-offset-2">{messages.files.change}</PageLink>} />
@@ -315,7 +319,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             manage: <PageLink page="preferences" navigate={navigate}>{messages.drive.manage}</PageLink>,
           }}>
             {/* The other pages show the result of an action themselves. */}
-            {(page === "logs" || page === "files" || page === "models" || page === "preferences" || page === "help" || page === "create" || page === "site") && inventory.report && (
+            {(page === "logs" || page === "files" || page === "models" || page === "scenarios" || page === "preferences" || page === "help" || page === "create" || page === "site") && inventory.report && (
               <div className="px-4 pt-5 md:px-5"><ReportNotice report={inventory.report} setReport={inventory.setReport} /></div>
             )}
             {content}

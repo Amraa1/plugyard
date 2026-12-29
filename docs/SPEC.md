@@ -1239,6 +1239,17 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Import** copies a Chargerfile from anywhere. **Export** copies one to a folder. Neither writes over a file.
 - Name the sites that use each model, by the files of the workspace, of opened projects and of saved sites. A standalone charger keeps a copy of its model and is not listed.
 
+### Scenarios in the Web UI
+
+**Scenarios** lists the scenario files in the `scenarios/` folder of the [workspace](#project-files) and the ones the user opened elsewhere.
+
+- **New scenario** asks for a name and starts with one short charging session on every charger. Never write over a file.
+- A scenario elsewhere can be used after the user opens it, until the Web UI stops. Edit it in place, or import a copy as it is. Do not open a file that has no steps.
+- Edit a scenario as YAML, with the checks and the review of the [site file editor](#editing-a-site-file). Show each mistake with its line. The scenario stays open after it is saved.
+- **Plan** shows what the text would do, saved or not: each step's scenario time, the real time it runs after, its action, and the chargers it matches in one selected site, running or stopped. Mark a step that matches none. Choose the only running site at first.
+- The plan takes the site's speed, or a speed of its own, and a range of steps. A part starts at once, as `--from` and `--to` do.
+- Checking and planning send nothing to a charger.
+
 ### Overview inventory
 
 After [browser authorization](adr/0024-authorize-native-web-ui-launches.md), read the existing CLI environment on opening Overview and on manual refresh. Show the observation time. Follow [ADR 0025](adr/0025-read-inventory-without-changing-it.md). Discovery never changes site files, saved state or sockets, powers a charger on or off, reconnects it or initiates recovery. Keep this operation private to the local Web UI. Preserve CLI, public API and MCP contracts.

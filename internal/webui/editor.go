@@ -32,10 +32,17 @@ type editRequest struct {
 	pathRequest
 	Text string `json:"text"`
 	// Version is that of the file the text was made from.
-	Version string `json:"version"`
-	// Model says that the text is a Chargerfile and not a site file.
-	Model bool `json:"model"`
+	Version string   `json:"version"`
+	Kind    fileKind `json:"kind"`
 }
+
+// fileKind says what a text is, and so how to check it. A site file has none.
+type fileKind string
+
+const (
+	chargerfileKind fileKind = "model"
+	scenarioKind    fileKind = "scenario"
+)
 
 func (f *projectFiles) serveRead(w http.ResponseWriter, r *http.Request) {
 	var form pathRequest
@@ -54,9 +61,12 @@ func (f *projectFiles) serveRead(w http.ResponseWriter, r *http.Request) {
 func check(current *workspace.Text, form editRequest) (string, []workspace.Problem) {
 	restored, problems := current.Restore(form.Text)
 	if len(problems) == 0 {
-		if form.Model {
+		switch form.Kind {
+		case chargerfileKind:
 			problems = workspace.CheckModel(restored)
-		} else {
+		case scenarioKind:
+			problems = workspace.CheckScenario(restored)
+		default:
 			problems = workspace.CheckSite(restored, filepath.Dir(form.Path))
 		}
 	}
@@ -118,7 +128,7 @@ func (f *projectFiles) serveCopyModel(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	form.Model = true
+	form.Kind = chargerfileKind
 	restored, problems := check(current, form.editRequest)
 	if cannotSave(w, problems) {
 		return

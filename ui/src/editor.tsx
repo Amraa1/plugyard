@@ -183,13 +183,17 @@ function NewCopy({ name: suggested, busy, onSave }: { name: string; busy: boolea
 
 // Editor changes a site file, or a Chargerfile of the library. Nothing is written before the user has seen the
 // changes and confirmed them.
-export default function Editor({ path, title, model = false, saved = false, setReport, onExpired, onClose }: {
-  path: string; title: string; model?: boolean; saved?: boolean
+export default function Editor({ path, title, kind = "site", saved = false, below, setReport, onExpired, onClose }: {
+  path: string; title: string; kind?: "site" | "model" | "scenario"; saved?: boolean
+  // below shows what follows from the edited text.
+  below?: (text: string) => ReactNode
   setReport: (report?: Report) => void; onExpired: () => void; onClose: () => void
 }) {
+  const model = kind === "model"
+  const scenario = kind === "scenario"
   const [draft, setDraft] = useState<Draft | undefined>(() => drafts.get(path))
   const [failure, setFailure] = useState("")
-  const [mode, setMode] = useState<"form" | "yaml">(model ? "yaml" : "form")
+  const [mode, setMode] = useState<"form" | "yaml">(kind === "site" ? "form" : "yaml")
   const [line, setLine] = useState<{ number: number }>()
   const [found, setFound] = useState<Problem[]>([])
   const [refs, setRefs] = useState<RefModel[]>([])
@@ -203,13 +207,13 @@ export default function Editor({ path, title, model = false, saved = false, setR
 
   // ask answers with the status and the body, or explains why there is none.
   const ask = useCallback(async (route: string, body: object, signal?: AbortSignal) => {
-    const response = await post("/_ui/files/" + route, { path, model, ...body }, signal)
+    const response = await post("/_ui/files/" + route, { path, kind, ...body }, signal)
     if (response.status === 401 || response.status === 403) {
       onExpired()
       throw Error()
     }
     return { status: response.status, body: await response.json() }
-  }, [path, model, onExpired])
+  }, [path, kind, onExpired])
 
   // read takes the file as it is now. With keep, the edited text stays.
   const read = useCallback(async (keep: boolean) => {
@@ -308,7 +312,12 @@ export default function Editor({ path, title, model = false, saved = false, setR
       if (status === 422) setFound(body.problems)
       else if (body.kind === "fileChanged") setVisits((count) => count + 1)
       else if (status !== 200) setFailure(body.message)
-      else {
+      else if (scenario) {
+        // It stays open, since trying it comes next.
+        setDraft({ base: body.text, version: body.version, text: body.text })
+        setFileVersion(body.version)
+        setReport({ ok: true, summary: format(text.scenarioSaved, { scenario: title }), details: [] })
+      } else {
         drafts.delete(path)
         if (name !== undefined) setReport({ ok: true, summary: format(messages.models.saved, { model: body.name }), details: [body.path] })
         else if (model) {
@@ -329,7 +338,7 @@ export default function Editor({ path, title, model = false, saved = false, setR
   const problems: Problem[] = syntax.length ? syntax : found
   const errors = problems.filter((problem) => !problem.warning)
   const warnings = problems.filter((problem) => problem.warning)
-  const site = model ? undefined : readSite(draft.text)
+  const site = kind === "site" ? readSite(draft.text) : undefined
   const list = (title: string, items: Problem[], look: string) => items.length > 0 && (
     <div className={"text-sm " + look}>
       <p className="font-medium">{title}</p>
@@ -364,7 +373,7 @@ export default function Editor({ path, title, model = false, saved = false, setR
       )}
       {kept && <p role="status" className="text-sm">{text.kept}</p>}
       {failure && <p role="alert" className="text-sm whitespace-pre-wrap text-destructive">{failure}</p>}
-      {!model && <div role="group" aria-label={text.view} className="flex w-fit gap-0.5 rounded-lg border bg-muted p-0.5">
+      {kind === "site" && <div role="group" aria-label={text.view} className="flex w-fit gap-0.5 rounded-lg border bg-muted p-0.5">
         {(["form", "yaml"] as const).map((name) => (
           <Button key={name} type="button" variant="ghost" size="sm" aria-pressed={mode === name} onClick={() => setMode(name)}
             className="h-7 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">{text[name]}</Button>
@@ -377,7 +386,7 @@ export default function Editor({ path, title, model = false, saved = false, setR
       {mark && <p className="text-sm text-muted-foreground"><Rich text={text.hidden} values={{ mark: <code>{mark}</code> }} /></p>}
       {mode === "yaml" ? (
         <div className="flex flex-col gap-2">
-          <CodeEditor label={model ? text.chargerfile : text.file} describedBy="yaml-hint" text={draft.text} problems={problems} line={line} onChange={(next) => setText(() => next)} />
+          <CodeEditor label={text.labels[kind]} describedBy="yaml-hint" text={draft.text} problems={problems} line={line} onChange={(next) => setText(() => next)} />
           <small id="yaml-hint" className="text-muted-foreground">{text.yamlHint}</small>
         </div>
       ) : site ? (
@@ -405,6 +414,7 @@ export default function Editor({ path, title, model = false, saved = false, setR
         {dirty && <Button type="button" variant="ghost" onClick={() => setText(() => draft.base)}>{text.discard}</Button>}
         <span role="status" className="text-sm text-muted-foreground">{dirty ? text.dirty : text.clean}</span>
       </div>
+      {below?.(draft.text)}
       {reviewing && (
         <Modal label={text.reviewTitle} className="confirm wide" onClose={() => setReviewing(false)}>
           <div className="flex flex-col gap-4 p-5 text-sm">
@@ -412,7 +422,7 @@ export default function Editor({ path, title, model = false, saved = false, setR
             <p className="break-all"><code>{path}</code></p>
             <CodeChanges label={text.reviewTitle} before={draft.base} after={draft.text} />
             {list(text.warnings, warnings, "text-warning")}
-            <p>{text.reviewHint}</p>
+            <p>{scenario ? text.scenarioHint : text.reviewHint}</p>
             {model && <p className="font-medium">{users.length ? format(text.users, { sites: users.join(", ") }) : text.noUsers}</p>}
             <div className="flex gap-2">
               <Button type="button" aria-disabled={busy} onClick={() => void save()}>{model ? text.update : text.save}</Button>
