@@ -44,6 +44,10 @@ jobs:
       - name: Check links, sitemap, images, structured data and verification
         run: npm run check-site
 
+      - name: Check that the latest release has every file the download page offers
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: node scripts/check-downloads.mjs
+
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

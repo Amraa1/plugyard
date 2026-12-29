@@ -1,0 +1,12 @@
+---
+import { files, latest, processors } from '../downloads'
+---
+
+<table>
+  <thead><tr><th>System</th><th>File</th></tr></thead>
+  <tbody>
+    {files.map((f) => (
+      <tr><td>{f.system}, {processors[f.os][f.arch]}</td><td><a href={latest + f.file}>{f.file}</a></td></tr>
+    ))}
+  </tbody>
+</table>

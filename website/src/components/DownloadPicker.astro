@@ -1,0 +1,80 @@
+---
+import { files, latest, processors } from '../downloads'
+
+const systems = [['windows', 'Windows'], ['darwin', 'macOS'], ['linux', 'Linux']]
+// The first file of a system and processor is the one to suggest.
+const suggestions = files.filter((f, i) => files.findIndex((g) => g.os === f.os && g.arch === f.arch) === i)
+---
+
+{/* Without JavaScript, the table on the page has every file. */}
+<download-picker class="picker not-content" hidden>
+  <fieldset>
+    <legend>System</legend>
+    {systems.map(([os, name]) => (
+      <label><input type="radio" name="os" value={os} />{name}</label>
+    ))}
+  </fieldset>
+  {systems.map(([os]) => (
+    <fieldset data-os={os} hidden>
+      <legend>Processor</legend>
+      {Object.entries(processors[os]).map(([arch, name]) => (
+        <label><input type="radio" name={`arch-${os}`} value={arch} />{name}</label>
+      ))}
+    </fieldset>
+  ))}
+  {suggestions.map((f) => (
+    <p data-os={f.os} data-arch={f.arch} hidden>
+      <a class="download" href={latest + f.file}>Download for {f.system}, {processors[f.os][f.arch]}</a>
+      <code>{f.file}</code>
+    </p>
+  ))}
+  <p class="note" aria-live="polite"></p>
+</download-picker>
+
+<script>
+  type Hints = { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> }
+
+  class DownloadPicker extends HTMLElement {
+    async connectedCallback() {
+      this.hidden = false
+      this.addEventListener('change', () => this.show(''))
+      const hints = (navigator as Navigator & { userAgentData?: Hints }).userAgentData
+      const agent = navigator.userAgent
+      const mobile = /Android|iPhone|iPad/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1)
+      const os = mobile ? '' : /Win/.test(agent) ? 'windows' : /Mac/.test(agent) ? 'darwin' : /Linux|X11/.test(agent) ? 'linux' : ''
+      // Safari and Firefox do not tell the processor of a Mac. Most are Apple silicon.
+      let arch = os === 'darwin' || /aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'
+      let known = false
+      try {
+        const { architecture } = (await hints?.getHighEntropyValues?.(['architecture'])) ?? {}
+        if (architecture) {
+          arch = architecture === 'arm' ? 'arm64' : 'amd64'
+          known = true
+        }
+      } catch { /* The browser keeps it to itself. */ }
+      this.pick('os', os || 'windows')
+      for (const system of ['windows', 'darwin', 'linux']) {
+        this.pick('arch-' + system, system === os ? arch : system === 'darwin' ? 'arm64' : 'amd64')
+      }
+      this.show(!os ? 'Plugyard runs on Windows, macOS and Linux computers.'
+        : known ? 'Suggested for this computer. You can choose another.'
+        : 'Your browser does not say which processor you have. Check it before you download.')
+    }
+
+    pick(name: string, value: string) {
+      const input = this.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)
+      if (input) input.checked = true
+    }
+
+    show(note: string) {
+      const value = (name: string) => this.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)!.value
+      const os = value('os')
+      const arch = value('arch-' + os)
+      for (const part of this.querySelectorAll<HTMLElement>('[data-os]')) {
+        part.hidden = part.dataset.os !== os || (part.dataset.arch !== undefined && part.dataset.arch !== arch)
+      }
+      this.querySelector('.note')!.textContent = note
+    }
+  }
+  customElements.define('download-picker', DownloadPicker)
+</script>

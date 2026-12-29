@@ -14,6 +14,8 @@ npm run preview
 
 Open `/plugyard/` on the preview server. Use `npm run dev` for live editing and the preview build to test the sitemap and site search.
 
+The workflow publishes only when the latest stable release has every file that the download page offers. Publish the release first. If the workflow ran earlier, run it again.
+
 When updating for a Plugyard release, check the install links, image tag, command examples, and protocol claims against that release. Keep the public page URLs stable and label any unreleased behavior as a preview.
 
 For the first deployment, set the repository's **Settings → Pages → Source** to **GitHub Actions**. The Documentation workflow builds pull requests and publishes from `main`. Use **Run workflow** on `main` if Pages is enabled after the initial merge.
