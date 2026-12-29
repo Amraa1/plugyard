@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, Maximize2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { chargerRows, findRow } from "./charger-rows"
+import { Disrupt } from "./disrupt"
 import { Drive } from "./drive"
 import type { InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle, type Action } from "./lifecycle"
@@ -102,7 +103,9 @@ function percent(share: number) {
   return share.toLocaleString(undefined, { style: "percent" })
 }
 
-function Facts({ details: d, onExpired }: { details: Details; onExpired?: () => void }) {
+function Facts({ details: d, onExpired, power: powerActions }: {
+  details: Details; onExpired?: () => void; power?: ReactNode
+}) {
   const presets = usePresets(d.site)
   return (
     <div className="facts">
@@ -120,6 +123,7 @@ function Facts({ details: d, onExpired }: { details: Details; onExpired?: () => 
           <Fact label={text.protocol}>{protocolName(d.protocol)}</Fact>
         </dl>
         {d.unavailable && <p>{format(text.unavailable, { csms: terms.csms })}</p>}
+        {d.power && onExpired && <Disrupt charger={d} onExpired={onExpired} power={powerActions} />}
       </section>
       {byEvse(d.connectors).map(([evse, connectors]) => (
         <section key={evse}>
@@ -181,7 +185,11 @@ function ChargerDetails({ charger, state, busy, onAct }: {
         )}
         {!stale && <small className="ml-auto tabular-nums">{format(text.updated, { time })}</small>}
       </div>
-      <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined} />
+      <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined}
+        power={row && (
+          <Actions label={text.power} names={messages.lifecycle.actions} chargers={[row.charger]} only={["kill"]} busy={busy}
+            onAct={(op) => onAct({ op, chargers: [charger] })} />
+        )} />
     </>
   )
 }

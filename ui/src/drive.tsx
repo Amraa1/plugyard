@@ -1,9 +1,10 @@
-import { useId, useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent, type ReactNode } from "react"
 import { CreditCard, LockOpen, Plug, Square, Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
 import type { Details } from "./details"
+import { FaultControl } from "./disrupt"
 import { format, messages } from "./messages"
 import type { ChargerRef } from "./router"
 import { managementRequest } from "./session"
@@ -15,7 +16,9 @@ const text = messages.drive
 type Connector = Details["connectors"][number]
 type Outcome = keyof typeof text.outcomes
 type Result = { site: string; id: string; outcome: Outcome; message: string }
-export type ActionRequest = { action: string; evse?: number; connector?: number; tag?: string; preset?: string; ev?: Omit<EV, "name"> }
+export type ActionRequest = { action: string; evse?: number; connector?: number; tag?: string; preset?: string; ev?: Omit<EV, "name">
+  fault?: { kind: string; info?: string; vendorCode?: string; stopsCharging?: boolean }; seconds?: number; fail?: string
+}
 
 // act runs an action on chargers. It returns undefined when the browser
 // session has expired, and a text when none of them was reached.
@@ -43,6 +46,29 @@ export function outcomeText(outcome: Outcome, message: string) {
   return format(text.outcomes[outcome], { message, csms: terms.csms })
 }
 
+// useAct runs one action at a time at one place and keeps what came of it.
+export function useAct(charger: ChargerRef, place: { evse?: number; connector?: number }, onExpired: () => void) {
+  const [busy, setBusy] = useState(false)
+  const [report, setReport] = useState<{ ok: boolean; text: string }>()
+  async function run(action: string, more: Partial<ActionRequest> = {}) {
+    if (busy) return
+    setBusy(true)
+    setReport(undefined)
+    const results = await act([charger], { action, ...place, ...more })
+    setBusy(false)
+    if (!results) return onExpired()
+    if (typeof results === "string") return setReport({ ok: false, text: results })
+    const [{ outcome, message }] = results
+    setReport({ ok: outcome === "succeeded", text: outcomeText(outcome, message) })
+  }
+  const result: ReactNode = (
+    <p role={report && !report.ok ? "alert" : "status"} data-ok={report?.ok} className="outcome">
+      {busy ? text.working : report?.text}
+    </p>
+  )
+  return { busy, run, setReport, result }
+}
+
 // The tag presented last, to try it on another charger.
 let lastTag = ""
 
@@ -50,14 +76,13 @@ let lastTag = ""
 export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
   charger: Details; connector: Connector; siblings: Connector[]; presets: string[]; onExpired: () => void
 }) {
-  const [busy, setBusy] = useState(false)
+  const { busy, run, setReport, result } = useAct(charger, { evse: k.evse, connector: k.connector }, onExpired)
   const [tag, setTag] = useState(lastTag)
   // The EV to plug in: nothing for the default, or a kind and a name.
   const [choice, setChoice] = useState("")
   const [custom, setCustom] = useState(newEV)
   const [errors, setErrors] = useState<Partial<Record<keyof EV, string>>>({})
   const { tags, evs, manage } = useSaved()
-  const [report, setReport] = useState<{ ok: boolean; text: string }>()
   const id = useId()
   const sibling = siblings.some((other) => other !== k && other.ev)
   const legacy = charger.protocol === "1.6"
@@ -69,17 +94,6 @@ export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
       : k.transaction ? text.unlockStops
         : !k.ev && k.state === "idle" ? text.reasons.unplugged : ""
 
-  async function run(action: string, more: Partial<ActionRequest> = {}) {
-    if (busy) return
-    setBusy(true)
-    setReport(undefined)
-    const results = await act([charger], { action, evse: k.evse, connector: k.connector, ...more })
-    setBusy(false)
-    if (!results) return onExpired()
-    if (typeof results === "string") return setReport({ ok: false, text: results })
-    const [{ outcome, message }] = results
-    setReport({ ok: outcome === "succeeded", text: outcomeText(outcome, message) })
-  }
   function plug() {
     if (choice === "custom") {
       const result = readEV(custom)
@@ -156,9 +170,8 @@ export function Drive({ charger, connector: k, siblings, presets, onExpired }: {
         </Button>
       </form>
       {note && <p>{note}</p>}
-      <p role={report && !report.ok ? "alert" : "status"} data-ok={report?.ok} className="outcome">
-        {busy ? text.working : report?.text}
-      </p>
+      <FaultControl fault={k.fault} busy={busy} run={run} />
+      {result}
       {manage && <small>{manage}</small>}
     </div>
   )
