@@ -19,6 +19,7 @@ import { Rich } from "./rich"
 import { PageLink, usePage, type Address } from "./router"
 import { connect } from "./session"
 import { Sheet } from "./sheet"
+import { Saved } from "./simulation"
 import { terms } from "./terms"
 import {
   loadPreferences, showCachedTheme, usePreferences, type Preferences, type Snapshot,
@@ -235,7 +236,12 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             {problem === "save" ? text.saveFailed : text.readFailed}
           </Notice>
         )}
-        <main id="content" tabIndex={-1} className="flex flex-1 flex-col outline-none">{content}</main>
+        <main id="content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
+          <Saved.Provider value={{
+            tags: snapshot?.values.tags ?? [], evs: snapshot?.values.evs ?? [],
+            manage: <PageLink page="preferences" navigate={navigate}>{messages.drive.manage}</PageLink>,
+          }}>{content}</Saved.Provider>
+        </main>
       </div>
     </div>
   )

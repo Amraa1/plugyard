@@ -8,7 +8,9 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger/core"
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/datadir"
 	"github.com/Amraa1/plugyard/internal/operations"
+	"github.com/Amraa1/plugyard/internal/preferences"
 )
 
 // refused is the outcome of a tag that the CSMS turned down. The charger did
@@ -25,6 +27,19 @@ type chargerAction struct {
 	EVSE      int          `json:"evse"`
 	Connector int          `json:"connector"`
 	Tag       string       `json:"tag"`
+	// Preset names an EV of the site file. EV describes one instead.
+	Preset string          `json:"preset"`
+	EV     *preferences.EV `json:"ev"`
+}
+
+// servePresets names the EVs that a site file defines.
+func servePresets(w http.ResponseWriter, r *http.Request) {
+	dir, err := datadir.Path()
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, operations.EVPresets(r.Context(), dir, r.URL.Query().Get("site")))
 }
 
 // serveAction does on chargers what plugyard exec does. Like the lifecycle
@@ -38,6 +53,15 @@ func (l *liveInventory) serveAction(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(browserActions, request.Action) {
 			return nil, &operations.Error{Kind: operations.InvalidRequest, Err: errors.New("unknown charger action")}
 		}
+		exec := control.ExecRequest{
+			Action: request.Action, EVSE: request.EVSE, Connector: request.Connector, Tag: request.Tag, EVPreset: request.Preset,
+		}
+		if request.EV != nil {
+			var err error
+			if exec.EV, err = request.EV.Overrides(); err != nil {
+				return nil, &operations.Error{Kind: operations.InvalidRequest, Err: err}
+			}
+		}
 		refs := make([]operations.ChargerRef, len(request.Chargers))
 		for i, c := range request.Chargers {
 			refs[i] = operations.ChargerRef{Site: c.Site, ChargePointID: c.ID}
@@ -47,9 +71,7 @@ func (l *liveInventory) serveAction(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		defer session.Close()
-		results, err := session.Exec(ctx, operations.Selection{Refs: refs}, control.ExecRequest{
-			Action: request.Action, EVSE: request.EVSE, Connector: request.Connector, Tag: request.Tag,
-		})
+		results, err := session.Exec(ctx, operations.Selection{Refs: refs}, exec)
 		if err != nil {
 			return nil, err
 		}

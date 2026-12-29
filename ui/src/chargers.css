@@ -118,7 +118,7 @@
 .drive button { background: var(--background); }
 .drive button[data-variant="default"] { background: var(--primary); }
 .drive button[aria-disabled="true"] { opacity: 0.6; }
-.drive input { background: var(--background); min-width: 0; }
+.drive input, .drive select { background: var(--background); }
 .drive .outcome { color: var(--foreground); }
 .drive .outcome:empty { display: none; }
 .drive .outcome[data-ok="false"] { color: var(--warning); }
@@ -126,3 +126,10 @@
 .facts progress::-webkit-progress-bar { background: var(--border); }
 .facts progress::-webkit-progress-value { background: var(--ring); }
 .facts progress::-moz-progress-bar { background: var(--ring); }
+.drive small a { text-decoration: underline; text-underline-offset: 3px; }
+.ev-fields { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.entries { border: 1px solid var(--border); border-radius: 10px; }
+.entries li { align-items: center; display: flex; gap: 4px; padding: 10px 12px; }
+.entries li + li { border-top: 1px solid var(--border); }
+.entries strong { display: block; font-size: 0.875rem; font-weight: 550; overflow-wrap: anywhere; }
+.entries small { color: var(--muted-foreground); display: block; overflow-wrap: anywhere; }

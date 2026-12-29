@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
@@ -72,6 +74,23 @@ func ObserveCharger(ctx context.Context, dir string, ref ChargerRef) (Inspection
 		}
 	}
 	return none, missing
+}
+
+// EVPresets names the EV presets that the site file of a site defined when it
+// was last applied. A site without saved state has none that can be known.
+func EVPresets(ctx context.Context, dir, site string) []string {
+	names := []string{}
+	path := store.Path(dir, site)
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return names
+	}
+	saved, issue := store.Observe(ctx, path)
+	if issue != "" || saved.Meta.Name != site {
+		return names
+	}
+	names = slices.AppendSeq(names, maps.Keys(saved.Meta.EVs))
+	slices.Sort(names)
+	return names
 }
 
 func unobserved(site string, err error) error {
