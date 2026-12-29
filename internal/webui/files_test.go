@@ -191,7 +191,7 @@ func TestASiteWithoutFilesGetsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, b.files()["unfiled"], `["Depot"]`)
+	expect(t, b.files()["recover"], `[{"site":"Depot"}]`)
 	if got := b.send("/_ui/files/save", `{"site":"Depot"}`, http.StatusOK); got["file"] != file {
 		t.Errorf("%v", got)
 	}
@@ -200,7 +200,7 @@ func TestASiteWithoutFilesGetsThem(t *testing.T) {
 		t.Errorf("the saved site is %+v", saved.Meta)
 	}
 	list := b.files()
-	expect(t, list["unfiled"], `[]`)
+	expect(t, list["recover"], `[]`)
 	if p := list["projects"].([]any)[0].(map[string]any); p["saved"] != true || p["problem"] != nil {
 		t.Errorf("the project is %v", p)
 	}

@@ -1199,6 +1199,10 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Import a copy** copies the text of a site file as it is, with its comments and environment references. Chargerfiles in the project's folder keep their place. Others go to `models/`, and only the paths that name them change. An unset variable does not stop an import.
 - **Add** saves the site of a file with its chargers stopped, as `site up --no-start` does. **Add & start** also starts it.
 - **Save as files** writes the files of a saved site that has none. The files must declare exactly what is saved. The site keeps its state and may be running.
+- Mark a saved site whose file is gone, also when the site is down. Say that starting, stopping and restarting still use the saved settings, and that chargers with a password cannot start, since only the file had it. Offer two ways back:
+  - **Find the file** uses the file that the user chooses, if it names the same site. It changes no setting. Other settings in the file wait to be [applied](#applying-a-site-file).
+  - **Write it again** does what Save as files does. Use the library models that declare the same, and write the others as Chargerfiles. Where a password belongs, write `${PLUGYARD_CSMS_PASSWORD}` and say so. Never make up a password. Comments and environment references of the lost file cannot be restored.
+- Never use either way for a site whose file still exists.
 - **Open folder** shows the folder in the system's file manager.
 - Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a resolved environment variable to a file.
 

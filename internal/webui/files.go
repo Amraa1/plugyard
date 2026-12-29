@@ -2,7 +2,6 @@ package webui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,12 +13,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Amraa1/plugyard/internal/datadir"
-	"github.com/Amraa1/plugyard/internal/model"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/preferences"
 	"github.com/Amraa1/plugyard/internal/sitefile"
-	"github.com/Amraa1/plugyard/internal/store"
 	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
@@ -173,10 +169,23 @@ func (l *liveInventory) serveFiles(w http.ResponseWriter, r *http.Request) {
 		Workspace string        `json:"workspace"`
 		Projects  []projectView `json:"projects"`
 		Elsewhere []elsewhere   `json:"elsewhere"`
-		Unfiled   []string      `json:"unfiled"`
-	}{space.Root, []projectView{}, []elsewhere{}, []string{}}
+		// Recover lists the saved sites that have no file, or no longer.
+		Recover []recovery `json:"recover"`
+	}{space.Root, []projectView{}, []elsewhere{}, []recovery{}}
 	saved := savedFiles(sites)
 	listed := map[string]bool{}
+	for _, s := range sites {
+		if s.Standalone || s.Unsaved || s.SavedIssue != "" || s.Name == "" || s.File != "" && !gone(s.File) {
+			continue
+		}
+		// Changed since the reading, or it has no chargers.
+		_, saved, err := savedWithoutFile(r.Context(), s.Name)
+		if err != nil {
+			continue
+		}
+		listed[real(s.File)] = s.File != ""
+		answer.Recover = append(answer.Recover, recovery{Site: s.Name, Path: s.File, Down: s.Status == operations.SiteDown, Passwords: passwords(saved)})
+	}
 	for _, path := range append(paths, l.files.list()...) {
 		if !listed[real(path)] {
 			listed[real(path)] = true
@@ -185,9 +194,7 @@ func (l *liveInventory) serveFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, s := range sites {
 		switch {
-		case s.Standalone || s.Unsaved || s.SavedIssue != "" || s.Name == "" || s.Status == operations.SiteDown:
-		case s.File == "":
-			answer.Unfiled = append(answer.Unfiled, s.Name)
+		case s.Standalone || s.Unsaved || s.SavedIssue != "" || s.Name == "" || s.Status == operations.SiteDown || s.File == "":
 		case !listed[real(s.File)]:
 			answer.Elsewhere = append(answer.Elsewhere, elsewhere{s.Name, s.File})
 		}
@@ -314,11 +321,7 @@ func (l *liveInventory) serveOpen(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	l.files.mu.Lock()
-	if !space.Contains(p.Path) {
-		l.files.opened[real(p.Path)] = true
-	}
-	l.files.mu.Unlock()
+	l.files.open(space, p.Path)
 	writeJSON(w, http.StatusOK, describe(r.Context(), space, p.Path, savedFiles(sites)))
 }
 
@@ -436,81 +439,6 @@ func (l *liveInventory) writeSite(draft workspace.Draft) (def operations.Definit
 		return def, nil, err
 	}
 	return operations.SiteDefinition(site), undo, nil
-}
-
-// serveSaveAsFiles writes the files of a site that has none. The site keeps
-// its state and may be running.
-func (l *liveInventory) serveSaveAsFiles(w http.ResponseWriter, r *http.Request) {
-	var form struct {
-		Site string `json:"site"`
-	}
-	if !readRequest(w, r, &form) {
-		return
-	}
-	l.change(w, r, func(ctx context.Context) (any, error) {
-		dir, err := datadir.Path()
-		if err != nil {
-			return nil, err
-		}
-		if !store.Exists(dir, form.Site) {
-			return nil, &operations.Error{Kind: operations.NotFound, Err: fmt.Errorf("no site is named %q", form.Site)}
-		}
-		saved, issue := store.Observe(ctx, store.Path(dir, form.Site))
-		if issue != "" {
-			return nil, &operations.Error{Kind: operations.Unavailable, Err: fmt.Errorf("the saved settings of site %q cannot be read", form.Site)}
-		}
-		draft, err := draftOf(saved)
-		if err != nil {
-			return nil, err
-		}
-		def, undo, err := l.writeSite(draft)
-		if err != nil {
-			return nil, err
-		}
-		if err := operations.AttachFile(ctx, dir, def); err != nil {
-			undo()
-			return nil, err
-		}
-		return map[string]string{"site": form.Site, "file": def.Meta.File}, nil
-	})
-}
-
-// draftOf turns a saved site back into files. A site without a file came from
-// the form, so its models are ready-made ones and its chargers share a CSMS.
-// AttachFile checks the result against everything that is saved.
-func draftOf(saved store.Site) (workspace.Draft, error) {
-	d := workspace.Draft{Name: saved.Meta.Name, Speed: saved.Meta.Speed}
-	if saved.Meta.File != "" || saved.Meta.Implicit || len(saved.Chargers) == 0 {
-		return d, &operations.Error{Kind: operations.Conflict, Err: fmt.Errorf("site %q has a file already or cannot have one", d.Name)}
-	}
-	ready := map[string]model.Generic{}
-	for _, g := range model.Generics() {
-		text, err := json.Marshal(g.Model)
-		if err != nil {
-			return d, err
-		}
-		ready[string(text)] = g
-	}
-	groups := map[string]int{}
-	for _, c := range saved.Chargers {
-		text, err := json.Marshal(c.Spec.Model)
-		if err != nil {
-			return d, err
-		}
-		g, ok := ready[string(text)]
-		if !ok {
-			return d, &operations.Error{Kind: operations.Conflict, Err: fmt.Errorf("the model of charger %q is not a ready-made one, so its file cannot be written", c.ID)}
-		}
-		d.CSMSURL, d.InsecureSkipVerify = c.Spec.CSMSURL, c.Spec.InsecureSkipVerify
-		at, ok := groups[g.ID]
-		if !ok {
-			at = len(d.Groups)
-			groups[g.ID] = at
-			d.Groups = append(d.Groups, workspace.Group{Model: workspace.Source{ReadyMade: g}})
-		}
-		d.Groups[at].IDs = append(d.Groups[at].IDs, c.ID)
-	}
-	return d, nil
 }
 
 // fileExists finds the file that a write would have replaced.

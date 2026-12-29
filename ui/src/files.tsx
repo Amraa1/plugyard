@@ -19,7 +19,8 @@ const text = messages.files
 const Editor = lazy(() => import("./editor"))
 
 type Project = { path: string; name: string; models: string[]; workspace: boolean; saved: boolean; pending?: boolean; problem?: string }
-type Listing = { workspace: string; projects: Project[]; elsewhere: { site: string; path: string }[]; unfiled: string[] }
+type Recovery = { site: string; path?: string; down?: boolean; passwords?: number }
+type Listing = { workspace: string; projects: Project[]; elsewhere: { site: string; path: string }[]; recover: Recovery[] }
 export function FilesPage({ sites, preferences, setReport, refresh, onExpired }: {
   sites: Site[]; preferences: ReactNode; setReport: (report?: Report) => void; refresh: () => Promise<unknown>; onExpired: () => void
 }) {
@@ -32,6 +33,7 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
   const sending = useRef(false)
   const [editing, setEditing] = useState<Project>()
   const [applying, setApplying] = useState<Project>()
+  const [finding, setFinding] = useState("")
 
   const read = useCallback(async () => {
     try {
@@ -93,10 +95,18 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
     await read()
   }
   async function save(site: string) {
-    const saved = await run<{ file: string }>("save", { site }, refuse)
+    const saved = await run<{ file: string; passwordVariable?: string }>("save", { site }, refuse)
     if (!saved) return
-    setReport({ ok: true, summary: format(text.saved, { site }), details: [saved.file] })
+    const password = saved.passwordVariable ? [format(text.setPassword, { variable: saved.passwordVariable })] : []
+    setReport({ ok: true, summary: format(text.saved, { site }), details: [saved.file, ...password] })
     await read()
+  }
+  async function relink(site: string, path: string) {
+    const found = await run<Project>("relink", { site, path }, refuse)
+    if (!found) return
+    setReport({ ok: true, summary: format(found.pending ? text.foundPending : text.found, { site }), details: [found.path] })
+    await read()
+    document.getElementById("project-" + found.path)?.focus()
   }
 
   const reveal = (path: string, label: string) => (
@@ -139,7 +149,7 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
           <Card>
             <CardHeader><CardTitle><h2>{text.sites}</h2></CardTitle></CardHeader>
             <CardContent>
-              {!listing.projects.length && !listing.elsewhere.length && !listing.unfiled.length && (
+              {!listing.projects.length && !listing.elsewhere.length && !listing.recover.length && (
                 <p className="text-sm text-muted-foreground">{text.empty}</p>
               )}
               <ul>
@@ -180,9 +190,22 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
                       onClick={() => void run("open", { path }, refuse).then((opened) => opened && read())}>{text.use}</Button>
                   </FileRow>
                 ))}
-                {listing.unfiled.map((site) => (
-                  <FileRow key={site} title={site} tags={[text.inUse]} note={<p className="text-xs text-muted-foreground">{text.unfiled}</p>}>
-                    <Button type="button" variant="outline" size="sm" aria-disabled={busy} onClick={() => void save(site)}>{text.save}</Button>
+                {listing.recover.map(({ site, path, down, passwords = 0 }) => (
+                  <FileRow key={site} title={site} path={path} tags={[path ? text.missing : "", down ? "" : text.inUse].filter(Boolean)} note={(
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      <p>{path ? (down ? text.goneDown : text.gone) : (down ? text.unfiledDown : text.unfiled)}</p>
+                      {passwords > 0 && <p className="text-warning">{passwords === 1 ? text.passwordOne : format(text.passwordMany, { count: passwords })}</p>}
+                      {path && <p>{text.rewriteHint}</p>}
+                    </div>
+                  )}>
+                    {path && (
+                      <Button type="button" size="sm" aria-label={format(text.findOf, { site })} onClick={() => {
+                        setReport(undefined)
+                        setFinding(site)
+                      }}>{text.find}</Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" aria-disabled={busy} aria-label={path ? format(text.rewriteOf, { site }) : undefined}
+                      onClick={() => void save(site)}>{path ? text.rewrite : text.save}</Button>
                   </FileRow>
                 ))}
               </ul>
@@ -226,6 +249,12 @@ export function FilesPage({ sites, preferences, setReport, refresh, onExpired }:
           setApplying(undefined)
           setReport(report)
           void Promise.all([read(), refresh()])
+        }} />
+      )}
+      {finding && (
+        <FileBrowser pick="site" onClose={() => setFinding("")} onExpired={onExpired} onChoose={(chosen) => {
+          setFinding("")
+          void relink(finding, chosen)
         }} />
       )}
       {browsing && (
