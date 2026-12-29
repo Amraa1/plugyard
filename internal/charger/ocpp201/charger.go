@@ -33,6 +33,7 @@ type Charger struct {
 	conn                *ocppj.Conn
 	bootReason          string
 	bootStatus          string
+	bootRetryAt         string
 	heartbeat           time.Duration
 	heartbeats          chan struct{}
 	reboot              chan struct{}
@@ -332,7 +333,7 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) error {
 			return err
 		}
 		c.mu.Lock()
-		c.bootStatus = response.Status
+		c.bootStatus, c.bootRetryAt = response.Status, ""
 		if response.Status == "Accepted" {
 			if c.bootReason == reason {
 				c.bootReason = ""
@@ -347,11 +348,16 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) error {
 			c.mu.Unlock()
 			return nil
 		}
+		wait := secondsOr(response.Interval, 30*time.Second)
+		known := response.Status == "Rejected" || response.Status == "Pending"
+		if known {
+			c.bootRetryAt = time.Now().Add(wait).UTC().Format(time.RFC3339)
+		}
 		c.mu.Unlock()
-		if response.Status != "Rejected" && response.Status != "Pending" {
+		if !known {
 			return fmt.Errorf("unknown boot status %q", response.Status)
 		}
-		timer := time.NewTimer(secondsOr(response.Interval, 30*time.Second))
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

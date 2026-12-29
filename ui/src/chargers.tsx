@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Bulk } from "./bulk"
 import { chargerRows, type ChargerState, type Row } from "./charger-rows"
+import type { Values } from "./create"
 import { Inspector, inspectorWidth, ResizeHandle } from "./details"
 import { compare, displayName, unreadable, type InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle } from "./lifecycle"
@@ -110,9 +111,9 @@ function Filter({ label, value, all, options, onChange }: {
   )
 }
 
-export function ChargersPage({ state, list, view, onView, navigate }: {
+export function ChargersPage({ state, list, view, onView, onCorrect, navigate }: {
   state: InventoryState; list: ChargerListState; view: View; onView: (view: View) => void
-  navigate: (to: Address) => void
+  onCorrect: (values: Values) => void; navigate: (to: Address) => void
 }) {
   const { snapshot, failed, refresh, report, setReport } = state
   const { search, site, state: chargerState, protocol, model, sort, picked, open, width, change } = list
@@ -286,7 +287,7 @@ export function ChargersPage({ state, list, view, onView, navigate }: {
         <>
           <ResizeHandle width={width} onResize={(width) => change({ width })} />
           <Inspector charger={open} state={state} width={width} busy={lifecycle.busy} navigate={navigate}
-            onAct={lifecycle.act} onClose={close} />
+            onAct={lifecycle.act} onCorrect={onCorrect} onClose={close} />
         </>
       )}
     </div>

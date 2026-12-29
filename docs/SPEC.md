@@ -195,7 +195,7 @@ plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]
   | Native OCPP 1.6 status | `Available`, `Preparing`, `Charging`, `SuspendedEV`, `SuspendedEVSE`, `Finishing`, `Faulted`, `Unavailable`, `Reserved` | Matched against the connector's OCPP status |
   | Charger state | `online`, `offline`, `connecting`, `stopped` | The whole charger. A boot that is Pending or Rejected leaves it connecting |
 
-  JSON readings use core `evse` and `connector` numbers and give native addresses and statuses under `ocpp`. A charger-wide fault or unavailability is a separate field. `inspect` includes the boot status and the physical facts behind EVSE states.
+  JSON readings use core `evse` and `connector` numbers and give native addresses and statuses under `ocpp`. A charger-wide fault or unavailability is a separate field. `inspect` includes the boot status, when a charger that was not accepted asks again (`bootRetryAt`), and the physical facts behind EVSE states.
 - Several chargers may be given, each by its charge point ID, its name or a pattern. `wait` returns when all of them are in the state at the same moment.
 - `--timeout` is how long to wait, `30s` unless given; `0` waits without limit. It is real time, whatever the `--speed` of the site.
 - Exit code `0`: the state was reached, or the chargers were in it already. One line per charger is printed, such as `CP-1: connector 1 is Charging`.
@@ -1322,8 +1322,9 @@ The page First charge takes one charger through a whole transaction. The welcome
 
 - Take the steps from the state of the charger and never from what was pressed: set up, boot and register, plug in, present a tag, charge, and unplug. An action from the CLI or from the CSMS moves the guide on as well. A charger that loses its registration goes back to that step.
 - Set up through the usual form, or choose an existing charger.
-- For a charger that is not registered, say why: stopped, offline, connecting, waiting, or refused by the CSMS. Offer to try again, which restarts it after the usual confirmation, and to show its log. List its recent failures from the log, without credentials.
-- A charger that the guide created can be corrected while it is not registered. Saving replaces it along with its state. The server only replaces standalone chargers, and checks the new settings before it deletes anything.
+- For a charger that is not registered, say why: stopped, offline, connecting, waiting, or refused by the CSMS. For a refused one, say what a CSMS is, that the connection works, that the CSMS has to add or accept the ID, and when the charger asks again by itself. The page of the charger says the same. Offer to try again, which restarts it after the usual confirmation, and to show its log. List its recent failures from the log, without credentials.
+- A standalone charger can be corrected while it is not registered, here and, while it runs, on its own page. This includes its ID. Saving replaces it along with its state. The server only replaces standalone chargers whose settings all fit the form, and checks the new settings before it deletes anything. Once the CSMS has accepted a charger, its page says that the ID stays the same.
+- The form explains what a model is. When the guide opens it, a DC 50 kW model of the preferred protocol is chosen already.
 
 ### Command palette
 

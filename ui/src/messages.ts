@@ -80,9 +80,10 @@ export const messages = {
     intro: "A standalone charger gets a site of its own, named after its charge point ID.",
     charger: "Charger",
     id: "Charge point ID",
-    idHint: "The name the charger has in your {csms}, for example {example}.",
+    idHint: "The name the charger has in your {csms}, for example {example}. It stays the same once your {csms} has accepted the charger.",
     model: "Model",
-    modelHint: "The model decides the protocol version.",
+    modelHint: "The type of charger to simulate. It sets the connector, the power and the protocol version.",
+    modelGuided: "Any model works for a first charge, so you can keep this one.",
     modelProtocol: "This model speaks {protocol}.",
     choose: "Choose a model",
     modelsFailed: "Could not read the models.",
@@ -432,7 +433,7 @@ export const messages = {
   inventory: {
     refusedOne: "The {csms} did not accept 1 charger.",
     refused: "The {csms} did not accept {count} chargers.",
-    refusedHint: "The others are not affected. Add the missing IDs to the {csms}. The chargers ask again by themselves, or restart only them.",
+    refusedHint: "The others are not affected. Add the IDs to the {csms}, or accept them if they are listed there already. The chargers ask again by themselves, or restart only them.",
     pickRefused: "Select them",
     heading: "Sites",
     reading: "Reading sites…",
@@ -600,6 +601,12 @@ export const messages = {
     close: "Close entry",
   },
   details: {
+    rejected: "Your {csms}, the server that manages chargers, refused {id}.",
+    pending: "Your {csms}, the server that manages chargers, has not accepted {id} yet.",
+    refusedFix:
+      "The connection works, so you do not need to set up the charger again. The {csms} has to allow this charger: open the {csms}, add {id}, or accept it if it is listed there already. The ID must be the same in both places. Then try again here.",
+    refusedRetry: "If you do nothing, {id} asks again by itself at {time}.",
+    idFixed: "The ID stays the same now, because your {csms} knows the charger as {id}. Create another charger to use another ID.",
     logs: "Logs",
     title: "{id} · {site}",
     panel: "{id} on {site}",
@@ -753,8 +760,6 @@ export const messages = {
     online: "Go online",
     connecting: "{id} is connecting to {endpoint}. This takes a moment.",
     waiting: "{id} is connected and waits for the answer to its {message}.",
-    refused:
-      "Your {csms} answered {status}. Most systems refuse a charge point ID that they do not know: add {id} there. The charger asks again by itself.",
     retry: "Try again now",
     edit: "Edit settings",
     log: "Show log",
