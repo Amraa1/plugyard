@@ -155,7 +155,7 @@ function Progress({ charger, state, guide, setGuide, failures, onCorrect, naviga
           : format(text.connecting, { id: charger.id, endpoint: d.endpoint || terms.csms })
     body = (
       <>
-        {isRefused(d) ? <Refused details={d} /> : <p>{why}</p>}
+        {isRefused(d) ? <Refused details={d} action={text.retry} /> : <p>{why}</p>}
         <div className="flex flex-wrap gap-2">
           {!d.power ? (
             <Button size="sm" disabled={lifecycle.busy} onClick={() => lifecycle.act({ op: "start", chargers: [charger] })}>
@@ -164,7 +164,7 @@ function Progress({ charger, state, guide, setGuide, failures, onCorrect, naviga
           ) : (
             // An OCPP 1.6 charger ignores a reboot until it is accepted, so
             // only a restart asks again at once.
-            <Button size="sm" variant="outline" disabled={lifecycle.busy}
+            <Button size="sm" variant={isRefused(d) ? "default" : "outline"} disabled={lifecycle.busy}
               onClick={() => lifecycle.act({ op: "restart", chargers: [charger] })}>
               <RotateCw data-icon="inline-start" />{text.retry}
             </Button>
@@ -175,7 +175,9 @@ function Progress({ charger, state, guide, setGuide, failures, onCorrect, naviga
             </Button>
           )}
           {settings && (
-            <Button size="sm" variant="outline" onClick={() => onCorrect(settings)}><Pencil data-icon="inline-start" />{text.edit}</Button>
+            // Someone whose charger is refused should not start with its settings.
+            <Button size="sm" variant={isRefused(d) ? "ghost" : "outline"} className={isRefused(d) ? "order-last" : undefined}
+              onClick={() => onCorrect(settings)}><Pencil data-icon="inline-start" />{isRefused(d) ? text.wrong : text.edit}</Button>
           )}
           {log}
         </div>

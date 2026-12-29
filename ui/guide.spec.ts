@@ -20,8 +20,9 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     const model = page.getByLabel("Model", { exact: true })
     // Someone who does not know models can keep the suggested one.
     await expect(model).toHaveValue("dc-50-1.6")
-    await expect(page.locator("#model-hint")).toContainText("The type of charger to simulate.")
+    await expect(page.locator("#model-hint")).toContainText("The kind of charger to simulate.")
     await expect(page.locator("#model-hint")).toContainText("you can keep this one")
+    await expect(page.locator("#model-hint")).toContainText("generic, not real brands")
     if (version !== "1.6") await model.selectOption("dc-50-" + version)
     await button(page, "Create").click()
 
@@ -45,6 +46,10 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     // The CSMS does not know the charger yet.
     await expect(page.locator("main")).toContainText("Your CSMS, the server that manages chargers, refused " + id, { timeout: 15000 })
     await expect(page.locator("main")).toContainText("accept it if it is listed there already")
+    // Allowing the charger and trying again come first, not its settings.
+    await expect(page.locator(".guide-now ol li").last()).toHaveText("Then choose Try again now here.")
+    await expect(button(page, "Edit settings")).toHaveCount(0)
+    await expect(button(page, "Wrong ID or address?")).toBeVisible()
     await expect(page.locator("main")).toContainText(/asks again by itself at .*\d/)
     await expect(step(page)).toHaveText("Boot and register")
     if (version === "1.6") await page.screenshot({ path: "test-results/guide-rejected.png" })

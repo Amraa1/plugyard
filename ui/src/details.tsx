@@ -107,14 +107,18 @@ export function useSettings({ site, id }: ChargerRef, wanted: boolean) {
 export const isRefused = (d: Details) => d.power && d.connection !== "offline" && (d.boot === "Rejected" || d.boot === "Pending")
 
 // Refused explains what to do about a charger that the CSMS did not accept.
-export function Refused({ details: d }: { details: Details }) {
+export function Refused({ details: d, action }: { details: Details; action: string }) {
   const words = { id: d.id, csms: terms.csms }
   const at = d.bootRetryAt ? new Date(d.bootRetryAt) : undefined
   const today = at?.toDateString() === new Date().toDateString()
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p className="font-medium">{format(d.boot === "Pending" ? text.pending : text.rejected, words)}</p>
-      <p>{format(text.refusedFix, words)}</p>
+      <p>{format(text.refusedWhy, words)}</p>
+      <ol className="flex list-decimal flex-col gap-1 pl-5">
+        <li>{format(text.refusedAllow, words)}</li>
+        <li>{format(text.refusedAgain, { action })}</li>
+      </ol>
       {at && (
         <p className="text-muted-foreground">
           {format(text.refusedRetry, { ...words, time: today ? at.toLocaleTimeString([], { timeStyle: "short" }) : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })}
@@ -239,7 +243,7 @@ function ChargerDetails({ charger, state, busy, onAct, onCorrect, navigate }: {
         </Button>
         {!stale && <small className="ml-auto tabular-nums">{format(text.updated, { time })}</small>}
       </div>
-      {isRefused(details) && !stale && <div className="px-5 pt-4"><Refused details={details} /></div>}
+      {isRefused(details) && !stale && <div className="px-5 pt-4"><Refused details={details} action={messages.lifecycle.actions.restart} /></div>}
       <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined}
         power={row && (
           <Actions label={text.power} names={messages.lifecycle.actions} chargers={[row.charger]} only={["kill"]} busy={busy}
