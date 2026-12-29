@@ -18,7 +18,7 @@ import type { Preferences } from "./use-preferences"
 const text = messages.create
 
 type Model = { id: string; name: string; protocol: string; connector: string }
-type Values = { id: string; csmsUrl: string; model: string; name: string; speed: string; insecureSkipVerify: boolean }
+export type Values = { id: string; csmsUrl: string; model: string; name: string; speed: string; insecureSkipVerify: boolean }
 type FieldName = keyof Values
 type Created = { result: "created" | "existing" | "started"; site: string; ref: string; startError?: string }
 
@@ -35,10 +35,11 @@ function post(path: string, body: unknown, signal?: AbortSignal) {
   })
 }
 
-export function CreatePage({ defaults, onCreated, onCancel, onExpired }: {
-  defaults?: Preferences; onCreated: (ref: string, report: Report) => void; onCancel: () => void; onExpired: () => void
+// With values, the form corrects the charger that they made.
+export function CreatePage({ defaults, corrected, onCreated, onCancel, onExpired }: {
+  defaults?: Preferences; corrected?: Values; onCreated: (ref: string, report: Report, site: string, values: Values) => void; onCancel: () => void; onExpired: () => void
 }) {
-  const [values, setValues] = useState<Values>({
+  const [values, setValues] = useState<Values>(corrected ?? {
     id: "", csmsUrl: defaults?.csmsUrl ?? "", model: "", name: "", speed: "1", insecureSkipVerify: false,
   })
   const [models, setModels] = useState<Model[]>([])
@@ -95,7 +96,7 @@ export function CreatePage({ defaults, onCreated, onCancel, onExpired }: {
     setBusy(true)
     setProblem(undefined)
     try {
-      const response = await post("/_ui/chargers", { ...values, start })
+      const response = await post("/_ui/chargers", { ...values, start, replaces: corrected?.id.trim() })
       if (response.status === 401 || response.status === 403) return onExpired()
       const body = await response.json()
       if (response.status === 422) {
@@ -115,7 +116,7 @@ export function CreatePage({ defaults, onCreated, onCancel, onExpired }: {
       const { result, site, ref, startError } = body as Created
       onCreated(ref, startError
         ? { ok: false, summary: format(text.notStarted, { site }), details: [startError] }
-        : { ok: true, summary: format(text[result], { site }), details: [] })
+        : { ok: true, summary: format(text[result], { site }), details: [] }, site, values)
     } catch {
       setProblem({ summary: text.unconfirmed })
     } finally {
@@ -151,7 +152,7 @@ export function CreatePage({ defaults, onCreated, onCancel, onExpired }: {
   return (
     <div className="page">
       <h1>{messages.pages.create}</h1>
-      <p className="text-sm text-muted-foreground">{text.intro}</p>
+      <p className="text-sm text-muted-foreground">{corrected ? format(text.correct, { id: corrected.id.trim() }) : text.intro}</p>
       {problem && (
         <div className="overflow-hidden rounded-lg border">
           <Notice role="alert">{problem.summary}{problem.detail && <p>{problem.detail}</p>}</Notice>

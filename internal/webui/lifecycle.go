@@ -200,4 +200,9 @@ var socketURL = regexp.MustCompile(`(wss?://)(?:[^\s"'/?#]*@)?([^\s"'/?#]*)[^\s"
 
 // hideURLs leaves only the scheme, host and port of the CSMS addresses in a
 // message, as everywhere else in the browser.
-func hideURLs(message string) string { return socketURL.ReplaceAllString(message, "$1$2") }
+func hideURLs(message string) string {
+	return dialURL.ReplaceAllString(socketURL.ReplaceAllString(message, "$1$2"), "$1$2")
+}
+
+// A failed connection names the CSMS address as an HTTP one.
+var dialURL = regexp.MustCompile(`(handshake request: Get "https?://)(?:[^"/?#]*@)?([^"/?#]*)[^"]*`)

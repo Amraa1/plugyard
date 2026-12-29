@@ -48,6 +48,10 @@ func TestActivityAddsUpSitesAndKeepsRecentFailures(t *testing.T) {
 	if !strings.HasPrefix(shown(), "the CSMS answered BootNotification") {
 		t.Errorf("newest first:\n%s", shown())
 	}
+	log(`2026-01-02T15:04:06.000Z CP-2 | could not connect: failed to WebSocket dial: failed to send handshake request: Get "http://u:p@localhost:1/private/CP-2?key=private": refused`)
+	if got, _, _ := strings.Cut(shown(), "\n"); !strings.HasSuffix(got, `Get "http://localhost:1": refused`) {
+		t.Errorf("address not hidden: %s", got)
+	}
 	for i := range 30 {
 		log(fmt.Sprintf("2026-01-02T15:05:%02d.000Z CP-2 | diagnostics: the upload failed: %d", i, i))
 	}

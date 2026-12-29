@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/preferences"
+	"github.com/Amraa1/plugyard/internal/store"
 )
 
 // newCharger is the form for a standalone charger, with every value as typed.
@@ -27,6 +29,8 @@ type newCharger struct {
 	Speed              string `json:"speed"`
 	InsecureSkipVerify bool   `json:"insecureSkipVerify"`
 	Start              bool   `json:"start"`
+	// Replaces names a standalone charger that this one takes the place of.
+	Replaces string `json:"replaces"`
 }
 
 type modelChoice struct {
@@ -99,6 +103,22 @@ func servePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"url": address})
 }
 
+// discard deletes a standalone charger whose settings are corrected, unless
+// the charger that takes its place would then fail on another one.
+func discard(ctx context.Context, dir, old, next string) error {
+	if !store.Exists(dir, old) {
+		return nil
+	}
+	saved, issue := store.Observe(ctx, store.Path(dir, old))
+	if issue != "" || !saved.Meta.Implicit {
+		return &operations.Error{Kind: operations.Conflict, Err: fmt.Errorf("%q is not a standalone charger, so its settings cannot be replaced", old)}
+	}
+	if next != old && store.Exists(dir, next) {
+		return &operations.Error{Kind: operations.Conflict, Err: fmt.Errorf("%q already exists", next)}
+	}
+	return operations.DownSite(ctx, dir, old, true)
+}
+
 // serveCreate saves a stopped charger in its implicit site, and then starts
 // it if asked to. It never changes a saved charger, so a repeated request
 // finds the one it made.
@@ -121,6 +141,11 @@ func (l *liveInventory) serveCreate(w http.ResponseWriter, r *http.Request) {
 		dir, err := datadir.Path()
 		if err != nil {
 			return nil, err
+		}
+		if form.Replaces != "" {
+			if err := discard(ctx, dir, form.Replaces, config.ID); err != nil {
+				return nil, err
+			}
 		}
 		prepared, err := operations.Prepare(ctx, dir, def, operations.PrepareOptions{NoStart: true})
 		if err != nil {

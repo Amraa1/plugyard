@@ -9,11 +9,12 @@ export type Preferences = {
   csmsUrl: string
   protocol: string
   chargerView: "table" | "cards"
+  guide: "offered" | "dismissed"
   tags: Tag[]
   evs: EV[]
 }
 // Choices that show at once, without a Save button.
-type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView">>
+type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView" | "guide">>
 export type Snapshot = {
   values: Preferences
   revision: number
@@ -119,6 +120,7 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
     } catch { /* The server still has the choice. */ }
   }, [theme])
 
-  return { snapshot, theme, sidebar, chargerView, problem, accept, save, choose, retry }
+  const guide = chosen.guide ?? snapshot?.values.guide ?? "dismissed"
+  return { snapshot, theme, sidebar, chargerView, guide, problem, accept, save, choose, retry }
 }
 export type PreferencesState = ReturnType<typeof usePreferences>
