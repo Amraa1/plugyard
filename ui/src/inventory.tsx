@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
+import { Monitor, siteSummary, type ActivityState } from "./activity"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Actions, ReportNotice, useLifecycle, type Op, type Report } from "./lifecycle"
@@ -290,8 +291,8 @@ export function useInventory(connected: boolean, onExpired: () => void) {
 
 export type InventoryState = ReturnType<typeof useInventory>
 
-export function Inventory({ state, navigate, children }: {
-  state: InventoryState; navigate: (to: Address) => void; children: ReactNode
+export function Inventory({ state, activity, navigate, children }: {
+  state: InventoryState; activity: ActivityState; navigate: (to: Address) => void; children: ReactNode
 }) {
   const { snapshot, selected, select, busy, failed, refresh, report, setReport } = state
   const sites = snapshot?.sites.filter((s) => s.status !== "down") ?? []
@@ -323,6 +324,7 @@ export function Inventory({ state, navigate, children }: {
       <ReportNotice report={report} setReport={setReport} />
       {lifecycle.dialog}
       {!failed && snapshot?.sites.length === 0 && children}
+      {current && <Monitor {...activity} sites={failed ? [] : sites} navigate={navigate} />}
       {current && (
         <div className="split">
           <div className="site-index">
@@ -334,6 +336,8 @@ export function Inventory({ state, navigate, children }: {
                     ? text.issueTitles[site.savedIssue]
                     : text.statuses[site.status]}
                   {site.stale ? " · " + text.stale : ""}
+                </small>
+                <small>{siteSummary(site, activity.activity)}
                 </small>
               </button>
             ))}

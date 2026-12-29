@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Amraa1/plugyard/internal/charger"
 	"github.com/Amraa1/plugyard/internal/datadir"
@@ -33,6 +34,21 @@ type logLine struct {
 	Time string `json:"time"`
 	Kind string `json:"kind"`
 	Text string `json:"text"`
+	when time.Time
+}
+
+// newLogLine hides what the browser must not get.
+func newLogLine(site string, e charger.Entry) logLine {
+	line := logLine{Site: site, ID: e.ChargePointID, Time: e.Time.Format(sitelog.TimeLayout), when: e.Time}
+	switch e.Kind {
+	case charger.MessageSent:
+		line.Kind, line.Text = "sent", hideSecrets(e.Text)
+	case charger.MessageReceived:
+		line.Kind, line.Text = "received", hideSecrets(e.Text)
+	default:
+		line.Kind, line.Text = "event", hideCredentials(hideURLs(e.Text))
+	}
+	return line
 }
 
 type logRequest struct {
@@ -136,16 +152,7 @@ func readLogs(dir string, sites []string, request logRequest) logAnswer {
 		answer.Skipped = true
 	}
 	for _, e := range entries {
-		line := logLine{Site: e.site, ID: e.ChargePointID, Time: e.Time.Format(sitelog.TimeLayout)}
-		switch e.Kind {
-		case charger.MessageSent:
-			line.Kind, line.Text = "sent", hideSecrets(e.Text)
-		case charger.MessageReceived:
-			line.Kind, line.Text = "received", hideSecrets(e.Text)
-		default:
-			line.Kind, line.Text = "event", hideCredentials(hideURLs(e.Text))
-		}
-		answer.Lines = append(answer.Lines, line)
+		answer.Lines = append(answer.Lines, newLogLine(e.site, e.Entry))
 	}
 	return answer
 }

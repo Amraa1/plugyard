@@ -47,6 +47,7 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/chargers/action", live.serveAction)
 	mux.HandleFunc("POST /_ui/sites/power", live.serveSitePower)
 	mux.HandleFunc("POST /_ui/logs", live.serveLogs)
+	mux.HandleFunc("POST /_ui/activity", live.serveActivity)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
@@ -89,6 +90,7 @@ type liveInventory struct {
 	// reads counts the readings that began, and shown is the one that sites
 	// holds, since readings can overtake each other.
 	reads, shown uint64
+	failures     failures
 }
 
 func (l *liveInventory) start() {
