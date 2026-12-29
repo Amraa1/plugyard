@@ -20,9 +20,8 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     const model = page.getByLabel("Model", { exact: true })
     // Someone who does not know models can keep the suggested one.
     await expect(model).toHaveValue("dc-50-1.6")
-    await expect(page.locator("#model-hint")).toContainText("The kind of charger to simulate.")
-    await expect(page.locator("#model-hint")).toContainText("you can keep this one")
-    await expect(page.locator("#model-hint")).toContainText("generic, not real brands")
+    await expect(page.locator("#model-hint")).toHaveText(
+      "This model speaks OCPP 1.6J. Any model works for a first charge. Not your exact charger? Choose the closest one.")
     if (version !== "1.6") await model.selectOption("dc-50-" + version)
     await button(page, "Create").click()
 

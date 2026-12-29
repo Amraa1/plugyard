@@ -213,7 +213,7 @@ export function CreatePage({ defaults, corrected, guided, other, onCreated, onCa
               {row("csmsUrl", format(messages.preferences.url, { csms: terms.csms }),
                 <Rich text={messages.preferences.urlHint} values={{ example: <code>{terms.exampleURL}</code> }} />,
                 input("csmsUrl", "url"))}
-              {row("model", text.model, [text.modelHint, text.modelGeneric, chosen && format(text.modelProtocol, { protocol: protocolName(chosen.protocol) }), guided && text.modelGuided].filter(Boolean).join(" "), (
+              {row("model", text.model, [chosen ? format(text.modelProtocol, { protocol: protocolName(chosen.protocol) }) : text.modelHint, guided && text.modelGuided, text.modelClosest].filter(Boolean).join(" "), (
                 <ModelSelect id="model" name="model" models={models} preferred={defaults?.protocol} value={values.model} {...described("model")}
                   onChange={(event) => edit("model", event.target.value)} />
               ))}

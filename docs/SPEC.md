@@ -1324,7 +1324,7 @@ The page First charge takes one charger through a whole transaction. The welcome
 - Set up through the usual form, or choose an existing charger.
 - For a charger that is not registered, say why: stopped, offline, connecting, waiting, or refused by the CSMS. For a refused one, say what a CSMS is, that the connection works, that the CSMS has to add or accept the ID, and when the charger asks again by itself. List what to do in order, with trying again as the main action and correcting the settings as a lesser one. The page of the charger says the same. Offer to try again, which restarts it after the usual confirmation, and to show its log. List its recent failures from the log, without credentials.
 - A standalone charger can be corrected while it is not registered, here and, while it runs, on its own page. This includes its ID. Saving replaces it along with its state. The server only replaces standalone chargers whose settings all fit the form, and checks the new settings before it deletes anything. Once the CSMS has accepted a charger, its page says that the ID stays the same.
-- The form explains what a model is and that the ready-made ones are generic. When the guide opens it, a DC 50 kW model of the preferred protocol is chosen already.
+- The form says that any model works for a first charge, and to choose the closest one. Keep this text short. When the guide opens it, a DC 50 kW model of the preferred protocol is chosen already.
 
 ### Command palette
 
