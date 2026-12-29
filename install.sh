@@ -5,7 +5,8 @@
 #
 # It goes into ~/.local/bin unless PLUGYARD_INSTALL_DIR names another folder.
 # PLUGYARD_VERSION names another release than the latest stable one, such as
-# v1.3.0-beta.1. PLUGYARD_RELEASES_URL names another copy of the releases, such as a mirror.
+# v1.3.0-beta.1. PLUGYARD_NO_DESKTOP leaves your applications as they are.
+# PLUGYARD_RELEASES_URL names another copy of the releases, such as a mirror.
 set -eu
 
 repo="${PLUGYARD_RELEASES_URL:-https://github.com/Amraa1/plugyard}"
@@ -64,6 +65,10 @@ mv -f "$tmp/plugyard" "$dir/plugyard"
 # "plugyard version" prints only the version; before v0.1.1 it printed
 # "Version:  v0.1.0" as the first of several lines.
 echo "Installed plugyard $("$dir/plugyard" version | head -n 1 | awk '{ print $NF }') in $dir"
+# Releases before v1.3.0 have no launcher, and the program works without one.
+if [ -z "${PLUGYARD_NO_DESKTOP:-}" ] && { [ "$os" = darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+  "$dir/plugyard" desktop add 2>/dev/null || true
+fi
 case ":$PATH:" in
   *":$dir:"*) echo "Try it: plugyard init my-site" ;;
   *)

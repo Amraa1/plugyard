@@ -29,6 +29,9 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Install NSIS, which packs the Windows installers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
