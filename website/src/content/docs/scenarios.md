@@ -1,5 +1,5 @@
 ---
-title: Write scenario YAML
+title: Write OCPP test scenarios in YAML
 description: Write, validate, and run timed charger actions with Plugyard. Find accepted fields, values, and examples.
 ---
 

@@ -39,6 +39,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Check that the site check finds broken pages
+        run: npm test
+      - name: Check links, sitemap, images, structured data and verification
+        run: npm run check-site
 
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
