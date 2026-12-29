@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { yaml } from "@codemirror/lang-yaml"
 import { syntaxHighlighting } from "@codemirror/language"
@@ -39,7 +39,7 @@ export function CodeEditor({ label, describedBy, text, problems, line, onChange 
   const editor = useRef<EditorView>(null)
   const change = useRef(onChange)
   useEffect(() => void (change.current = onChange), [onChange])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootOf(host.current!)
     const view = new EditorView({
       parent: root, root,
@@ -55,8 +55,10 @@ export function CodeEditor({ label, describedBy, text, problems, line, onChange 
     editor.current = view
     return () => view.destroy()
   }, [label])
-  // The text can also change outside, when it is read from the file again.
-  useEffect(() => {
+  // The text can also change outside, when it is read from the file again. An
+  // effect that runs after the paint could see newer typing in the editor than
+  // in text, and undo it.
+  useLayoutEffect(() => {
     const view = editor.current!
     if (view.state.doc.toString() !== text) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
   }, [text])

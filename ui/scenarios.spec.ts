@@ -98,3 +98,18 @@ test("a scenario elsewhere is edited in place or copied", async ({ page, plugyar
   await expect(main(page).getByRole("listitem", { name: "Rush" })).toHaveCount(2)
   expect(await readFile(join(plugyard.dir, "home", "Plugyard", "scenarios", "rush.yaml"), "utf8")).toContain("at: 1m")
 })
+
+// Before the editor kept up with React, about every third round lost its text.
+test("text typed while a slow page redraws is kept", async ({ page, plugyard: _ }) => {
+  await page.getByRole("link", { name: "Scenarios", exact: true }).click()
+  await page.getByLabel("Name", { exact: true }).fill("Fast")
+  await button(page, "Create").click()
+  await code(page).click()
+  const session = await page.context().newCDPSession(page)
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 4 })
+  for (let round = 0; round < 25; round++) {
+    await write(page, `name: r${round}\nsteps:\n  - { at: 0s, charger: V16, do: jump }\n`)
+    await page.waitForTimeout(round % 4 * 60 + 150)
+    expect(await code(page).textContent()).toContain("name: r" + round)
+  }
+})
