@@ -1212,15 +1212,26 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - Notice when another program changes the file. Never save over such a change before the user has chosen their text or the file's, and has reviewed the difference again.
 - Keep unsaved text in the memory of the tab while the user looks at other pages, and warn before the tab closes.
 - Show a secret as a mark such as `•••2a767f4b`, and put the secret back on saving. Secrets are literal passwords and keys, fallbacks of environment references to them, addresses with a user name or a query, and any of these in a comment. Show no file whose secrets cannot be found, such as one that is not valid YAML.
-- Saving changes no saved or running charger. Say how to apply the file.
+- Saving changes no saved or running charger. [Applying the file](#applying-a-site-file) does.
+
+### Applying a site file
+
+**Files** marks a site whose file no longer says what is saved, also when only a model has changed. **Apply** shows what would change and then does what `site stop` and `site up -d` do. It is offered for an unchanged file too.
+
+- Name the new chargers, the ones whose saved state is deleted or reset, and which settings change, of the site and of each charger. Never show a value, which could be a secret. Say that a changed password cannot be seen, since passwords are never saved.
+- Show the active transactions of a running site, live, and say that stopping ends them. Cancelling changes nothing.
+- Apply only what was reviewed. When the file, a model, the saved settings or whether the site runs has changed since, change nothing and show the review again. Find conflicts, such as a name in use, before the site stops.
+- Say when the site was last brought up from another file, and when the file has a new site name, which creates another site.
+- Starting a site restores its saved settings and never reads the changes in its file. Say so in the review.
 
 ### Model library
 
 **Models** lists the ready-made models and the Chargerfiles in the `models/` folder of the [workspace](#project-files). Every form that asks for a model offers both. A site refers to the one file of a library model, so sites share it.
 
 - The ready-made models are 7.4 and 22 kW AC and 50, 150 and 350 kW DC, for each OCPP version. The first site that uses one saves it as a file. List that file as the ready-made model for as long as it is unchanged.
-- **New model** asks for the vendor, name, firmware, protocol, supply, and the power and connectors of each EVSE. Show what is wrong beside the field. Edit other settings in the file.
+- **New model** asks for the vendor, name, firmware, protocol, supply, and the power and connectors of each EVSE. Show what is wrong beside the field. Edit other settings as YAML.
 - **Duplicate** copies a Chargerfile with every setting and comment, under another model name.
+- **Edit** opens a Chargerfile of the library as YAML, with the checks and the review of the [site file editor](#editing-a-site-file). The review names the sites that use the model. Update it for all of them, or keep it and save the text as a new model with another name. The sites use an updated model once their files are applied.
 - **Import** copies a Chargerfile from anywhere. **Export** copies one to a folder. Neither writes over a file.
 - Name the sites that use each model, by the files of the workspace, of opened projects and of saved sites. A standalone charger keeps a copy of its model and is not listed.
 

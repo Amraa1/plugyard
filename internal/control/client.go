@@ -36,7 +36,8 @@ type Subscription struct {
 	body    io.ReadCloser
 }
 
-// Subscribe opens a control-channel event stream for this running site.
+// Subscribe opens a control-channel event stream for this running site. The
+// site must start it as fast as it answers a probe.
 func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
 	subCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(subCtx, http.MethodGet, "http://plugyard/v1/events", nil)
@@ -44,10 +45,16 @@ func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
 		cancel()
 		return nil, err
 	}
+	late := time.AfterFunc(probeTimeout, cancel)
 	response, err := c.http.Do(req)
 	if err != nil {
+		late.Stop()
 		cancel()
 		return nil, err
+	}
+	if !late.Stop() {
+		response.Body.Close()
+		return nil, context.DeadlineExceeded
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()

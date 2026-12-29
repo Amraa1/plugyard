@@ -214,7 +214,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   } else if (page === "models") content = <ModelsPage onExpired={expire} setReport={inventory.setReport} />
   else if (page === "files") {
     content = (
-      <FilesPage onExpired={expire} setReport={inventory.setReport} refresh={inventory.refresh}
+      <FilesPage sites={inventory.snapshot?.sites ?? []} onExpired={expire} setReport={inventory.setReport} refresh={inventory.refresh}
         preferences={<PageLink page="preferences" navigate={navigate} className="underline underline-offset-2">{messages.files.change}</PageLink>} />
     )
   } else if (page === "logs") content = <LogsPage state={inventory} />

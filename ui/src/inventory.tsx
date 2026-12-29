@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import { Monitor, siteSummary, type ActivityState } from "./activity"
 import { Button } from "@/components/ui/button"
@@ -262,6 +262,9 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   const [busy, setBusy] = useState(connected)
   const [failed, setFailed] = useState(false)
   const [report, setReport] = useState<Report>()
+  // The revision that the snapshot shows. Events and answers can overtake
+  // each other.
+  const shown = useRef(0)
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -273,7 +276,11 @@ export function useInventory(connected: boolean, onExpired: () => void) {
       }
       if (!response.ok) throw Error()
       const rows: Site[] = await response.json()
-      setSnapshot((previous) => reconcile(rows, previous))
+      const revision = Number(response.headers.get("Inventory-Revision") ?? shown.current)
+      if (revision >= shown.current) {
+        shown.current = revision
+        setSnapshot((previous) => reconcile(rows, previous))
+      }
       setFailed(false)
     } catch {
       setFailed(true)
@@ -286,6 +293,7 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   }, [connected, refresh])
 
   function receive(event: string, data: unknown) {
+    if (event === "snapshot" || event === "inventory") shown.current = (data as InventorySnapshot).revision
     if (event === "snapshot") {
       setSnapshot((previous) => reconcile((data as InventorySnapshot).sites, previous))
       setFailed(false)

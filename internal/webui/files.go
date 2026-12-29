@@ -48,6 +48,8 @@ type projectView struct {
 	Workspace bool     `json:"workspace"`
 	// Saved says that Plugyard has a site from this file.
 	Saved bool `json:"saved"`
+	// Pending says that Plugyard's site has other settings than the file.
+	Pending bool `json:"pending,omitempty"`
 	// Problem says why the file cannot be used as it is.
 	Problem string `json:"problem,omitempty"`
 }
@@ -102,7 +104,7 @@ func (f *projectFiles) project(path string) (*workspace.Project, workspace.Works
 }
 
 // describe checks a site file the way "site up" would.
-func describe(w workspace.Workspace, path string, saved map[string]bool) projectView {
+func describe(ctx context.Context, w workspace.Workspace, path string, saved map[string]bool) projectView {
 	view := projectView{Path: path, Name: filepath.Base(filepath.Dir(path)), Models: []string{}, Workspace: w.Contains(path), Saved: saved[real(path)]}
 	// The path is shown beside the problem already.
 	problem := func(err error) string {
@@ -114,9 +116,12 @@ func describe(w workspace.Workspace, path string, saved map[string]bool) project
 		return view
 	}
 	view.Name, view.Models = p.Name, append(view.Models, p.Models...)
-	if _, err := loadSite(path); err != nil {
+	site, err := loadSite(path)
+	if err != nil {
 		view.Problem = problem(err)
+		return view
 	}
+	view.Pending = pending(ctx, site, view.Saved)
 	return view
 }
 
@@ -175,7 +180,7 @@ func (l *liveInventory) serveFiles(w http.ResponseWriter, r *http.Request) {
 	for _, path := range append(paths, l.files.list()...) {
 		if !listed[real(path)] {
 			listed[real(path)] = true
-			answer.Projects = append(answer.Projects, describe(space, path, saved))
+			answer.Projects = append(answer.Projects, describe(r.Context(), space, path, saved))
 		}
 	}
 	for _, s := range sites {
@@ -314,7 +319,7 @@ func (l *liveInventory) serveOpen(w http.ResponseWriter, r *http.Request) {
 		l.files.opened[real(p.Path)] = true
 	}
 	l.files.mu.Unlock()
-	writeJSON(w, http.StatusOK, describe(space, p.Path, savedFiles(sites)))
+	writeJSON(w, http.StatusOK, describe(r.Context(), space, p.Path, savedFiles(sites)))
 }
 
 // serveReveal shows the folder of a file, or the workspace without one, in the
@@ -385,7 +390,7 @@ func (l *liveInventory) serveImport(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, describe(space, path, nil))
+	writeJSON(w, http.StatusOK, describe(r.Context(), space, path, nil))
 }
 
 // serveAdd saves the site of a file with its chargers stopped, as "site up

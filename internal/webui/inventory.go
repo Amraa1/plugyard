@@ -32,11 +32,15 @@ func Management(prefs *Preferences) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_ui/inventory", func(w http.ResponseWriter, r *http.Request) {
-		sites, err := live.refresh(r.Context())
-		if err != nil {
+		if _, err := live.refresh(r.Context()); err != nil {
 			http.Error(w, "Unable to read the local inventory.", http.StatusServiceUnavailable)
 			return
 		}
+		// The answer can arrive after an event that is newer.
+		live.mu.Lock()
+		sites, revision := copySites(live.sites), live.revision
+		live.mu.Unlock()
+		w.Header().Set("Inventory-Revision", strconv.FormatUint(revision, 10))
 		writeJSON(w, http.StatusOK, sites)
 	})
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
@@ -66,6 +70,9 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/files/reveal", live.files.serveReveal)
 	mux.HandleFunc("POST /_ui/files/import", live.serveImport)
 	mux.HandleFunc("POST /_ui/files/add", live.serveAdd)
+	mux.HandleFunc("POST /_ui/files/review", live.serveReview)
+	mux.HandleFunc("POST /_ui/files/apply", live.serveApply)
+	mux.HandleFunc("POST /_ui/files/copy", live.files.serveCopyModel)
 	mux.HandleFunc("POST /_ui/files/save", live.serveSaveAsFiles)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)

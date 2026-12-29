@@ -274,28 +274,37 @@ func (f *projectFiles) serveDuplicateModel(w http.ResponseWriter, r *http.Reques
 		writeFailure(w, refuse("there is no model %q", form.ID))
 		return
 	}
-	name, reason := strings.TrimSpace(form.Name), ""
+	f.addRenamed(w, from.text, from.model.Name, form.Name)
+}
+
+// addRenamed saves a Chargerfile to the library under a new name of its model,
+// which must not be the old one.
+func (f *projectFiles) addRenamed(w http.ResponseWriter, source []byte, old, name string) {
+	name, reason := strings.TrimSpace(name), ""
 	if name == "" {
 		reason = "required"
-	} else if name == from.model.Name {
+	} else if name == old {
 		reason = "sameName"
 	}
 	var text []byte
+	vendor := ""
 	if reason == "" {
 		var err error
-		if text, err = workspace.RenameModel(from.text, name); err != nil {
+		if text, err = workspace.RenameModel(source, name); err != nil {
 			writeFailure(w, refuse("%w", err))
 			return
 		}
-		if _, err := model.Parse(text); err != nil {
+		if m, err := model.Parse(text); err != nil {
 			reason = err.Error()
+		} else {
+			vendor = m.Vendor
 		}
 	}
 	if reason != "" {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": map[string]string{"name": reason}})
 		return
 	}
-	f.add(w, modelFile(from.model.Vendor, name), text)
+	f.add(w, modelFile(vendor, name), text)
 }
 
 // serveImportModel copies a Chargerfile that the user named to the library.
