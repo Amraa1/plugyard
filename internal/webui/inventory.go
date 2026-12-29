@@ -88,6 +88,9 @@ func Management(prefs *Preferences) http.Handler {
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
+		mux.HandleFunc("GET /_ui/app", prefs.serveApp)
+		mux.HandleFunc("PUT /_ui/app/sign-in", prefs.serveSignIn)
+		mux.HandleFunc("POST /_ui/app/quit", prefs.serveQuit)
 	}
 	return &inventoryManagement{Handler: mux, live: live}
 }

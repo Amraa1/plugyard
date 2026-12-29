@@ -17,14 +17,16 @@ func newUI() *cobra.Command {
 
 func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 	var port int
-	var noOpen bool
+	var noOpen, background bool
 	cmd := &cobra.Command{
 		Use:   "ui",
 		Short: "Open the local Web UI in your browser",
 		Long: "Start a foreground Web UI for this data directory, or reopen the running UI.\n" +
 			"Closing the tab leaves the server running. Press Ctrl+C or run 'plugyard ui stop'\n" +
-			"to stop just the UI. Sites and the API run independently.",
-		Example: "  plugyard ui\n  plugyard ui --no-open --port 8080\n  plugyard ui status\n  plugyard ui stop",
+			"to stop just the UI. Sites and the API run independently.\n\n" +
+			"--background returns at once and leaves the UI running, with a tray icon on\n" +
+			"Windows and Linux.",
+		Example: "  plugyard ui\n  plugyard ui --no-open --port 8080\n  plugyard ui --background\n  plugyard ui status\n  plugyard ui stop",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("port") && (port < 1 || port > 65535) {
@@ -33,6 +35,9 @@ func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 			dir, err := datadir.Path()
 			if err != nil {
 				return err
+			}
+			if background {
+				return openBackground(cmd, dir, port, noOpen, open)
 			}
 			launch, err := uilifecycle.Open(cmd.Context(), dir, port, newBrowser)
 			if err != nil {
@@ -66,7 +71,8 @@ func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "print the address without opening a browser")
 	cmd.Flags().IntVar(&port, "port", 0, fmt.Sprintf("require this port (otherwise start from the port saved in Preferences, or %d, and use the next one available)", preferences.DefaultPort))
-	cmd.AddCommand(uiControl("status", "Report whether the Web UI is running"), uiControl("stop", "Stop the Web UI without stopping sites or the API"))
+	cmd.Flags().BoolVar(&background, "background", false, "keep the Web UI running without a terminal")
+	cmd.AddCommand(newUIServe(), uiControl("status", "Report whether the Web UI is running"), uiControl("stop", "Stop the Web UI without stopping sites or the API"))
 	return cmd
 }
 

@@ -42,8 +42,9 @@ func siteNameFromFlags(file, siteName string) (string, error) {
 
 // stdin and stdinIsTerminal are variables so that tests can answer prompts.
 var (
-	stdin           io.Reader = os.Stdin
-	stdinIsTerminal           = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+	stdin            io.Reader = os.Stdin
+	stdinIsTerminal            = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+	stdoutIsTerminal           = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 )
 
 // confirmReset asks before saved state is lost. With yes it does not ask;

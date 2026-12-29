@@ -1148,7 +1148,8 @@ These requirements extend the command reference and distribution rules above. Se
 
 | Invocation | Required behavior |
 | --- | --- |
-| Double-click, `plugyard` without arguments or `plugyard ui` | Start or reuse the local UI server and open the default browser. Keep `plugyard --help` available. |
+| `plugyard ui`, or `plugyard` without arguments in a terminal | Start or reuse the local UI server and open the default browser. The server stays in the foreground. Without a terminal or a desktop, and in a container, `plugyard` alone prints the help. |
+| Double-click, or `plugyard ui --background` | Start or reuse the UI server in the background, with no terminal, and open the default browser. |
 | `plugyard ui --port 8080` | Select the listening port. Without `--port`, start from the saved port preference or localhost port 7455. If it is unavailable, use the next available port and report the actual address. |
 | `plugyard ui --no-open` | Start without opening a browser. Support headless use. |
 | `plugyard ui status` | Report whether the UI is running and its address without starting it. |
@@ -1160,6 +1161,12 @@ The first native `plugyard ui` stays in the foreground. Later launches for the s
 Each launch creates a private, single-use [launch file](adr/0024-authorize-native-web-ui-launches.md). With `--no-open` or if opening the browser fails, print its location and the listener address. The file expires after two minutes. Status reports the address without issuing a browser session.
 
 The Web UI is not meant for containers. The Docker image is for the CLI and API.
+
+A background server shows a tray icon on Windows and on Linux desktops that support one. It opens the UI or Preferences, shows how many chargers are online and charging, and quits. macOS has no menu-bar icon, because the releases are built without Cocoa. There, opening Plugyard again shows the UI and Preferences quits it. Plugyard works the same without a tray. If a double-click fails, keep the window open with the reason.
+
+**Preferences** can open Plugyard at sign-in. This starts the background server without a browser and starts no site. Read the choice from the system each time: the user's `Run` registry key and its disabled mark on Windows, a launch agent on macOS and an autostart entry on Linux. Do not offer it when `PLUGYARD_DATA_DIR` is set, because the system would open another environment.
+
+**Quit the Web UI** in Preferences does what `plugyard ui stop` does. Refuse while the editor has unsaved changes.
 
 Closing a tab disconnects that view only. Quitting the UI leaves sites, transactions, the API and scenario runs alone. Starting a site through the CLI never requires the UI. Show incompatible running versions with an explanation and explicit restart or upgrade options. Never restart a site simply to display it.
 

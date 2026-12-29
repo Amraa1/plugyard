@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
   Boxes, CircleHelp, EvCharger, FolderOpen, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, Timer, X,
@@ -123,22 +123,37 @@ function Welcome({ connected, navigate }: { connected: boolean; navigate?: (to: 
   )
 }
 
+function Quit() {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center px-5 pb-20 text-center">
+      <ChargerArt />
+      <h1 ref={heading} tabIndex={-1} className="mt-4 text-3xl font-semibold tracking-tight outline-none">{text.quit}</h1>
+      <p className="mt-3 max-w-lg text-sm text-muted-foreground sm:text-base">
+        <Rich text={format(text.quitNext, { product: terms.product, command: "{command}" })} values={{ command: <code>{terms.ui}</code> }} />
+      </p>
+    </main>
+  )
+}
+
 function App({ connected, initial }: { connected: boolean; initial?: Snapshot }) {
   const { address: page, navigate } = usePage()
   const [menu, setMenu] = useState(false)
   const [expired, setExpired] = useState(false)
+  const [quit, setQuit] = useState(false)
   const [portNotice, setPortNotice] = useState(true)
   const [damageNotice, setDamageNotice] = useState(true)
   const expire = useCallback(() => setExpired(true), [])
   const preferences = usePreferences(connected, initial, expire)
   const inventory = useInventory(connected, expire)
-  const activity = useActivity(connected && !expired, expire)
+  const activity = useActivity(connected && !expired && !quit, expire)
   const list = useChargerList()
   const palette = usePalette(connected && !expired)
   const lifecycle = useLifecycle({
     sites: inventory.snapshot?.sites ?? [], refresh: inventory.refresh, expire, setReport: inventory.setReport,
   })
-  useLive(connected && !expired, {
+  useLive(connected && !expired && !quit, {
     onEvent(event, data) {
       if (event === "preferences") preferences.accept(data as Snapshot)
       else inventory.receive(event, data)
@@ -182,7 +197,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   else if (page === "preferences") {
     // Stays after the session expires, so unsaved edits can still be copied.
     content = snapshot
-      ? <PreferencesPage state={preferences} saved={snapshot.values} />
+      ? <PreferencesPage state={preferences} saved={snapshot.values} onQuit={() => setQuit(true)} onExpired={expire} />
       : <div className="page"><h1>{title}</h1></div>
   } else if (page === "create") {
     content = (
@@ -240,6 +255,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected navigate={navigate} /></Inventory>
   }
 
+  if (quit) return <Quit />
   return (
     <div className="flex min-h-dvh">
       <a href="#content" className="skip" onClick={(event) => {

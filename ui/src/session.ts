@@ -14,7 +14,7 @@ export function managementRequest(path: string, options: RequestInit = {}) {
 
 export async function connect() {
   const launch = new URLSearchParams(location.hash.slice(1)).get("launch")
-  if (launch !== null) history.replaceState(null, "", "/")
+  if (launch !== null) history.replaceState(null, "", location.pathname)
   try {
     if (launch) {
       const response = await fetch("/_ui/session", {

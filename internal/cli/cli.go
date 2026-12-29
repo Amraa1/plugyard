@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Amraa1/plugyard/internal/desktop"
 	"github.com/Amraa1/plugyard/internal/operations"
 )
 
@@ -139,7 +140,8 @@ func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "plugyard",
 		Short: "Simulate EV chargers for testing a CSMS",
-		Long:  "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.",
+		Long: "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.\n\n" +
+			"Without a command it opens the Web UI in your browser.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommand(cmd, args[0])
@@ -149,10 +151,26 @@ func newRoot() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
+			switch {
+			case desktop.Clicked():
+				return openFromDesktop(cmd)
+			case stdoutIsTerminal() && desktop.Available() && !inContainer():
+				fmt.Fprintf(cmd.OutOrStdout(), "Run '%s --help' for the other commands.\n", cmd.Root().Name())
+				ui, _, err := cmd.Root().Find([]string{"ui"})
+				if err != nil {
+					return err
+				}
+				ui.SetContext(cmd.Context())
+				return ui.RunE(ui, nil)
+			default:
+				// A script or an agent asks what Plugyard can do.
+				return cmd.Help()
+			}
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
+	// Opening Plugyard from Explorer opens the Web UI instead of a warning.
+	cobra.MousetrapHelpText = ""
 
 	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
 	root.AddCommand(newPowerCommands()...)

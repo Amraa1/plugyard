@@ -1,11 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { Power } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { drafts } from "./drafts"
 import { format, messages } from "./messages"
 import { Rich } from "./rich"
+import { managementRequest } from "./session"
 import { EVEntries, TagEntries } from "./simulation"
 import { protocolName, terms } from "./terms"
 import type { Changes, Preferences, PreferencesState, SaveResult } from "./use-preferences"
@@ -65,7 +69,69 @@ function Choices({ name, label, hint, value, options, onChange, children }: {
   )
 }
 
-export function PreferencesPage({ state, saved }: { state: PreferencesState; saved: Preferences }) {
+// The system decides whether Plugyard opens at sign-in, so read it again when
+// the user comes back from its settings.
+function ThisComputer({ onQuit, onExpired }: { onQuit: () => void; onExpired: () => void }) {
+  const [app, setApp] = useState<{ signIn?: boolean }>()
+  const [problem, setProblem] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  async function ask(path: string, failed: string, options?: RequestInit) {
+    try {
+      const response = await managementRequest(path, options)
+      if (response.status === 401 || response.status === 403) return void onExpired()
+      if (!response.ok) throw Error()
+      setProblem("")
+      return response
+    } catch {
+      setProblem(format(failed, { product: terms.product }))
+    }
+  }
+  async function read(options?: RequestInit) {
+    const response = await ask("/_ui/app" + (options ? "/sign-in" : ""), text.appFailed, options)
+    if (response) setApp(await response.json())
+  }
+  useEffect(() => {
+    const again = () => void read()
+    again()
+    window.addEventListener("focus", again)
+    return () => window.removeEventListener("focus", again)
+  }, [])
+
+  return (
+    <Section title={format(text.app, { product: terms.product })}>
+      {app && (app.signIn === undefined
+        ? <p className="text-sm text-muted-foreground">{format(text.signInUnavailable, { variable: terms.dataDir })}</p>
+        : (
+          <Field orientation="horizontal">
+            <Checkbox id="signIn" checked={app.signIn} disabled={busy} aria-describedby="signIn-hint" onCheckedChange={(on) => {
+              setBusy(true)
+              void read({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(on === true) }).finally(() => setBusy(false))
+            }} />
+            <FieldContent>
+              <FieldLabel htmlFor="signIn">{format(text.signIn, { product: terms.product })}</FieldLabel>
+              <FieldDescription id="signIn-hint">{text.signInHint}</FieldDescription>
+            </FieldContent>
+          </Field>
+        ))}
+      {problem && <FieldError>{problem}</FieldError>}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" size="sm" aria-describedby="quit-hint"
+          onClick={() => {
+            if (drafts.size) return setProblem(text.quitUnsaved)
+            void ask("/_ui/app/quit", text.quitFailed, { method: "POST" }).then((response) => response && onQuit())
+          }}>
+          <Power data-icon="inline-start" />{text.quit}
+        </Button>
+        <span id="quit-hint" className="text-sm text-muted-foreground">{text.quitHint}</span>
+      </div>
+    </Section>
+  )
+}
+
+export function PreferencesPage({ state, saved, onQuit, onExpired }: {
+  state: PreferencesState; saved: Preferences; onQuit: () => void; onExpired: () => void
+}) {
   const [drafts, setDrafts] = useState<Partial<Record<FieldName, Draft>>>({})
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
   const [status, setStatus] = useState("")
@@ -185,6 +251,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
       <Section title={messages.simulation.evs.title} hint={messages.simulation.evs.hint}>
         <EVEntries evs={saved.evs} onSave={state.save} />
       </Section>
+      <ThisComputer onQuit={onQuit} onExpired={onExpired} />
       <form noValidate onSubmit={(event) => void submit(event)} className="contents">
         <Section title={text.connection} hint={text.connectionHint} reset={text.resetConnection}
           onReset={() => void reset({ csmsUrl: null, protocol: null }, "csmsUrl", "protocol")}>
