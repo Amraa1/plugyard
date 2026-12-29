@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
@@ -47,7 +47,8 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
     await use(csms)
   },
   plugyard: async ({ page }, use) => {
-    const dir = await mkdtemp(join(tmpdir(), "py-"))
+    // The Web UI shows the full name of a folder that Windows gave a short one.
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "py-")))
     // The default workspace is in the home folder.
     const home = join(dir, "home")
     await mkdir(home)
