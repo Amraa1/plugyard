@@ -10,7 +10,8 @@ import { drafts } from "./drafts"
 import type { Site } from "./inventory"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
-import { duration, Plan } from "./scenario-plan"
+import { duration, Runs, RunView } from "./runs"
+import { noOptions, Plan } from "./scenario-plan"
 import { managementRequest } from "./session"
 
 const text = messages.scenarios
@@ -29,6 +30,8 @@ export function ScenariosPage({ sites, setReport, onExpired }: {
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const [editing, setEditing] = useState<Scenario>()
+  const [options, setOptions] = useState(noOptions)
+  const [watching, setWatching] = useState<{ site: string; id: string }>()
 
   const read = useCallback(async () => {
     try {
@@ -67,6 +70,7 @@ export function ScenariosPage({ sites, setReport, onExpired }: {
   const refuse = (message: string) => setReport({ ok: false, summary: messages.files.failed, details: [message] })
   function edit(scenario: Scenario) {
     setReport(undefined)
+    setOptions(noOptions)
     setEditing(scenario)
   }
 
@@ -86,11 +90,19 @@ export function ScenariosPage({ sites, setReport, onExpired }: {
     await read()
   }
 
+  function watch({ site, id }: { site: string; id: string }) {
+    setReport(undefined)
+    setWatching({ site, id })
+    window.scrollTo(0, 0)
+  }
+
+  // Closing a run leads back to where it was opened.
+  if (watching) return <RunView key={watching.id} {...watching} onExpired={onExpired} onClose={() => setWatching(undefined)} />
   if (editing) {
     return (
       <Suspense>
         <Editor kind="scenario" path={editing.path} title={editing.name} setReport={setReport} onExpired={onExpired}
-          below={(source) => <Plan path={editing.path} source={source} sites={sites} onExpired={onExpired} />}
+          below={(source, saved) => <Plan path={editing.path} source={source} saved={saved} sites={sites} options={options} setOptions={setOptions} onStarted={watch} onExpired={onExpired} />}
           onClose={() => {
             setEditing(undefined)
             void read().then(() => document.getElementById("scenario-" + editing.path)?.focus())
@@ -130,6 +142,7 @@ export function ScenariosPage({ sites, setReport, onExpired }: {
           <Button type="button" variant="outline" size="sm" onClick={() => void read()}>{messages.shell.retry}</Button>
         </div>
       )}
+      <Runs onOpen={watch} onExpired={onExpired} />
       {scenarios && (
         <>
           <Card>

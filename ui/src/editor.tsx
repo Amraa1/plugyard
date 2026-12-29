@@ -186,7 +186,7 @@ function NewCopy({ name: suggested, busy, onSave }: { name: string; busy: boolea
 export default function Editor({ path, title, kind = "site", saved = false, below, setReport, onExpired, onClose }: {
   path: string; title: string; kind?: "site" | "model" | "scenario"; saved?: boolean
   // below shows what follows from the edited text.
-  below?: (text: string) => ReactNode
+  below?: (text: string, saved: boolean) => ReactNode
   setReport: (report?: Report) => void; onExpired: () => void; onClose: () => void
 }) {
   const model = kind === "model"
@@ -414,7 +414,7 @@ export default function Editor({ path, title, kind = "site", saved = false, belo
         {dirty && <Button type="button" variant="ghost" onClick={() => setText(() => draft.base)}>{text.discard}</Button>}
         <span role="status" className="text-sm text-muted-foreground">{dirty ? text.dirty : text.clean}</span>
       </div>
-      {below?.(draft.text)}
+      {below?.(draft.text, !dirty)}
       {reviewing && (
         <Modal label={text.reviewTitle} className="confirm wide" onClose={() => setReviewing(false)}>
           <div className="flex flex-col gap-4 p-5 text-sm">

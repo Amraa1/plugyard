@@ -80,6 +80,10 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/scenarios/open", live.files.serveOpenScenario)
 	mux.HandleFunc("POST /_ui/scenarios/import", live.files.serveImportScenario)
 	mux.HandleFunc("POST /_ui/scenarios/preview", live.files.servePreview)
+	mux.HandleFunc("GET /_ui/runs", live.serveRuns)
+	mux.HandleFunc("POST /_ui/runs", live.serveStartRun)
+	mux.HandleFunc("GET /_ui/runs/{site}/{id}", serveRun)
+	mux.HandleFunc("POST /_ui/runs/{site}/{id}/cancel", live.serveCancelRun)
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)

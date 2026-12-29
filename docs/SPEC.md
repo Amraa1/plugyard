@@ -1249,6 +1249,10 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Plan** shows what the text would do, saved or not: each step's scenario time, the real time it runs after, its action, and the chargers it matches in one selected site, running or stopped. Mark a step that matches none. Choose the only running site at first.
 - The plan takes the site's speed, or a speed of its own, and a range of steps. A part starts at once, as `--from` and `--to` do.
 - Checking and planning send nothing to a charger.
+- **Run** carries out what the plan shows, also when the text is not saved yet, against the selected site, which must be running. It can stop at the first step that fails. Say when the text is unsaved. Only a saved text has a command that does the same.
+- **Runs** lists the runs of every running site, active ones first, whichever interface started them. Read them every 2 seconds while the page is visible. A site that does not answer hides only its own runs.
+- Opening a run shows its steps with one result per charger from the beginning, and follows it live. Show the failures first when a step has more than 5 results.
+- **Cancel run** ends a run before its next step, as `scenario cancel` does. Say that what was sent is not undone. Closing the run, the tab or the Web UI does not affect it.
 
 ### Overview inventory
 
