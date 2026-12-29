@@ -230,6 +230,7 @@ func serve(ctx context.Context, listener, ctl net.Listener, lock *os.File, brows
 	defer func() {
 		ctl.Close()
 		server.Close()
+		listener.Close() // The server does not know it yet if it has only just started.
 		browser.Close()
 		lock.Close()
 		if stopped != nil {
