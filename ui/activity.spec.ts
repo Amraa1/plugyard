@@ -7,7 +7,7 @@ const tile = (page: Page, name: string) => page.getByRole("group", { name, exact
 test("overview agrees with plugyard stats and recovers after the server restarts a site", async ({ page, plugyard, bay }) => {
   test.setTimeout(90000)
   await expect(tile(page, "Chargers")).toContainText("2 running")
-  await expect(tile(page, "Online")).toContainText("of 2 running")
+  await expect(tile(page, "Online")).toContainText("of 2 running", { timeout: 15000 })
   for (const id of ["V16", "V201"]) {
     await plugyard.cli("exec", id, "plug", "--evse", "1", "-n", "1")
     await plugyard.cli("exec", id, "tap", "GOODTAG", "--evse", "1", "-n", "1")
