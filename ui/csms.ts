@@ -41,6 +41,12 @@ export async function startCsms(): Promise<Csms> {
   }
 
   const server = createServer((_, response) => response.end())
+  // A charger can still be connecting when the CSMS closes, so every connection
+  // counts, not only those that finished the handshake.
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
   server.on("upgrade", (request, socket) => {
     const id = decodeURIComponent(request.url!.split("/").pop()!)
     const protocol = String(request.headers["sec-websocket-protocol"]).split(",")[0].trim()
@@ -53,11 +59,9 @@ export async function startCsms(): Promise<Csms> {
       if (socket.writable) socket.write(Buffer.concat([Buffer.from([0x80 | opcode]), size, payload]))
     }
     const text = (message: unknown) => send(1, Buffer.from(JSON.stringify(message)))
-    sockets.add(socket)
     chargers.set(id, text)
     messages.push({ id, action: "connect", body: {} })
     socket.on("error", () => {})
-    socket.on("close", () => sockets.delete(socket))
 
     let buffer = Buffer.alloc(0)
     socket.on("data", (data: Buffer) => {
