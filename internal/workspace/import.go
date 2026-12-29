@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -212,50 +213,64 @@ func (w Workspace) Import(p *Project) (path string, err error) {
 // replaceScalar puts a value in the place of a scalar, and leaves the rest of
 // the text alone.
 func replaceScalar(text string, node *yaml.Node, value string) (string, error) {
-	unclear := fmt.Errorf("line %d: the path of the model is written in a way that cannot be changed safely", node.Line)
-	start := 0
-	for range node.Line - 1 {
-		next := strings.IndexByte(text[start:], '\n')
-		if next < 0 {
-			return "", unclear
-		}
-		start += next + 1
-	}
-	start += len("\ufeff") * boolToInt(start == 0 && strings.HasPrefix(text, "\ufeff"))
-	for range node.Column - 1 {
-		_, size := utf8.DecodeRuneInString(text[start:])
-		if size == 0 {
-			return "", unclear
-		}
-		start += size
-	}
-	rest, length := text[start:], 0
-	switch {
-	case node.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0:
-		// A backslash or a doubled quote could escape the closing one.
-		if len(rest) < 2 {
-			return "", unclear
-		}
-		end := strings.IndexByte(rest[1:], rest[0])
-		if end < 0 || rest[1:1+end] != node.Value {
-			return "", unclear
-		}
-		length = end + 2
-	case strings.HasPrefix(rest, node.Value):
-		length = len(node.Value)
-	default:
-		return "", unclear
+	start, end, err := scalarSpan(text, node)
+	if err != nil {
+		return "", err
 	}
 	quoted, err := yaml.Marshal(&yaml.Node{Kind: yaml.ScalarNode, Value: value, Style: yaml.DoubleQuotedStyle})
 	if err != nil {
 		return "", err
 	}
-	return text[:start] + strings.TrimSpace(string(quoted)) + rest[length:], nil
+	return text[:start] + strings.TrimSpace(string(quoted)) + text[end:], nil
 }
 
-func boolToInt(b bool) int {
-	if b {
-		return 1
+var scalarPrefix = regexp.MustCompile(`^(?:[&!]\S*\s+)+`)
+
+// scalarSpan finds the place of a scalar in the text, with its quotes.
+func scalarSpan(text string, node *yaml.Node) (start, end int, err error) {
+	unclear := fmt.Errorf("line %d: the value is written in a way that cannot be changed safely", node.Line)
+	for range node.Line - 1 {
+		next := strings.IndexByte(text[start:], '\n')
+		if next < 0 {
+			return 0, 0, unclear
+		}
+		start += next + 1
 	}
-	return 0
+	if start == 0 && strings.HasPrefix(text, bom) {
+		start = len(bom)
+	}
+	for range node.Column - 1 {
+		_, size := utf8.DecodeRuneInString(text[start:])
+		if size == 0 {
+			return 0, 0, unclear
+		}
+		start += size
+	}
+	// An anchor or a tag comes before the value.
+	if node.Anchor != "" || node.Style&yaml.TaggedStyle != 0 {
+		start += len(scalarPrefix.FindString(text[start:]))
+	}
+	rest := text[start:]
+	if node.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) == 0 {
+		if node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || !strings.HasPrefix(rest, node.Value) {
+			return 0, 0, unclear
+		}
+		return start, start + len(node.Value), nil
+	}
+	for i := 1; i < len(rest); i++ {
+		switch {
+		case rest[0] == '"' && rest[i] == '\\':
+			i++
+		case rest[i] != rest[0]:
+		case rest[0] == '\'' && strings.HasPrefix(rest[i:], "''"):
+			i++
+		default:
+			var value string
+			if yaml.Unmarshal([]byte(rest[:i+1]), &value) != nil || value != node.Value {
+				return 0, 0, unclear
+			}
+			return start, start + i + 1, nil
+		}
+	}
+	return 0, 0, unclear
 }

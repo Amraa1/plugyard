@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { FolderOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { FileBrowser, FileRow } from "./browser"
 import { post, type Created } from "./create"
+import { drafts } from "./drafts"
 import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Rich } from "./rich"
@@ -13,6 +14,7 @@ import { managementRequest } from "./session"
 import { terms } from "./terms"
 
 const text = messages.files
+const Editor = lazy(() => import("./editor"))
 
 type Project = { path: string; name: string; models: string[]; workspace: boolean; saved: boolean; problem?: string }
 type Listing = { workspace: string; projects: Project[]; elsewhere: { site: string; path: string }[]; unfiled: string[] }
@@ -26,6 +28,7 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
   const [browsing, setBrowsing] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
+  const [editing, setEditing] = useState<Project>()
 
   const read = useCallback(async () => {
     try {
@@ -98,6 +101,16 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
       onClick={() => void run("reveal", { path }, refuse)}><FolderOpen data-icon="inline-start" />{text.openFolder}</Button>
   )
 
+  if (editing) {
+    return (
+      <Suspense>
+        <Editor path={editing.path} site={editing.name} saved={editing.saved} setReport={setReport} onExpired={onExpired} onClose={() => {
+          setEditing(undefined)
+          void read().then(() => document.getElementById("project-" + editing.path)?.focus())
+        }} />
+      </Suspense>
+    )
+  }
   return (
     <div className="page">
       <h1>{messages.pages.files}</h1>
@@ -129,7 +142,7 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
               <ul>
                 {listing.projects.map((project) => (
                   <FileRow key={project.path} title={project.name} path={project.path}
-                    tags={[project.workspace ? "" : text.outside, project.saved ? text.inUse : ""].filter(Boolean)}
+                    tags={[project.workspace ? "" : text.outside, project.saved ? text.inUse : "", drafts.has(project.path) ? messages.editor.dirty : ""].filter(Boolean)}
                     note={(
                       <div id={"project-" + project.path} tabIndex={-1} className="text-xs break-words text-muted-foreground outline-none">
                         {project.models.length > 0 && format(text.models, { models: project.models.map((model) => model.split(/[\\/]/).pop()).join(", ") })}
@@ -142,6 +155,10 @@ export function FilesPage({ preferences, setReport, refresh, onExpired }: {
                         <Button type="button" variant="outline" size="sm" aria-disabled={busy} onClick={() => void add(project, false)}>{text.add}</Button>
                       </>
                     )}
+                    <Button type="button" variant="outline" size="sm" aria-label={format(text.editOf, { site: project.name })} onClick={() => {
+                      setReport(undefined)
+                      setEditing(project)
+                    }}>{text.edit}</Button>
                     {!project.workspace && (
                       <Button type="button" variant="outline" size="sm" aria-disabled={busy} onClick={() => void copy(project)}>{text.import}</Button>
                     )}

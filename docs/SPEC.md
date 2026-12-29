@@ -1202,6 +1202,18 @@ The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<na
 - **Open folder** shows the folder in the system's file manager.
 - Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a resolved environment variable to a file.
 
+### Editing a site file
+
+**Edit** opens a site file of the workspace, or one that the user opened, as a form or as YAML. Both change the same text.
+
+- The form changes only the setting that a field is about. Comments, other settings, declared state and environment references stay as written. Name the settings that only the YAML shows. Leave settings that an alias shares to the YAML.
+- Check the text as `site up` would after each change, and show each problem with its line. A variable that is not set here is a warning. Check the rest as far as it does not depend on the variable.
+- Refuse to save a text with problems. Before every save show how the text differs from the file, and ask. Replace the file whole, and keep its line endings and permissions.
+- Notice when another program changes the file. Never save over such a change before the user has chosen their text or the file's, and has reviewed the difference again.
+- Keep unsaved text in the memory of the tab while the user looks at other pages, and warn before the tab closes.
+- Show a secret as a mark such as `•••2a767f4b`, and put the secret back on saving. Secrets are literal passwords and keys, fallbacks of environment references to them, addresses with a user name or a query, and any of these in a comment. Show no file whose secrets cannot be found, such as one that is not valid YAML.
+- Saving changes no saved or running charger. Say how to apply the file.
+
 ### Model library
 
 **Models** lists the ready-made models and the Chargerfiles in the `models/` folder of the [workspace](#project-files). Every form that asks for a model offers both. A site refers to the one file of a library model, so sites share it.

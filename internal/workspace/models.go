@@ -185,3 +185,12 @@ func exportText(name, folder string, text []byte) (string, error) {
 	}
 	return path, nil
 }
+
+// LoadModel reads and checks a Chargerfile anywhere on the machine.
+func LoadModel(path string) (*model.Model, error) {
+	text, err := readFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return model.Parse(text)
+}

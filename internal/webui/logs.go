@@ -18,6 +18,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/sitelog"
 	"github.com/Amraa1/plugyard/internal/store"
+	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
 const (
@@ -161,7 +162,7 @@ func readLogs(dir string, sites []string, request logRequest) logAnswer {
 const hidden = "•••"
 
 // The names of OCPP settings and fields that hold a password or a key.
-var secretName = regexp.MustCompile(`(?i)password|passwd|passphrase|secret|authorizationkey|privatekey|token$`)
+var secretName = workspace.SecretName
 
 // hideSecrets replaces passwords, keys and the credentials within addresses
 // in an OCPP message. A message without any keeps its exact text. Tags stay,

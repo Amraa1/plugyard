@@ -35,6 +35,8 @@ type projectFiles struct {
 	writing sync.Mutex
 	mu      sync.Mutex
 	opened  map[string]bool
+	// key makes the marks that stand for secrets in an editor.
+	key []byte
 }
 
 // projectView is a site file as the interface lists it. It holds no value from
