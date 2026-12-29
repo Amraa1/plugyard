@@ -16,7 +16,7 @@ async function createDepot(page: Page, url: string) {
   await page.getByRole("link", { name: "Create site" }).click()
   await page.getByLabel("Site name").fill("Depot")
   await page.getByLabel("CSMS URL").fill(url)
-  await page.getByLabel("Model").selectOption("dc-50-1.6")
+  await page.getByLabel("Model", { exact: true }).selectOption("dc-50-1.6")
   await page.getByLabel("ID template").fill("FAST-{n:03}")
   await page.getByLabel("Count").fill("3")
   await main(page).getByRole("button", { name: "Create", exact: true }).click()

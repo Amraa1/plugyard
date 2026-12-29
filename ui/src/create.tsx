@@ -17,7 +17,10 @@ import type { Preferences } from "./use-preferences"
 
 const text = messages.create
 
-export type Model = { id: string; name: string; protocol: string; connector: string }
+export type Model = {
+  id: string; name: string; protocol: string; connector: string; vendor: string; firmware: string
+  evses: { power: number; connectors: string[] }[]; path?: string; library?: boolean; usedBy: string[]; problem?: string
+}
 export type Values = { id: string; csmsUrl: string; model: string; name: string; speed: string; insecureSkipVerify: boolean }
 type FieldName = keyof Values
 export type Created = { result: "created" | "existing" | "started"; site: string; ref: string; file?: string; startError?: string }
@@ -44,7 +47,7 @@ export function useModels(onExpired: () => void) {
       const response = await managementRequest("/_ui/models")
       if (response.status === 401 || response.status === 403) return onExpired()
       if (!response.ok) throw Error()
-      setModels(await response.json())
+      setModels((await response.json() as Model[]).filter((model) => !model.problem))
       setFailed(false)
     } catch {
       setFailed(true)
@@ -65,13 +68,16 @@ export function useModels(onExpired: () => void) {
 // ModelSelect lists the models of the preferred protocol version first.
 export function ModelSelect({ models, preferred = "1.6", ...props }: ComponentProps<typeof NativeSelect> & { models: Model[]; preferred?: string }) {
   const protocols = [...new Set(models.map((m) => m.protocol))].sort((a, b) => Number(b === preferred) - Number(a === preferred))
+  const label = (m: Model) => format(text.modelOption, { name: m.library ? m.vendor + " " + m.name : m.name, connector: m.connector })
+  // Two files can hold models with the same name.
+  const shared = (m: Model) => m.library && models.some((other) => other !== m && other.protocol === m.protocol && label(other) === label(m))
   return (
     <NativeSelect {...props}>
       <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
       {protocols.map((protocol) => (
         <NativeSelectOptGroup key={protocol} label={protocolName(protocol)}>
           {models.filter((m) => m.protocol === protocol).map((m) => (
-            <NativeSelectOption key={m.id} value={m.id}>{format(text.modelOption, { name: m.name, connector: m.connector })}</NativeSelectOption>
+            <NativeSelectOption key={m.id} value={m.id}>{label(m)}{shared(m) && " (" + m.id.replace("file:", "") + ")"}</NativeSelectOption>
           ))}
         </NativeSelectOptGroup>
       ))}
@@ -232,8 +238,8 @@ export function CreatePage({ defaults, corrected, other, onCreated, onCancel, on
           </CardContent>
         </Card>
         <div className="text-sm">
-          <Commands lines={[runCommand(values, true)].filter(Boolean)}
-            note={runCommand(values, true) ? messages.command.chargerfile : messages.command.incomplete} />
+          <Commands lines={[runCommand(values, true, chosen?.path)].filter(Boolean)}
+            note={runCommand(values, true) ? (chosen?.path ? undefined : messages.command.chargerfile) : messages.command.incomplete} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" value="start" aria-disabled={busy} className="aria-disabled:opacity-60">

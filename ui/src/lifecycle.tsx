@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from "react"
 import { Play, PowerOff, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
@@ -286,14 +286,17 @@ const announced = new WeakSet<Report>()
 // The result of the last action. The button that led here may be gone, so the
 // result takes the focus. It is news only once, so it does not wait for the
 // next visit.
-export function ReportNotice({ report, setReport }: { report?: Report; setReport: (report?: Report) => void }) {
+export function ReportNotice({ report, setReport }: { report?: Report; setReport: Dispatch<SetStateAction<Report | undefined>> }) {
   const outcome = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!report || announced.has(report)) return
     announced.add(report)
     outcome.current?.focus()
   }, [report])
-  useEffect(() => () => setReport(undefined), [setReport])
+  // The action that closes this page may have a result of its own to show next.
+  const shown = useRef(report)
+  useEffect(() => void (shown.current = report), [report])
+  useEffect(() => () => setReport((current) => (current === shown.current ? undefined : current)), [setReport])
   if (!report) return null
   return (
     <div ref={outcome} tabIndex={-1} className="mb-5 overflow-hidden rounded-lg border outline-none">

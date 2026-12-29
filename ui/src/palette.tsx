@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
-import { ArrowLeft, CircleHelp, EvCharger, FolderOpen, LayoutGrid, MapPin, PanelTopOpen, Plus, Route, ScrollText, CopyPlus, SlidersHorizontal } from "lucide-react"
+import { ArrowLeft, Boxes, CircleHelp, EvCharger, FolderOpen, LayoutGrid, MapPin, PanelTopOpen, Plus, Route, ScrollText, CopyPlus, SlidersHorizontal } from "lucide-react"
 import { chargerRows, findRow, type Row } from "./charger-rows"
 import { logView } from "./exchanges"
 import { compare, displayName, verified, type Charger, type InventoryState, type Observation } from "./inventory"
@@ -26,7 +26,7 @@ type Group = { label: string; items: Item[]; more?: number }
 type Subject = { site: string } | ChargerRef
 
 const pages: [Page, typeof Plus][] = [
-  ["overview", LayoutGrid], ["chargers", EvCharger], ["create", Plus], ["site", CopyPlus], ["guide", Route], ["logs", ScrollText], ["files", FolderOpen], ["preferences", SlidersHorizontal], ["help", CircleHelp],
+  ["overview", LayoutGrid], ["chargers", EvCharger], ["create", Plus], ["site", CopyPlus], ["guide", Route], ["logs", ScrollText], ["models", Boxes], ["files", FolderOpen], ["preferences", SlidersHorizontal], ["help", CircleHelp],
 ]
 
 const words = (query: string) => query.toLowerCase().trim().split(/\s+/).filter(Boolean)

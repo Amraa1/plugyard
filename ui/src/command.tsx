@@ -69,9 +69,9 @@ export type NewCharger = { id: string; csmsUrl: string; name: string; speed: str
 
 // runCommand reproduces the creation of a charger. It returns nothing for an
 // address that could show a password.
-export function runCommand({ id, csmsUrl, name, speed, insecureSkipVerify }: NewCharger, start: boolean) {
+export function runCommand({ id, csmsUrl, name, speed, insecureSkipVerify }: NewCharger, start: boolean, chargerfile = "Chargerfile") {
   if (!id.trim() || !csmsUrl.trim() || /[@?#]/.test(csmsUrl)) return ""
-  return line("run", "Chargerfile", "--csms", csmsUrl.trim(), "--id", id.trim(), ...(name.trim() ? ["--name", name.trim()] : []),
+  return line("run", chargerfile, "--csms", csmsUrl.trim(), "--id", id.trim(), ...(name.trim() ? ["--name", name.trim()] : []),
     ...(speed.trim() && speed.trim() !== "1" ? ["--speed", speed.trim()] : []), insecureSkipVerify && "--insecure-skip-verify",
     start ? "-d" : "--no-start")
 }
