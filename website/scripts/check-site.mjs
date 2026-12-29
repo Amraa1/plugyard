@@ -13,7 +13,8 @@ const base = '/plugyard/'
 const verification = 'googlef278333ea2bc75a1.html'
 // Published addresses. Links and search results lead here, so they stay.
 export const published = [
-  '', 'ai-agents/', 'api/', 'cli/', 'contributing/', 'docker/', 'download/', 'ocpp-features/', 'quickstart/', 'scenarios/',
+  '', 'ai-agents/', 'api/', 'cli/', 'contributing/', 'docker/', 'download/', 'guides/charging-transaction/',
+  'guides/multiple-stations/', 'guides/offline-recovery/', 'guides/smart-charging/', 'ocpp-features/', 'quickstart/', 'scenarios/',
   'sites-and-chargers/ocpp-16/', 'sites-and-chargers/ocpp-201/',
 ]
 // Kilobytes as they are on disk, before compression.

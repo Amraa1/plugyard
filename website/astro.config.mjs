@@ -31,6 +31,15 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Test guides',
+          items: [
+            { label: 'A charging transaction', slug: 'guides/charging-transaction' },
+            { label: 'Many stations', slug: 'guides/multiple-stations' },
+            { label: 'Offline recovery', slug: 'guides/offline-recovery' },
+            { label: 'Smart charging', slug: 'guides/smart-charging' },
+          ],
+        },
+        {
           label: 'Automation',
           items: [
             { label: 'Scenarios', slug: 'scenarios' },
