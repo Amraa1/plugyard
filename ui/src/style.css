@@ -94,6 +94,7 @@
     overflow-wrap: anywhere;
     width: min(calc(100% - 2rem), 30rem);
   }
+  .confirm.wide { width: min(calc(100% - 2rem), 60rem); }
   .confirm::backdrop { background: rgb(0 0 0 / 45%); }
   :root:has(:is(.sheet, .confirm)[open]) { overflow: hidden; }
 }

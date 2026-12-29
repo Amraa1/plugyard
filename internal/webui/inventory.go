@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -25,7 +26,7 @@ import (
 func Management(prefs *Preferences) http.Handler {
 	live := &liveInventory{
 		preferences: prefs,
-		files:       &projectFiles{preferences: prefs, show: showFolder, opened: map[string]bool{}},
+		files:       &projectFiles{preferences: prefs, show: showFolder, opened: map[string]bool{}, key: []byte(rand.Text())},
 		subscribers: make(map[chan inventoryEvent]struct{}),
 		sources:     make(map[string]*control.Subscription),
 	}
@@ -41,6 +42,10 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("GET /_ui/events", live.serveEvents)
 	mux.HandleFunc("GET /_ui/charger", serveCharger)
 	mux.HandleFunc("GET /_ui/models", live.serveModels)
+	mux.HandleFunc("POST /_ui/files/read", live.files.serveRead)
+	mux.HandleFunc("POST /_ui/files/check", live.files.serveCheck)
+	mux.HandleFunc("POST /_ui/files/write", live.files.serveWrite)
+	mux.HandleFunc("POST /_ui/files/model", live.files.serveModelRef)
 	mux.HandleFunc("POST /_ui/models", live.files.serveNewModel)
 	mux.HandleFunc("POST /_ui/models/duplicate", live.files.serveDuplicateModel)
 	mux.HandleFunc("POST /_ui/models/import", live.files.serveImportModel)
