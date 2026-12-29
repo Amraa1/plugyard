@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 
 // Keep these addresses in step with the pages in internal/webui/webui.go.
-export const routes = { overview: "/", chargers: "/chargers", create: "/create", preferences: "/preferences", help: "/help" } as const
+export const routes = { overview: "/", chargers: "/chargers", create: "/create", logs: "/logs", preferences: "/preferences", help: "/help" } as const
 export type Page = keyof typeof routes
 
 // A charge point ID is only unique within its site.

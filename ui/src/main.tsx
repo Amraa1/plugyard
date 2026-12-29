@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, SlidersHorizontal, Sun, Terminal, X,
+  CircleHelp, EvCharger, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, SlidersHorizontal, Sun, Terminal, X,
 } from "lucide-react"
 import logo from "../../logo.png"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import { ChargerPage } from "./details"
 import { Help } from "./help"
 import { Inventory, useInventory } from "./inventory"
 import { useLive } from "./live"
+import { LogsPage } from "./logs"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { PreferencesPage } from "./preferences"
@@ -36,6 +37,7 @@ const themes = [
 const pages = [
   ["overview", LayoutGrid],
   ["chargers", EvCharger],
+  ["logs", ScrollText],
   ["preferences", SlidersHorizontal],
   ["help", CircleHelp],
 ] as const
@@ -162,7 +164,8 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   } else if (expired) content = null
   else if (typeof page === "object") {
     content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
-  } else if (page === "chargers") {
+  } else if (page === "logs") content = <LogsPage state={inventory} />
+  else if (page === "chargers") {
     content = (
       <ChargersPage state={inventory} list={list} navigate={navigate} view={preferences.chargerView}
         onView={(chargerView) => void preferences.choose({ chargerView })} />
