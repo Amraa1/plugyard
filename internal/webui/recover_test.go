@@ -210,3 +210,24 @@ func TestASiteThatIsDownGetsItsFileBack(t *testing.T) {
 		t.Errorf("the project is %v", p)
 	}
 }
+
+// Windows has short names for folders, and on a Mac the folder for temporary
+// files is a link.
+func TestAFileKeepsItsNameWhenItIsGone(t *testing.T) {
+	folder := must(filepath.EvalSymlinks(t.TempDir()))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Skip(err)
+	}
+	put(t, filepath.Join(folder, "yard", "site.yaml"), "")
+	path, want := filepath.Join(link, "yard", "site.yaml"), filepath.Join(folder, "yard", "site.yaml")
+	if got := real(path); got != want {
+		t.Errorf("before: got %q, want %q", got, want)
+	}
+	if err := os.RemoveAll(filepath.Join(folder, "yard")); err != nil {
+		t.Fatal(err)
+	}
+	if got := real(path); got != want {
+		t.Errorf("after: got %q, want %q", got, want)
+	}
+}

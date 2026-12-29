@@ -69,12 +69,17 @@ func refuse(format string, args ...any) error {
 	return &operations.Error{Kind: operations.InvalidRequest, Err: fmt.Errorf(format, args...)}
 }
 
-// real is the one name of a file, whatever links lead to it.
+// real is the one name of a file, whatever links lead to it. A file that is
+// gone keeps its name as long as a folder above it is there.
 func real(path string) string {
+	path = filepath.Clean(path)
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved
 	}
-	return filepath.Clean(path)
+	if parent := filepath.Dir(path); parent != path {
+		return filepath.Join(real(parent), filepath.Base(path))
+	}
+	return path
 }
 
 func (f *projectFiles) allowed(w workspace.Workspace, path string) bool {
