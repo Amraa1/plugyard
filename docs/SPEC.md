@@ -80,7 +80,7 @@ Rules that apply to every command:
 - Charger commands see chargers from all sites. `-s, --site <name>` narrows to one site.
 - The same charge point ID may exist in two sites. A command whose charger argument is ambiguous fails and asks for `-s` or the charger's name. A name is never ambiguous.
 - Output is labelled with the charge point ID, since that is what the CSMS shows. The name is shown by `ps`.
-- `--format json` is available on `ps`, `site ls`, `inspect`, `stats`, `logs`, `site logs`, `info`, `scenario run`, `exec`, `start`, `stop`, `restart`, `kill` and `rm`. It prints one JSON object per line, as Docker does. `inspect` and `info` print a single object. Fields are only ever added to these objects, never renamed or removed.
+- `--format json` is available on `ps`, `site ls`, `inspect`, `stats`, `logs`, `site logs`, `info`, `scenario run`, `scenario attach`, `scenario ps`, `exec`, `start`, `stop`, `restart`, `kill` and `rm`. It prints one JSON object per line, as Docker does. `inspect` and `info` print a single object. Fields are only ever added to these objects, never renamed or removed.
 - Output is colored when it goes to a terminal: green for `ok`, `online`, `running` and `Charging`; yellow for `connecting`, `Preparing`, `Finishing` and the suspended statuses; red for `failed`, `offline` and `Faulted`. Color is never the only signal, and it is switched off when output is piped or redirected or when the `NO_COLOR` environment variable is set.
 - Exit codes: `0` success, `1` runtime failure, `2` usage or validation error.
 - Starting a site whose name is already running fails with exit code `1`. This includes a second `plugyard run` with the same charge point ID.
@@ -208,6 +208,10 @@ plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]
 | Command | Effect |
 |---|---|
 | `plugyard scenario run <file> [-s <site>] [--fail-fast] [--step N] [--from N] [--to N] [--speed N]` | Run a scenario against a running site (section 10). |
+| `plugyard scenario run -d <file>` | Start a run and return without waiting for it. |
+| `plugyard scenario ps [-a] [-s <site>]` | List the active scenario runs; with `-a`, also those that ended. |
+| `plugyard scenario attach <run>` | Follow a scenario run from any terminal. |
+| `plugyard scenario cancel <run>` | End a scenario run before its next step. |
 | `plugyard scenario validate <file> [-s <site>]` | Check a scenario and show its plan without running it. |
 | `plugyard init [directory] [--csms <url>] [--force] [--agents]` | Write a starter `site.yaml`, `Chargerfile` and `scenario.yaml`; with `--agents`, also install the skill for AI agents (section 12). |
 | `plugyard agents guide` | Print the guide for AI agents (section 12). Bare `plugyard agents` prints the same guide. |
@@ -816,8 +820,13 @@ What a step can do, with the options that go with it:
 - Each step prints what `exec` prints: one line per charger, and a count when there are several. `--format json` prints one object per charger and step, with `step`, `at` and `do` added to the fields `exec` gives.
 - A step that fails on a charger, or matches no charger, does not stop the run. Every failure is reported. `--fail-fast` stops at the first step that failed.
 - As for `exec`, a tag the CSMS rejects is an outcome and not a failure.
-- Ctrl+C stops the run. The site keeps running.
-- Stopping the last powered charger of a site ends the site's process, as `plugyard stop` does. A later `start` step brings the site back in the background.
+- The site's process carries out the run (see ADR 0021). Ctrl+C in `scenario run` cancels it, and closing the terminal lets it continue. The site keeps running either way.
+- A run stays active until its last step, and the site's process stays up with it, even while every charger is off. When the run ends with no charger powered, the site ends, as after `plugyard stop`. Removing the last charger ends the site and its runs at once.
+- A site can have several runs at once. Each has an ID, which `scenario ps` lists. `scenario run -d` prints the ID and returns.
+- `scenario attach <run>` prints everything the run has done and follows it, with the output and exit codes of `scenario run`. Ctrl+C there only stops following, with exit code `0`.
+- `scenario cancel <run>` ends a run before its next step. A step that is under way gets up to five seconds to finish. Actions already sent are not undone.
+- A run ends as `finished`, `stopped` (by `--fail-fast`), `cancelled` or `interrupted` (its site stopped). A site remembers its last 20 ended runs in memory, until it stops. Runs do not resume when a site starts again.
+- A site started by a version before 1.3.0 cannot carry out a run. The command says to stop the site and start it again.
 
 Exit codes: `0` when every step ran and every action succeeded; `1` when an action failed, a step matched no charger, or the run was interrupted; `2` when the file has a mistake.
 
@@ -1325,4 +1334,4 @@ Create saves a stopped definition and makes it discoverable without a connection
 
 ### Scenario runs
 
-Both interfaces can identify, inspect and cancel active runs, including runs started in the other interface. Preserve existing `scenario run` arguments, output and exit behavior. A run retains its selected site, speed and step targets when an observer leaves. See [ADR 0021](adr/0021-decouple-scenario-runs-from-interfaces.md).
+Both interfaces can identify, inspect and cancel active runs, including runs started in the other interface. Preserve existing `scenario run` arguments, output and exit behavior. A run retains its selected site, speed and step targets when an observer leaves. Section 10 describes how runs live in the site's process. See [ADR 0021](adr/0021-decouple-scenario-runs-from-interfaces.md).

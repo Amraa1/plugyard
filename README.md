@@ -222,6 +222,8 @@ steps:
 plugyard scenario validate commute.yaml      # check it, and see which chargers each step would act on
 plugyard scenario run commute.yaml           # run it against the running site
 plugyard scenario run commute.yaml --step 3  # try one step now, while you are writing it
+plugyard scenario run commute.yaml -d        # start it and return; it runs in the site's process
+plugyard scenario ps                         # list active runs, to attach to one or cancel it
 ```
 
 - **A step does what `exec` does**, with the same options, or powers chargers with `stop`, `start`, `restart` and `kill`.
