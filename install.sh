@@ -1,15 +1,23 @@
 #!/bin/sh
-# Installs the latest release of plugyard on Linux or macOS, or updates it.
+# Installs the latest stable release of plugyard on Linux or macOS, or updates it.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh
 #
 # It goes into ~/.local/bin unless PLUGYARD_INSTALL_DIR names another folder.
-# PLUGYARD_RELEASES_URL names another copy of the releases, such as a mirror.
+# PLUGYARD_VERSION names another release than the latest stable one, such as
+# v1.3.0-beta.1. PLUGYARD_RELEASES_URL names another copy of the releases, such as a mirror.
 set -eu
 
 repo="${PLUGYARD_RELEASES_URL:-https://github.com/Amraa1/plugyard}"
 repo="${repo%/}"
 dir="${PLUGYARD_INSTALL_DIR:-$HOME/.local/bin}"
+if [ -n "${PLUGYARD_VERSION:-}" ]; then
+  version="v${PLUGYARD_VERSION#v}"
+  from="$repo/releases/download/$version"
+else
+  version="the latest release"
+  from="$repo/releases/latest/download"
+fi
 
 case "$(uname -s)" in
   Linux) os=linux ;;
@@ -26,9 +34,14 @@ asset="plugyard_${os}_${arch}.tar.gz"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading $asset"
-curl -fsSL "$repo/releases/latest/download/$asset" -o "$tmp/$asset"
-curl -fsSL "$repo/releases/latest/download/checksums.txt" -o "$tmp/checksums.txt"
+echo "Downloading $asset of $version"
+for file in checksums.txt "$asset"; do
+  if ! curl -fsSL "$from/$file" -o "$tmp/$file"; then
+    echo "Could not download $file of $version; nothing was installed." >&2
+    echo "The releases are listed at $repo/releases" >&2
+    exit 1
+  fi
+done
 
 # The download must match the checksum the release lists for it.
 want="$(awk -v name="$asset" '$2 == name { print $1 }' "$tmp/checksums.txt")"
