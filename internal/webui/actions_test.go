@@ -46,6 +46,24 @@ func TestInterruptionsKeepTheirDetails(t *testing.T) {
 	}
 }
 
+func TestActionsReportEveryTargetOnItsOwn(t *testing.T) {
+	const chargers = `[{"site":"%[1]s","chargePointId":"CP-1","powered":true},{"site":"%[1]s","chargePointId":"CP-2","powered":true},{"site":"%[1]s","chargePointId":"CP-3"}]`
+	north := &process{name: "North", chargers: chargers, exec: func(control.ExecRequest) []control.ExecResult {
+		return []control.ExecResult{{ChargePointID: "CP-1", OK: true, Message: "plugged in"}, {ChargePointID: "CP-2", Message: "an EV is already plugged in"}}
+	}}
+	b, _ := lifecycleTab(t, north)
+	got := b.send("/_ui/chargers/action", `{"action":"plug","evse":1,"connector":1,"chargers":[
+		{"site":"North","id":"CP-1"},{"site":"North","id":"CP-2"},{"site":"North","id":"CP-3"},{"site":"South","id":"CP-4"}]}`, http.StatusOK)
+	expect(t, got["results"], `[
+		{"site":"North","id":"CP-1","outcome":"succeeded","message":"plugged in"},
+		{"site":"North","id":"CP-2","outcome":"rejected","message":"an EV is already plugged in"},
+		{"site":"North","id":"CP-3","outcome":"rejected","message":"charger \"CP-3\" of site \"North\" is stopped"},
+		{"site":"South","id":"CP-4","outcome":"rejected","message":"site \"South\" has no charger \"CP-4\""}]`)
+	if north.requests() != "plug:CP-1+CP-2:1/1:" {
+		t.Errorf("asked %q", north.requests())
+	}
+}
+
 // A CSMS that refuses a tag did answer, unlike a charger that could not ask.
 func TestARefusedTagIsNotAFailedDelivery(t *testing.T) {
 	for _, test := range []struct {

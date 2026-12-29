@@ -23,7 +23,7 @@ export type Report = { ok: boolean; summary: string; details: string[] }
 type Result = { site: string; id: string; outcome: keyof typeof text.outcomes; message: string }
 type Failure = { kind: string; message: string }
 
-function count(chargers: number) {
+export function count(chargers: number) {
   return format(chargers === 1 ? messages.inventory.charger : messages.inventory.chargers, { count: chargers })
 }
 
@@ -49,7 +49,7 @@ function resolve(action: Action, sites: Site[]): Target[] {
 }
 
 // A site by name, or how many there are.
-function place(sites: string[]) {
+export function place(sites: string[]) {
   return sites.length === 1 ? sites[0] : format(text.sites, { count: sites.length })
 }
 

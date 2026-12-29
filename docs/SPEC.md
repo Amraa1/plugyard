@@ -1225,6 +1225,14 @@ The details of a running charger also interrupt it, in a part that is closed at 
 - Tell apart an orderly reboot, which ends transactions, and a power cut, which does what `plugyard kill` does. A power cut leaves the charger off, so confirm it like the [lifecycle actions](#lifecycle-actions).
 - Offer the firmware signature check on OCPP 2.0.1 chargers only, and say so on the others.
 
+### Acting on several chargers
+
+A selection in the charger list takes the lifecycle actions, a power cut, and the simulated actions of a driver, a fault or an interruption. The list also filters by model.
+
+- Send a connector action to one EVSE and connector number, the same on every charger. Offer the numbers that the selected chargers have. A fault can also be of the whole charger.
+- Before running, list every charger by site with its state at that connector. Say which are stopped, have no such connector or have an active transaction. The preview follows the live state.
+- A charger that cannot take the action does not hold back the others. Name each one that failed, was refused by the CSMS or could not be confirmed, with its reason. Nothing is rolled back, and the selection stays for the next action.
+
 ### Reading the logs
 
 **Logs** follows the [logs](#11-logs) of all sites, one site or one charger. The details of a charger link to its own log.
