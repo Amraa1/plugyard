@@ -8,6 +8,8 @@ A terminal tool that simulates OCPP 1.6J and 2.0.1 EV chargers so you can develo
 
 Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/). See the [protocol reference](docs/SPEC.md#ocpp-201) for the supported OCPP 2.0.1 behavior.
 
+![Three simulated chargers start, charge and report a ground fault to a CSMS, driven from the plugyard command line](./demo.gif)
+
 ## Install
 
 **Windows**, in PowerShell:
