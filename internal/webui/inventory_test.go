@@ -194,7 +194,7 @@ func TestInventoryEventsTrackTransactionOutage(t *testing.T) {
 		<-done
 	}()
 	csms.WaitForCalls(t, "CP-1", v16.ActionStatusNotification, 1)
-	controlServer, err := control.Serve(dir, s, nil)
+	controlServer, err := control.Serve(dir, s, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

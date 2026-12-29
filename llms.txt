@@ -8,7 +8,7 @@ Install: https://github.com/Amraa1/plugyard#install. `plugyard version` prints t
 
 1. **Start chargers in the background.** Use `plugyard site up -d`, or `plugyard run ... -d` for one charger. Without `-d` these commands print the log until they are interrupted, and you would wait for ever. `plugyard logs -f` and `plugyard site logs -f` never return either.
 2. **Wait with `plugyard wait`, never with `sleep`.** `plugyard wait CP-1 charging` returns when the state is reached, and exits with 1 if it is not reached within `--timeout` (30 seconds unless given).
-3. **Read output as JSON.** `--format json` prints one object per line on `ps`, `logs`, `stats`, `exec`, `site ls`, `scenario run`, `start`, `stop`, `restart`, `kill` and `rm`, and a single object on `inspect` and `info`.
+3. **Read output as JSON.** `--format json` prints one object per line on `ps`, `logs`, `stats`, `exec`, `site ls`, `scenario run`, `scenario ps`, `start`, `stop`, `restart`, `kill` and `rm`, and a single object on `inspect` and `info`.
 4. **Trust the exit code.** `0` it worked. `1` it could not be done; standard error says why and what to do. `2` a mistake in the command or in a file; fix it and run again.
 5. **The CSMS must be running first.** A charger connects to the CSMS, at `<csms url>/<charge point ID>`. While the CSMS cannot be reached the charger stays `connecting` and retries by itself.
 6. **Nothing asks a question when there is no terminal.** A command that would ask stops with exit code 1 and names the flag that answers it, such as `--yes`.
@@ -146,6 +146,7 @@ A scenario is `name` and `steps`. Each step has `at`, `charger`, `do` and the op
 | `plugyard start`, `stop`, `restart`, `kill`, `rm` | Powers on, stops, restarts, cuts power, or removes saved state for chargers selected by one or more IDs, names, or patterns |
 | `plugyard charger` | The charger commands under one name: `plugyard charger ls` is `plugyard ps` |
 | `plugyard scenario run`, `scenario validate` | Carries out a file of timed steps; checks one and shows its plan |
+| `plugyard scenario run -d`, `scenario ps`, `scenario attach`, `scenario cancel` | Starts a run without waiting for it; lists, follows and ends runs by ID |
 | `plugyard schema` | Prints the JSON schema of a file type |
 | `plugyard api up`, `api down`, `api status`, `api logs`, `api spec` | Serves the HTTP API and the MCP tools (see below); stops it; says whether it runs; shows who called it; prints its OpenAPI description |
 | `plugyard api token create`, `api token ls`, `api token rm` | Makes a token a caller of the API needs, shown once; lists them; removes them |

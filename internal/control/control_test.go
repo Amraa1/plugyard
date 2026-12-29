@@ -70,7 +70,7 @@ func startSite(t *testing.T, dataDir, name string, csms *csmstest.CSMS, ids ...s
 		csms.WaitForCalls(t, id, v16.ActionStatusNotification, 1)
 	}
 
-	server, err := control.Serve(dataDir, s, nil)
+	server, err := control.Serve(dataDir, s, nil, nil)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestServeRefusesASiteThatIsAlreadyRunning(t *testing.T) {
 	dir := shortTempDir(t)
 	startSite(t, dir, "depot", csms, "A")
 
-	_, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	_, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if !errors.Is(err, control.ErrAlreadyRunning) {
 		t.Errorf("second Serve returned %v, want ErrAlreadyRunning", err)
 	}
@@ -331,7 +331,7 @@ func TestClosingLeavesTheSocketOfTheNextProcess(t *testing.T) {
 	}()
 	var second *control.Server
 	for second == nil {
-		if second, err = control.Serve(dir, emptySite(t, "depot"), nil); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
+		if second, err = control.Serve(dir, emptySite(t, "depot"), nil, nil); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
 			t.Fatal(err)
 		}
 	}
@@ -366,7 +366,7 @@ func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	if err := os.WriteFile(stale, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	server, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	server, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if err != nil {
 		t.Fatalf("Serve over a dead socket: %v", err)
 	}
@@ -430,8 +430,26 @@ func TestSocketPathIsShortAndStable(t *testing.T) {
 func TestServeExplainsADataDirectoryPathThatIsTooLong(t *testing.T) {
 	dir := shortTempDir(t) + "/" + strings.Repeat("deep/", 30)
 
-	_, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	_, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "too long for a socket") || !strings.Contains(err.Error(), "PLUGYARD_DATA_DIR") {
 		t.Errorf("Serve returned %v, want an explanation that names PLUGYARD_DATA_DIR", err)
+	}
+}
+
+func TestASiteOfAnOlderVersionCannotRunScenarios(t *testing.T) {
+	dir := shortTempDir(t)
+	server, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client, err := control.Probe(t.Context(), dir, "depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_, err = client.StartRun(t.Context(), control.RunRequest{Scenario: "morning", Speed: 1})
+	if !errors.Is(err, control.ErrRunsUnsupported) || !strings.Contains(err.Error(), "site \"depot\"") || !strings.Contains(err.Error(), "stop it and start it again") {
+		t.Errorf("starting a run on an older site: %v", err)
 	}
 }

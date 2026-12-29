@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -35,12 +36,32 @@ func (e *UsageError) Unwrap() error { return e.Err }
 // A command returns it after it has already reported what went wrong.
 var errFailed = errors.New("failed")
 
+// errTerminalClosed is why a command is asked to shut down when the window it
+// runs in was closed, and not the command itself interrupted.
+var errTerminalClosed = errors.New("the terminal was closed")
+
 // Run executes plugyard with the given arguments (without the program name)
 // and returns the process exit code. Ctrl+C or a termination signal asks the
 // running command to shut down in an orderly way.
 func Run(args []string, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		select {
+		case s := <-signals:
+			// Windows has no SIGTERM: Go gives it when the console window is
+			// closed. Elsewhere that is SIGHUP, which ends the process at once.
+			if s == syscall.SIGTERM && runtime.GOOS == "windows" {
+				cancel(errTerminalClosed)
+				return
+			}
+			cancel(nil)
+		case <-ctx.Done():
+		}
+	}()
 	return RunContext(ctx, args, stdout, stderr)
 }
 

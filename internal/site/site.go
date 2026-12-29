@@ -331,7 +331,7 @@ func (s *Site) Run(ctx context.Context, powerOn func(chargePointID string) bool)
 // power powers a member on. The caller holds s.mu.
 func (s *Site) power(m *member) error {
 	if s.ctx == nil || s.closing || s.ctx.Err() != nil {
-		return errors.New("the site is shutting down")
+		return errShuttingDown
 	}
 	var saved *charger.State
 	if s.cfg.Store != nil {
@@ -367,11 +367,34 @@ func (s *Site) power(m *member) error {
 	return nil
 }
 
-// checkIdle notes when nothing is powered any more. The caller holds s.mu.
+// checkIdle notes when nothing is powered any more. A hold does not keep a
+// site that has no chargers left. The caller holds s.mu.
 func (s *Site) checkIdle() {
-	if s.powered == 0 && s.holds == 0 {
+	if s.powered == 0 && (s.holds == 0 || len(s.members) == 0) {
 		s.idleOnce.Do(func() { close(s.idle) })
 	}
+}
+
+// Hold keeps the site running while nothing is powered, until release is
+// called. A scenario can cut the power of the last charger and restore it.
+func (s *Site) Hold() (release func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.idle:
+		return nil, errShuttingDown
+	default:
+	}
+	if s.ctx == nil || s.closing || s.ctx.Err() != nil {
+		return nil, errShuttingDown
+	}
+	s.holds++
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.holds--
+		s.checkIdle()
+	}), nil
 }
 
 // Start powers a charger on.
@@ -481,10 +504,16 @@ func (s *Site) Remove(id string, force bool) (string, error) {
 			return "", err
 		}
 	}
+	s.mu.Lock()
+	s.checkIdle()
+	s.mu.Unlock()
 	return "removed", nil
 }
 
-var errNoCharger = errors.New("no such charger in this site")
+var (
+	errNoCharger    = errors.New("no such charger in this site")
+	errShuttingDown = errors.New("the site is shutting down")
+)
 
 // NewPacer returns a function that spaces out connection attempts to at most
 // perSecond a second across every charger that shares it. It returns nil

@@ -28,6 +28,7 @@ const maxSocketPath = 103
 // Server answers commands for one running site.
 type Server struct {
 	site     *site.Site
+	runs     Runs
 	shutdown func()
 	listener net.Listener
 	http     *http.Server
@@ -37,8 +38,9 @@ type Server struct {
 }
 
 // Serve starts answering commands for s on its socket in dataDir. shutdown
-// is called when a command asks the site to shut down.
-func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
+// is called when a command asks the site to shut down. runs carries out
+// scenarios.
+func Serve(dataDir string, s *site.Site, shutdown func(), runs Runs) (*Server, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -65,7 +67,7 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	_ = os.Chmod(path, 0o600)
 
 	srv := &Server{
-		site: s, shutdown: shutdown, listener: listener,
+		site: s, runs: runs, shutdown: shutdown, listener: listener,
 		subscribers: make(map[chan struct{}]struct{}),
 	}
 	mux := http.NewServeMux()
@@ -76,6 +78,12 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	mux.HandleFunc("POST /v1/exec", srv.handleExec)
 	mux.HandleFunc("POST /v1/power", srv.handlePower)
 	mux.HandleFunc("POST /v1/shutdown", srv.handleShutdown)
+	if runs != nil {
+		mux.HandleFunc("POST /v1/runs", srv.handleStartRun)
+		mux.HandleFunc("GET /v1/runs", srv.handleRuns)
+		mux.HandleFunc("GET /v1/runs/{id}", srv.handleFollowRun)
+		mux.HandleFunc("POST /v1/runs/{id}/cancel", srv.handleCancelRun)
+	}
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	go func() { _ = srv.http.Serve(listener) }()
