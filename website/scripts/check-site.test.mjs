@@ -10,7 +10,7 @@ const page = (path, body = '', head = '') => `<!DOCTYPE html><html><head><title>
 <meta name="description" content="About ${path}."><link rel="canonical" href="${site}${path}">
 <link rel="stylesheet" href="/plugyard/site.css">${head}</head><body><h1 id="top">Page</h1>${body}</body></html>`
 
-function fixture(change = {}) {
+function fixture(change = {}, options) {
   const files = {
     'site.css': 'a{}', 'logo.png': 'png', '404.html': '<title>Not found</title>',
     'googlef278333ea2bc75a1.html': 'google-site-verification: googlef278333ea2bc75a1.html',
@@ -29,7 +29,7 @@ function fixture(change = {}) {
       mkdirSync(dirname(join(folder, name)), { recursive: true })
       writeFileSync(join(folder, name), content)
     }
-    return check(folder)
+    return check(folder, options)
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
@@ -73,4 +73,10 @@ test('a heavy page is a warning', () => {
   assert.deepEqual(problems, [])
   assert.equal(warnings.length, published.length)
   assert.match(warnings[0], /style weighs 151 KB/)
+})
+
+test('finds analytics in a build that is not published', () => {
+  const change = { 'code.js': 'load("https://www.googletagmanager.com/gtag/js")' }
+  assert.deepEqual(fixture(change).problems, ['code.js: has analytics, which only the published website may have'])
+  assert.deepEqual(fixture(change, { analytics: true }).problems, [])
 })

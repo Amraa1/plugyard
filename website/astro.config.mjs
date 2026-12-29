@@ -52,9 +52,11 @@ export default defineConfig({
           items: [
             { label: 'CLI', slug: 'cli' },
             { label: 'Contributing', slug: 'contributing' },
+            { label: 'Privacy', slug: 'privacy' },
           ],
         },
       ],
+      components: { Footer: './src/components/Footer.astro' },
       routeMiddleware: './src/routeData.ts',
       customCss: ['./src/styles/plugyard.css'],
     }),

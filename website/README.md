@@ -14,6 +14,28 @@ npm run preview
 
 Open `/plugyard/` on the preview server. Use `npm run dev` for live editing and the preview build to test the sitemap and site search.
 
+## Analytics
+
+The published website can count visits with Google Analytics 4, after the visitor agrees. Set the repository variable `GA_MEASUREMENT_ID` to the `G-…` ID of a web data stream to turn it on, and remove it to turn it off. Pull requests, previews, local builds and release branches have no analytics code, and the site check fails if they do.
+
+In the data stream, turn **Enhanced measurement** off. Otherwise Google records more than the [privacy page](src/content/docs/privacy.mdx) says. Register `file` as an event-scoped custom dimension to see which file was downloaded.
+
+| Event | When |
+| --- | --- |
+| `page_view` | A page opens. The address is sent without its query and fragment |
+| `guide_read` | The end of a guide is reached after at least 30 seconds |
+| `download` | A release file is clicked, with `file` as its name |
+| `github_click` | Another link to the repository is clicked |
+| `command_copy` | The copy button of a code block is used. The text is not sent |
+
+These events show interest, not installations. Update the privacy page before you add another.
+
+## Search Console
+
+The verification file in `public/` proves ownership. Nobody has recorded a baseline yet, because this needs the account of the owner. Before the v1.3.0 website goes live, note here the sitemap status and the clicks, impressions and top queries of the last 28 days, and compare them 28 days after Google has read the new pages.
+
+## Publish
+
 The workflow publishes only when the latest stable release has every file that the download page offers. Publish the release first. If the workflow ran earlier, run it again.
 
 When updating for a Plugyard release, check the install links, image tag, command examples, and protocol claims against that release. Keep the public page URLs stable and label any unreleased behavior as a preview.

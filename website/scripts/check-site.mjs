@@ -14,7 +14,7 @@ const verification = 'googlef278333ea2bc75a1.html'
 // Published addresses. Links and search results lead here, so they stay.
 export const published = [
   '', 'ai-agents/', 'api/', 'cli/', 'contributing/', 'docker/', 'download/', 'guides/charging-transaction/',
-  'guides/multiple-stations/', 'guides/offline-recovery/', 'guides/smart-charging/', 'ocpp-features/', 'quickstart/', 'scenarios/',
+  'guides/multiple-stations/', 'guides/offline-recovery/', 'guides/smart-charging/', 'ocpp-features/', 'privacy/', 'quickstart/', 'scenarios/',
   'sites-and-chargers/ocpp-16/', 'sites-and-chargers/ocpp-201/',
 ]
 // Kilobytes as they are on disk, before compression.
@@ -80,9 +80,14 @@ function structuredDataProblem(source) {
   }
 }
 
-export function check(folder) {
+export function check(folder, { analytics = false } = {}) {
   const problems = [], warnings = []
   const all = new Map(files(folder).map((file) => [relative(folder, file).split(sep).join('/'), file]))
+  if (!analytics) {
+    for (const [path, file] of all) {
+      if (/\.(html|js)$/.test(path) && readFileSync(file, 'utf8').includes('googletagmanager')) problems.push(`${path}: has analytics, which only the published website may have`)
+    }
+  }
   const pages = new Map()
   for (const [path, file] of all) {
     if (!path.endsWith('.html') || path === '404.html' || path === verification || path.startsWith('pagefind/')) continue
@@ -172,7 +177,7 @@ export function check(folder) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { problems, warnings, pages } = check(resolve(process.argv[2] ?? 'dist'))
+  const { problems, warnings, pages } = check(resolve(process.argv[2] ?? 'dist'), { analytics: Boolean(process.env.PUBLIC_GA_ID) })
   const ci = Boolean(process.env.GITHUB_ACTIONS)
   for (const warning of warnings) console.log((ci ? '::warning::' : 'Warning: ') + warning)
   for (const problem of problems) console.error((ci ? '::error::' : '') + problem)
