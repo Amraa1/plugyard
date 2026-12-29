@@ -25,7 +25,10 @@ type InventorySite struct {
 	Standalone bool    `json:"standalone,omitempty"`
 	SavedIssue string  `json:"savedIssue,omitempty"`
 	// Unsaved marks a site that exists only in the memory of its process.
-	Unsaved  bool               `json:"unsaved,omitempty"`
+	Unsaved bool `json:"unsaved,omitempty"`
+	// File is the site file the site came from, if any. Only the Files page
+	// shows it.
+	File     string             `json:"-"`
 	Chargers []InventoryCharger `json:"chargers"`
 }
 type InventoryCharger struct {
@@ -171,7 +174,7 @@ func (s *InventorySite) enrich(ctx context.Context, path string) {
 		s.SavedIssue = string(issue)
 		return
 	}
-	s.Standalone = saved.Meta.Implicit
+	s.Standalone, s.File = saved.Meta.Implicit, saved.Meta.File
 	if s.Status == "unknown" {
 		s.Status = SiteStopped
 		if saved.Meta.Down {

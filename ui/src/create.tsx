@@ -20,7 +20,7 @@ const text = messages.create
 export type Model = { id: string; name: string; protocol: string; connector: string }
 export type Values = { id: string; csmsUrl: string; model: string; name: string; speed: string; insecureSkipVerify: boolean }
 type FieldName = keyof Values
-export type Created = { result: "created" | "existing" | "started"; site: string; ref: string; startError?: string }
+export type Created = { result: "created" | "existing" | "started"; site: string; ref: string; file?: string; startError?: string }
 
 const order: FieldName[] = ["id", "csmsUrl", "model", "name", "speed"]
 const advancedFields: FieldName[] = ["name", "speed"]

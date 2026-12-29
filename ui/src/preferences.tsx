@@ -14,7 +14,7 @@ const text = messages.preferences
 
 // The fields saved with the button. A draft remembers the saved value it
 // started from, to notice when another tab changes that value.
-type FieldName = "csmsUrl" | "protocol" | "port"
+type FieldName = "csmsUrl" | "protocol" | "port" | "workspace"
 type Draft = { value: string; base: string }
 
 export function errorText(reason: string) {
@@ -110,7 +110,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
     if (result === "failed") return
     if (result !== "saved") {
       setErrors(result.errors)
-      const first = (["csmsUrl", "protocol", "port"] as const).find((field) => result.errors[field])
+      const first = (["csmsUrl", "protocol", "workspace", "port"] as const).find((field) => result.errors[field])
       if (first) focusField(first)
       return
     }
@@ -148,7 +148,7 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
     )
   }
 
-  function input(field: "csmsUrl" | "port", label: string, hint: ReactNode, inputMode: "url" | "numeric") {
+  function input(field: "csmsUrl" | "port" | "workspace", label: string, hint: ReactNode, inputMode: "url" | "numeric" | "text") {
     const error = errors[field]
     return (
       <Field data-invalid={!!error}>
@@ -196,6 +196,9 @@ export function PreferencesPage({ state, saved }: { state: PreferencesState; sav
             {errors.protocol && <FieldError>{errorText(errors.protocol)}</FieldError>}
             {changedElsewhere("protocol", protocolName)}
           </Choices>
+        </Section>
+        <Section title={text.files} reset={text.resetFiles} onReset={() => void reset({ workspace: null }, "workspace")}>
+          {input("workspace", text.workspace, text.workspaceHint, "text")}
         </Section>
         <Section title={text.address} reset={text.resetAddress} onReset={() => void reset({ port: null }, "port")}>
           {input("port", text.port, format(text.portHint, { address: location.host }), "numeric")}

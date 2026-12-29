@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
 // DefaultPort is where the Web UI starts looking for a port until the user
@@ -34,6 +36,8 @@ type Values struct {
 	// Tags and EVs are the test tags and EVs that the Web UI offers by name.
 	Tags []Tag `json:"tags"`
 	EVs  []EV  `json:"evs"`
+	// Workspace is the folder for the files that the Web UI creates.
+	Workspace string `json:"workspace"`
 }
 
 // Reading is what the file said at one moment.
@@ -62,6 +66,7 @@ const (
 	ReasonUserInfo = "userinfo"
 	ReasonQuery    = "query"
 	ReasonList     = "list"
+	ReasonFolder   = "folder"
 )
 
 // Store reads the file on every use, so an edit made by hand is picked up.
@@ -149,7 +154,7 @@ func (s *Store) load() (fields map[string]json.RawMessage, damaged bool, err err
 }
 
 func (s *Store) reading(fields map[string]json.RawMessage, damaged bool) Reading {
-	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table", Guide: "offered", Tags: []Tag{}, EVs: []EV{}}
+	v := Values{Theme: "system", Sidebar: "expanded", Port: DefaultPort, Protocol: "1.6", ChargerView: "table", Guide: "offered", Tags: []Tag{}, EVs: []EV{}, Workspace: workspace.DefaultRoot()}
 	for name, raw := range fields {
 		v.set(name, raw)
 	}
@@ -236,7 +241,27 @@ func (v *Values) set(name string, raw json.RawMessage) string {
 		v.CSMSURL = text
 		return ""
 	}
+	if name == "workspace" {
+		if path := CleanPath(text); ok && filepath.IsAbs(path) {
+			v.Workspace = path
+			return ""
+		}
+		return ReasonFolder
+	}
 	return ReasonUnknown
+}
+
+// CleanPath tidies a path as a person gives it. Windows puts quotes around a
+// path that is copied from its file manager.
+func CleanPath(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) > 1 && text[0] == '"' && text[len(text)-1] == '"' {
+		text = text[1 : len(text)-1]
+	}
+	if text == "" {
+		return ""
+	}
+	return filepath.Clean(text)
 }
 
 // CheckCSMSURL accepts an empty URL, which means no default. It refuses the

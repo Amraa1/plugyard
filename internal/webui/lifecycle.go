@@ -162,6 +162,10 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": map[string]string{"name": "taken"}})
 		return
 	}
+	if path, ok := fileExists(err); ok {
+		writeJSON(w, http.StatusConflict, map[string]string{"kind": "fileExists", "message": err.Error(), "path": path})
+		return
+	}
 	kind, status := failure(err)
 	writeJSON(w, status, map[string]string{"kind": string(kind), "message": hideURLs(err.Error())})
 }

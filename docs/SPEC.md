@@ -1184,10 +1184,23 @@ Keep [preferences in a file per environment](adr/0026-keep-web-ui-preferences-in
 | Protocol | OCPP 1.6J | Selects which models are offered first. The chosen model decides the OCPP version. |
 | Test tags | None | Names for tags of at most 36 characters. Each change is saved immediately. Warn that they are plain text. |
 | EVs | None | Named parameters of the [EV model](#7-ev-model) with a built-in curve. Each change is saved immediately. |
+| Workspace | `Plugyard` in the home folder | The folder for the files that the Web UI creates. It is made with the first file. Changing it moves nothing. |
 
 - Save the port and connection defaults explicitly. On an invalid value, explain the problem beside the field and keep the input. Allow each section to be reset.
 - Write only changed fields. The last write to a field wins. Update other tabs live, keeping their unsaved edits and showing that the saved value changed.
 - Start with defaults if the file is damaged. Show a notice and back the file up before replacing it. If one value is invalid, use the default for that field alone. Preserve unknown fields.
+
+### Project files
+
+The Web UI keeps what it creates in ordinary files, in the workspace: `sites/<name>/site.yaml` and the Chargerfiles in `models/`. **Files** lists them, together with the saved sites whose file is elsewhere and the ones that have none.
+
+- Never overwrite a file. Use an identical file as it is. Give a model whose name is taken by another text a number. Refuse a site whose file exists and differs, and name that file. Take back new files when the site cannot be saved.
+- A site file outside the workspace can be used after the user opens it, by its path or by browsing folders. This permits that file and the Chargerfiles it refers to, until the Web UI stops. Refuse other paths, also through a link in the workspace. Do not open a file that is not a site file.
+- **Import a copy** copies the text of a site file as it is, with its comments and environment references. Chargerfiles in the project's folder keep their place. Others go to `models/`, and only the paths that name them change. An unset variable does not stop an import.
+- **Add** saves the site of a file with its chargers stopped, as `site up --no-start` does. **Add & start** also starts it.
+- **Save as files** writes the files of a saved site that has none. The files must declare exactly what is saved. The site keeps its state and may be running.
+- **Open folder** shows the folder in the system's file manager.
+- Show the name of a site, the paths of its files and what is wrong with them. Never send a password to the browser or write a resolved environment variable to a file.
 
 ### Overview inventory
 
@@ -1306,7 +1319,7 @@ Each confirmation, the actions on one or several chargers, and the form for a ne
 - Take the IDs of a group from an ID template with a count and a first number, or from a list, by the [rules of a site file](#charge-point-ids). Show the resulting IDs while typing. Previewing saves nothing.
 - Refuse an ID that occurs twice, within a group or across groups, beside the later group. Allow up to 10,000 chargers.
 - Save every charger stopped, then start the site if asked to. If only the start fails, keep the saved site and say so. An identical request finds the existing site. Never change a saved site.
-- The site exists only as saved state, without a site file. `plugyard site start` and the other commands for saved sites work as usual.
+- Save the site as [files in the workspace](#project-files) first, and create it from them. `plugyard site up -f` on that file then finds the same site. Removing the site keeps its files.
 - When the CSMS refuses some chargers of a running site, the overview says how many and offers to select them. Restarting them leaves the others alone.
 
 ### Lifecycle actions

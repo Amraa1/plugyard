@@ -13,6 +13,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/preferences"
 	"github.com/Amraa1/plugyard/internal/sitefile"
+	"github.com/Amraa1/plugyard/internal/workspace"
 )
 
 // maxSiteChargers keeps a mistyped count from filling the memory.
@@ -151,6 +152,32 @@ func (n newSite) site() (*sitefile.Site, map[string]string) {
 	return site, invalid
 }
 
+// draft is the site as files. The form is valid, and site is what it says.
+func (n newSite) draft(site *sitefile.Site) workspace.Draft {
+	d := workspace.Draft{Name: site.Name, CSMSURL: strings.TrimSpace(n.CSMSURL), InsecureSkipVerify: n.InsecureSkipVerify, Speed: site.Speed}
+	for i, g := range n.Groups {
+		group := workspace.Group{}
+		for _, ready := range model.Generics() {
+			if ready.ID == g.Model {
+				group.Model = ready
+			}
+		}
+		if g.List {
+			for _, c := range site.Entries[i].Chargers {
+				group.IDs = append(group.IDs, c.ID)
+			}
+		} else {
+			group.ID, group.Start = strings.TrimSpace(g.ID), 1
+			group.Count, _ = strconv.Atoi(strings.TrimSpace(g.Count))
+			if from := strings.TrimSpace(g.From); from != "" {
+				group.Start, _ = strconv.Atoi(from)
+			}
+		}
+		d.Groups = append(d.Groups, group)
+	}
+	return d
+}
+
 // serveSitePreview answers with the IDs of each group. It saves nothing.
 func serveSitePreview(w http.ResponseWriter, r *http.Request) {
 	var form newSite
@@ -191,5 +218,7 @@ func (l *liveInventory) serveCreateSite(w http.ResponseWriter, r *http.Request) 
 		writeFailure(w, err)
 		return
 	}
-	l.create(w, r, operations.SiteDefinition(site), form.Start, func(context.Context, string) error { return nil })
+	l.create(w, r, form.Start, func(context.Context, string) (operations.Definition, func(), error) {
+		return l.writeSite(form.draft(site))
+	})
 }

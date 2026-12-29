@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
@@ -48,7 +48,10 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
   },
   plugyard: async ({ page }, use) => {
     const dir = await mkdtemp(join(tmpdir(), "py-"))
-    const env = { ...process.env, PLUGYARD_DATA_DIR: dir }
+    // The default workspace is in the home folder.
+    const home = join(dir, "home")
+    await mkdir(home)
+    const env = { ...process.env, PLUGYARD_DATA_DIR: dir, HOME: home, USERPROFILE: home }
     const cli = async (...args: string[]) =>
       (await promisify(execFile)(exe, args, { env, timeout: 30000 }).catch((error) => {
         throw new Error(args.join(" ") + ": " + error.stdout + error.stderr)

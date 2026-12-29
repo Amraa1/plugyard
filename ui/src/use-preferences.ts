@@ -12,6 +12,7 @@ export type Preferences = {
   guide: "offered" | "dismissed"
   tags: Tag[]
   evs: EV[]
+  workspace: string
 }
 // Choices that show at once, without a Save button.
 type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView" | "guide">>
