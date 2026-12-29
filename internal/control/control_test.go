@@ -3,6 +3,7 @@ package control_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -306,6 +307,46 @@ func TestServeRefusesASiteThatIsAlreadyRunning(t *testing.T) {
 	}
 }
 
+// The Web UI follows every site, so a site that stops still has a stream open.
+func TestClosingLeavesTheSocketOfTheNextProcess(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	first := startSite(t, dir, "depot", csms, "A")
+	client, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+
+	start := time.Now()
+	closed := make(chan struct{})
+	go func() {
+		first.Close()
+		close(closed)
+	}()
+	var second *control.Server
+	for second == nil {
+		if second, err = control.Serve(dir, emptySite(t, "depot"), nil); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
+			t.Fatal(err)
+		}
+	}
+	defer second.Close()
+	<-closed
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("an open stream held up the close for %s", took)
+	}
+	next, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatalf("the site that started next cannot be reached: %v", err)
+	}
+	next.Close()
+}
+
 func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	dir := shortTempDir(t)
 	stale := control.SocketPath(dir, "depot")
@@ -332,6 +373,43 @@ func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	server.Close()
 	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Close left the socket file behind (Lstat: %v)", err)
+	}
+}
+
+// A busy computer can keep a running site from answering in time.
+func TestDiscoverKeepsTheSocketOfASlowSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	if clients := discover(t, dir); len(clients) != 0 {
+		t.Fatalf("Discover found %d sites that did not answer, want none", len(clients))
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("the socket of a running site is gone: %v", err)
+	}
+}
+
+func TestDiscoverRemovesTheSocketOfACrashedSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	listener.Close()
+
+	if _, err := control.Probe(ctx, dir, "depot"); !control.NobodyListens(err) {
+		t.Errorf("a probe of the dead socket says %v, want that nobody listens", err)
+	}
+	discover(t, dir)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the dead socket file is still there (Lstat: %v)", err)
 	}
 }
 

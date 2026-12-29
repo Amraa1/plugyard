@@ -113,3 +113,16 @@
 @container (min-width: 700px) {
   .facts dl { grid-template-columns: 1fr 1fr; }
 }
+
+.drive { background: var(--muted); border-radius: 10px; display: grid; gap: 10px; margin-top: 12px; padding: 12px; }
+.drive button { background: var(--background); }
+.drive button[data-variant="default"] { background: var(--primary); }
+.drive button[aria-disabled="true"] { opacity: 0.6; }
+.drive input { background: var(--background); min-width: 0; }
+.drive .outcome { color: var(--foreground); }
+.drive .outcome:empty { display: none; }
+.drive .outcome[data-ok="false"] { color: var(--warning); }
+.facts progress { appearance: none; background: var(--muted); border: 0; border-radius: 3px; display: block; height: 5px; margin-top: 5px; overflow: hidden; width: 100%; }
+.facts progress::-webkit-progress-bar { background: var(--border); }
+.facts progress::-webkit-progress-value { background: var(--ring); }
+.facts progress::-moz-progress-bar { background: var(--ring); }

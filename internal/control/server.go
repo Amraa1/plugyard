@@ -29,7 +29,6 @@ const maxSocketPath = 103
 type Server struct {
 	site     *site.Site
 	shutdown func()
-	path     string
 	listener net.Listener
 	http     *http.Server
 
@@ -66,7 +65,7 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	_ = os.Chmod(path, 0o600)
 
 	srv := &Server{
-		site: s, shutdown: shutdown, path: path, listener: listener,
+		site: s, shutdown: shutdown, listener: listener,
 		subscribers: make(map[chan struct{}]struct{}),
 	}
 	mux := http.NewServeMux()
@@ -85,18 +84,24 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 
 // Close stops answering commands and removes the socket.
 func (srv *Server) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := srv.http.Shutdown(ctx); err != nil {
-		_ = srv.http.Close()
-	}
+	// This removes the socket file. Do not remove it again after waiting for
+	// requests: by then the file can be the one of the next process that runs
+	// this site.
+	_ = srv.listener.Close()
+
+	// Event streams never end by themselves, so they would hold up Shutdown.
 	srv.subscriberMu.Lock()
 	for subscriber := range srv.subscribers {
 		delete(srv.subscribers, subscriber)
 		close(subscriber)
 	}
 	srv.subscriberMu.Unlock()
-	_ = os.Remove(srv.path)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := srv.http.Shutdown(ctx); err != nil {
+		_ = srv.http.Close()
+	}
 }
 
 func (srv *Server) broadcast() {

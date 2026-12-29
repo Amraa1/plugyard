@@ -1206,6 +1206,15 @@ Choosing a charger opens its details in a panel beside the list. Resize the pane
 - Read the details every 2 seconds while they are open and the tab is visible. Reading one charger changes nothing and needs no other site.
 - If a reading fails, keep the last one with its time, label it stale and hide the actions. If the charger or its site was removed, say so.
 
+### Driving a charge
+
+The details of a running charger hold what a driver can do at each connector: plug in and unplug an EV, present a tag, stop charging and unlock the cable. Each does what `plugyard exec` does, on that site, charge point ID, EVSE and connector only.
+
+- Plugging in without further choices uses the EV that `plugyard exec <charger> plug` uses.
+- Say what the charger answered beside the controls. Tell apart a tag that the CSMS refused, an action that the charger could not carry out and a result that could not be confirmed. Never repeat an action automatically.
+- Disable what cannot work and explain why: plugging in while another connector of the EVSE has an EV, stopping without a transaction, and unlocking during a transaction on an OCPP 2.0.1 charger. Say that unlocking an OCPP 1.6 charger ends its transaction.
+- Offer no actions on a stopped charger or on stale readings.
+
 ### Creating a standalone charger
 
 **Create** in the header opens a form at its own address. It asks for a charge point ID, CSMS URL and model, with name, simulation speed and TLS verification as advanced settings. The URL and the order of the models come from the [preferences](#workspace-and-preferences). The model decides the OCPP version.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, Maximize2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { chargerRows, findRow } from "./charger-rows"
+import { Drive } from "./drive"
 import type { InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle, type Action } from "./lifecycle"
 import { format, messages } from "./messages"
@@ -14,7 +15,7 @@ import { energy, power, protocolName, terms } from "./terms"
 const text = messages.details
 
 type Fault = { kind?: string; code?: string; info?: string; vendorCode?: string }
-type Details = {
+export type Details = {
   site: string; id: string; name: string; power: boolean; connection?: string; boot?: string
   protocol: string; endpoint?: string; vendor: string; model: string; firmware: string
   unavailable?: boolean; fault?: Fault
@@ -100,7 +101,7 @@ function percent(share: number) {
   return share.toLocaleString(undefined, { style: "percent" })
 }
 
-function Facts({ details: d }: { details: Details }) {
+function Facts({ details: d, onExpired }: { details: Details; onExpired?: () => void }) {
   return (
     <div className="facts">
       <section>
@@ -133,6 +134,7 @@ function Facts({ details: d }: { details: Details }) {
                   <Fact label={text.energy}>{k.meterWh === undefined ? "—" : energy(k.meterWh)}</Fact>
                   <Fact label={text.ev}>
                     {k.ev ? format(text.evValue, { soc: percent(k.ev.soc), target: percent(k.ev.targetSoc) }) : "—"}
+                    {k.ev && <progress aria-hidden="true" value={k.ev.soc} max={1} />}
                   </Fact>
                   <Fact label={text.transaction}>
                     {!k.transaction ? "—" : !k.transaction.startedAt ? k.transaction.id || text.transactionRunning
@@ -144,6 +146,7 @@ function Facts({ details: d }: { details: Details }) {
                 </dl>
               ) : null}
               {k.unavailable && <p>{format(text.unavailable, { csms: terms.csms })}</p>}
+              {k.state && onExpired && <Drive charger={d} connector={k} siblings={connectors} onExpired={onExpired} />}
             </div>
           ))}
         </section>
@@ -176,7 +179,7 @@ function ChargerDetails({ charger, state, busy, onAct }: {
         )}
         {!stale && <small className="ml-auto tabular-nums">{format(text.updated, { time })}</small>}
       </div>
-      <Facts details={details} />
+      <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined} />
     </>
   )
 }
