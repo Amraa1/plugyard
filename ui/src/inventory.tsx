@@ -76,7 +76,11 @@ function applyDelta(previous: Snapshot | undefined, delta: InventoryDelta): Snap
   for (const site of upserted.values()) {
     if (!rows.some((row) => row.ref === site.ref)) rows.push(site)
   }
-  return reconcile(rows, previous)
+  const next = reconcile(rows, previous)
+  // The order of a full reading: by name, with unidentified sites last.
+  next.sites.sort((a, b) => Number(!a.name) - Number(!b.name)
+    || (a.name === b.name ? Number(a.ref > b.ref) - Number(a.ref < b.ref) : a.name < b.name ? -1 : 1))
+  return next
 }
 
 // Natural order, so that CP-2 comes before CP-10.
