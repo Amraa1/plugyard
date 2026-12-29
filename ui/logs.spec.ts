@@ -103,8 +103,12 @@ test("copies and exports hide tags and secrets but still show what went wrong", 
   bay.call("V16", "DataTransfer", { vendorId: "acme", data: JSON.stringify({ user: { idTag: badTag, password: "s3cret" }, code: 7 }) })
   bay.call("V16", "ChangeConfiguration", { key: "AuthorizationKey", value: "s3cret-s3cret-s3cret" })
   await page.getByRole("navigation").getByRole("link", { name: "Logs" }).click()
-  await expect(entry(page, /ChangeConfiguration/)).toBeVisible()
-  await expect(entry(page, /TransactionEvent/).first()).toBeVisible()
+  // Meter values keep arriving and move older entries out of view.
+  for (const action of ["ChangeConfiguration", "TransactionEvent"]) {
+    await page.getByRole("combobox", { name: "Action" }).selectOption(action)
+    await expect(entry(page, new RegExp(action)).first()).toBeVisible()
+  }
+  await page.getByRole("combobox", { name: "Action" }).selectOption("")
 
   const download = page.waitForEvent("download")
   await page.getByRole("button", { name: "Export shown" }).click()
