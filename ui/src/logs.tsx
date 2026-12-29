@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
-import { ArrowDownLeft, ArrowDownToLine, ArrowUpRight, Copy, Info, Pause, Play, X } from "lucide-react"
+import { ArrowDownLeft, ArrowDownToLine, ArrowUpRight, Copy, Download, Info, Pause, Play, X } from "lucide-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,6 +9,7 @@ import { compare, type InventoryState } from "./inventory"
 import { chargerKey } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
+import { jsonLines, plain, redacted } from "./redact"
 import { managementRequest } from "./session"
 import { terms } from "./terms"
 import "./logs.css"
@@ -104,7 +105,9 @@ function Frame({ label, line }: { label: string; line: LogLine }) {
           <Button variant="ghost" size="sm" aria-pressed={raw} onClick={() => setRaw(!raw)}>{text.raw}</Button>
         )}
         <Button variant="ghost" size="sm" onClick={() => {
-          void navigator.clipboard.writeText(raw || !formatted ? line.text : formatted).then(() => setCopied(true), () => {})
+          const [{ text }] = redacted([line])
+          void navigator.clipboard.writeText(raw || !formatted ? text : JSON.stringify(JSON.parse(text), null, 2))
+            .then(() => setCopied(true), () => {})
         }}><Copy data-icon="inline-start" /><span aria-live="polite">{copied ? text.copied : text.copy}</span></Button>
       </div>
       {raw || !formatted ? <pre tabIndex={0} aria-label={label}>{line.text}</pre> : (
@@ -133,6 +136,31 @@ function Inspect({ exchange, onClose }: { exchange: Exchange; onClose: () => voi
         </>
       )}
     </aside>
+  )
+}
+
+// Share copies or saves the entries that the filters show.
+function Share({ rows }: { rows: Exchange[] }) {
+  const [done, setDone] = useState("")
+  const lines = () => redacted(rows.flatMap(({ line, reply }) => (reply ? [line, reply] : [line]))
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time)))
+  return (
+    <>
+      <small role="status">{done}</small>
+      <Button variant="outline" size="sm" disabled={rows.length === 0} onClick={() => {
+        navigator.clipboard.writeText(plain(lines())).then(() => setDone(format(text.copiedAll, { count: rows.length })),
+          () => setDone(text.copyFailed))
+      }}><Copy data-icon="inline-start" />{text.copyAll}</Button>
+      <Button variant="outline" size="sm" disabled={rows.length === 0} onClick={() => {
+        const url = URL.createObjectURL(new Blob([jsonLines(lines())], { type: "application/x-ndjson" }))
+        const link = document.createElement("a")
+        link.href = url
+        link.download = "plugyard-logs-" + new Date().toISOString().slice(0, 19).replaceAll(":", "") + ".jsonl"
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        setDone(format(text.exported, { count: rows.length }))
+      }}><Download data-icon="inline-start" />{text.export}</Button>
+    </>
   )
 }
 
@@ -168,6 +196,7 @@ export function LogsPage({ state }: { state: InventoryState }) {
     <div className="logs">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto">{messages.pages.logs}</h1>
+        <Share rows={rows} />
         <Button variant="outline" size="sm" onClick={() => setPaused(!paused)}>
           {paused ? <Play data-icon="inline-start" /> : <Pause data-icon="inline-start" />}
           {paused ? text.resume : text.pause}
