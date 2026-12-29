@@ -67,12 +67,12 @@ cd "$home"
 "$exe" site up -d -f demo/site.yaml
 if [ -n "${setup:-}" ]; then
   if install ""; then fail "the installer restarted a running site without asking"; fi
-  has "$("$exe" sites)" up
+  has "$("$exe" sites)" running
   install /RESTART
 else
   install "" # The archive goes over a program that runs.
 fi
-has "$("$exe" sites)" up
+has "$("$exe" sites)" running
 has "$("$exe" ui status)" http://127.0.0.1:
 
 "$exe" uninstall --yes
