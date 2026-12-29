@@ -1,7 +1,7 @@
 // All English interface text. Names in braces are filled in by the caller, so
 // that commands and protocol names from terms.ts stay out of translation.
 export const messages = {
-  pages: { overview: "Overview", chargers: "Chargers", create: "Create charger", guide: "First charge", logs: "Logs", preferences: "Preferences", help: "Help" },
+  pages: { overview: "Overview", chargers: "Chargers", create: "Create charger", site: "Create site", guide: "First charge", logs: "Logs", preferences: "Preferences", help: "Help" },
   shell: {
     title: "{page} · {product}",
     skip: "Skip to content",
@@ -110,6 +110,38 @@ export const messages = {
       speed: "Enter a number above 0.",
     },
   },
+  site: {
+    intro: "A site runs several chargers together. They can have different models and protocol versions, and all connect to one {csms}.",
+    single: "Just one charger?",
+    several: "Several chargers?",
+    site: "Site",
+    name: "Site name",
+    nameHint: "Commands use it, for example {example}.",
+    group: "Group {number}",
+    kind: "Charge point IDs",
+    template: "Numbered",
+    list: "Listed",
+    id: "ID template",
+    idHint: "{n} is the number of the charger. {padded} pads it with zeros to three digits.",
+    count: "Count",
+    from: "First number",
+    ids: "IDs",
+    idsHint: "One per line, or separated by commas.",
+    one: "1 charger",
+    many: "{count} chargers",
+    upTo: "{first} … {last}",
+    total: "{count} chargers in this site",
+    add: "Add group",
+    remove: "Remove group {number}",
+    conflict: "The site {site} already exists. It was not changed. Use another name, or remove it first.",
+    failed: "Could not create the site.",
+    unconfirmed: "Could not confirm that the site was created. You can try again safely: it is never created twice.",
+    errors: {
+      count: "Enter a whole number from 1 to 10,000.",
+      from: "Enter a whole number, 0 or higher.",
+      tooMany: "A site can have up to 10,000 chargers here.",
+    },
+  },
   help: {
     version: "Version",
     docs: "Documentation",
@@ -123,6 +155,10 @@ export const messages = {
     all: "See every command",
   },
   inventory: {
+    refusedOne: "The {csms} did not accept 1 charger.",
+    refused: "The {csms} did not accept {count} chargers.",
+    refusedHint: "The others are not affected. Add the missing IDs to the {csms}. The chargers ask again by themselves, or restart only them.",
+    pickRefused: "Select them",
     heading: "Sites",
     reading: "Reading sites…",
     updated: "Updated {time}",

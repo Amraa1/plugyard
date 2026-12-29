@@ -9,6 +9,7 @@ import { useActivity } from "./activity"
 import { ChargerArt } from "./charger-art"
 import { ChargersPage, useChargerList } from "./chargers"
 import { CreatePage } from "./create"
+import { CreateSitePage } from "./create-site"
 import { ChargerPage } from "./details"
 import { Guide, noGuide, type GuideState } from "./guide"
 import { Help } from "./help"
@@ -173,6 +174,9 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     content = (
       <CreatePage defaults={snapshot?.values} corrected={guide.creating === "correct" ? guide.values : undefined}
         onExpired={expire} onCancel={() => navigate(guide.creating ? "guide" : "overview")}
+        other={!guide.creating && (
+          <>{messages.site.several} <PageLink page="site" navigate={navigate} className="underline underline-offset-2">{messages.pages.site}</PageLink></>
+        )}
         onCreated={(ref, report, site, values) => {
           inventory.select(ref)
           inventory.setReport(report)
@@ -185,6 +189,17 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   } else if (expired) content = null
   else if (typeof page === "object") {
     content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+  } else if (page === "site") {
+    content = (
+      <CreateSitePage defaults={snapshot?.values} onExpired={expire} onCancel={() => navigate("overview")}
+        other={<>{messages.site.single} <PageLink page="create" navigate={navigate} className="underline underline-offset-2">{messages.pages.create}</PageLink></>}
+        onCreated={(ref, report) => {
+          inventory.select(ref)
+          inventory.setReport(report)
+          void inventory.refresh()
+          navigate("overview")
+        }} />
+    )
   } else if (page === "guide") {
     content = (
       <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} navigate={navigate}
@@ -245,7 +260,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
               <Search data-icon="inline-start" /><kbd className="font-sans text-xs max-sm:hidden">{shortcut}</kbd>
             </Button>
           )}
-          {connected && !expired && page !== "create" && (
+          {connected && !expired && page !== "create" && page !== "site" && (
             <Button asChild size="sm">
               <PageLink page="create" navigate={navigate}>
                 <Plus data-icon="inline-start" /><span className="max-sm:sr-only">{messages.create.action}</span>
@@ -290,7 +305,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
             manage: <PageLink page="preferences" navigate={navigate}>{messages.drive.manage}</PageLink>,
           }}>
             {/* The other pages show the result of an action themselves. */}
-            {(page === "logs" || page === "preferences" || page === "help" || page === "create") && inventory.report && (
+            {(page === "logs" || page === "preferences" || page === "help" || page === "create" || page === "site") && inventory.report && (
               <div className="px-4 pt-5 md:px-5"><ReportNotice report={inventory.report} setReport={inventory.setReport} /></div>
             )}
             {content}

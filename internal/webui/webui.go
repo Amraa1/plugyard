@@ -18,7 +18,7 @@ var assets embed.FS
 
 // pages are the addresses the interface gives its pages. Keep them in step with
 // the routes in ui/src/router.tsx.
-var pages = map[string]bool{"/": true, "/chargers": true, "/create": true, "/first-charge": true, "/logs": true, "/preferences": true, "/help": true}
+var pages = map[string]bool{"/": true, "/chargers": true, "/create": true, "/create-site": true, "/first-charge": true, "/logs": true, "/preferences": true, "/help": true}
 
 // isPage also accepts the address of one charger, /chargers/{site}/{ID}. Both
 // may contain an escaped slash.

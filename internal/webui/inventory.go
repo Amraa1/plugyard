@@ -43,6 +43,8 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("GET /_ui/presets", servePresets)
 	mux.HandleFunc("POST /_ui/chargers", live.serveCreate)
 	mux.HandleFunc("POST /_ui/chargers/preview", servePreview)
+	mux.HandleFunc("POST /_ui/sites/preview", serveSitePreview)
+	mux.HandleFunc("POST /_ui/sites", live.serveCreateSite)
 	mux.HandleFunc("POST /_ui/chargers/power", live.serveChargerPower)
 	mux.HandleFunc("POST /_ui/chargers/action", live.serveAction)
 	mux.HandleFunc("POST /_ui/sites/power", live.serveSitePower)
