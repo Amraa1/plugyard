@@ -1,6 +1,6 @@
 # plugyard
 
-Plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so you can test a charging station management system (CSMS) without hardware. One container runs the chargers your site file declares. The starter site uses OCPP 1.6J.
+Plugyard simulates EV chargers that speak OCPP 1.6J or 2.0.1, so you can test a charging station management system (CSMS) without hardware. One container runs the chargers your site file declares. The starter site uses OCPP 1.6J. The image has the command line and the HTTP API. For the Web UI, [install Plugyard on your computer](https://amraa1.github.io/plugyard/download/).
 
 - **Source, documentation and issues**: [github.com/Amraa1/plugyard](https://github.com/Amraa1/plugyard)
 - **Guides**: [Docker and Compose](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
