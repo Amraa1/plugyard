@@ -1,0 +1,126 @@
+---
+title: Test a CSMS in the browser
+description: Follow a first charge in the Plugyard Web UI, from the download to a finished OCPP transaction. Then run whole sites, scenarios, faults and outages.
+---
+
+import Shot from '../../components/Shot.astro';
+import Demo from '../../components/Demo.astro';
+import charge from '../../assets/web-ui/charge.png';
+import refused from '../../assets/web-ui/refused.png';
+import createSite from '../../assets/web-ui/create-site.png';
+import offline from '../../assets/web-ui/offline.png';
+import logs from '../../assets/web-ui/logs.png';
+import models from '../../assets/web-ui/models.png';
+import run from '../../assets/web-ui/run.png';
+import overview from '../../assets/overview-light.png';
+
+The Web UI runs on your computer and needs no account. It controls the same chargers as the command line, so you can switch between them at any time. It comes with Plugyard v1.3.0 and later.
+
+## Before you start
+
+- Your CSMS is running, and you know its WebSocket address, for example `ws://localhost:9000/ocpp`. If you have none, see [how to get one](../quickstart/#if-you-have-no-csms).
+- If it only accepts chargers it knows, register the charge point ID `CP-1` there.
+- You know a tag that it accepts. A test tag is only text, such as `04A1B2C3`.
+
+## Open Plugyard
+
+[Download and install Plugyard](../download/), then open it from the Start menu on Windows, from the Applications folder of your home folder on macOS, or from the applications of your Linux desktop. Your browser opens with the Web UI.
+
+From a terminal, `plugyard ui` does the same.
+
+## Your first charge
+
+<Demo file="charge.mp4" poster={charge} title="A first charge, from creating the charger to unplugging the car" seconds={20} />
+
+1. Choose **Start a first charge**, then **Create a charger**.
+2. Enter `CP-1` as the charge point ID, and the address of your CSMS. Any model works. The hint below it says which version of OCPP it speaks, 1.6J or 2.0.1.
+3. Choose **Create & start**. The charger connects and sends `BootNotification`. The guide moves on when the CSMS accepts it.
+4. Choose **Plug in EV**.
+5. Enter your tag and choose **Present tag**. The transaction starts, and power and energy rise.
+6. Choose **Stop charging**, then **Unplug EV**.
+
+**Check your CSMS.** It should list `CP-1` with one finished transaction, your tag and the energy in kWh. In Plugyard, **Logs** has the messages of the transaction: `StartTransaction` and `StopTransaction` with OCPP 1.6J, `TransactionEvent` with 2.0.1.
+
+### If the CSMS refuses the charger
+
+The connection works, but the CSMS does not know the ID. Add the charger in the CSMS, or accept it there, then choose **Try again now**. If the ID or address is wrong, choose **Wrong ID or address?** and correct it.
+
+<Shot src={refused} alt="The First charge page says that the CSMS refused the charger REFUSED-1. It lists two steps: add the charger in the CSMS, then choose Try again now." />
+
+## Models
+
+A model is a kind of charger: its power, its connectors and its version of OCPP. Ready-made models cover AC and DC chargers for both versions. If yours is not there, the closest one is enough for most tests.
+
+To match a real charger, open **Models**, duplicate the closest one, and change its vendor, name, power and connectors.
+
+<Shot src={models} alt="The Models page with an empty library and ready-made models from AC 7.4 kW to DC 350 kW, each with Duplicate and Export." />
+
+## A site with many chargers
+
+<Demo file="site.mp4" poster={createSite} title="Creating a site of ten chargers with both versions of OCPP, and charging on all of them" seconds={40} />
+
+1. Choose **Create**, then **Create site**.
+2. Enter a name and the address of your CSMS.
+3. Choose a model for the first group, an ID template such as `FAST-{n:02}`, and a count. The form shows the IDs it will use.
+4. Choose **Add group** for chargers of another model or version.
+5. Choose **Create & start**.
+
+Under **Advanced settings**, a simulation speed of 60 makes one hour of charging take a minute.
+
+**Overview** then shows how many chargers are online, charging and faulted, the total power, and the rate of messages. If the CSMS refuses some, a notice offers to select exactly those, so that you can start them again.
+
+<Shot src={overview} alt="The overview with 32 chargers on two sites, charts of power and OCPP messages, and the chargers of the site Depot." />
+
+## Faults and outages
+
+<Demo file="outage.mp4" poster={offline} title="A charger loses its network during a charge and reports the end of the transaction later" seconds={17} />
+
+Open a charger from **Chargers** and choose **Open full page**. **Faults and interruptions** has what can go wrong for the whole charger:
+
+- **Go offline** cuts the network, for a time or until you choose **Go online**. The charge goes on, and the charger sends what the CSMS missed afterwards.
+- **Cut power** switches the charger off without a word. **Reboot** is an orderly restart.
+- **Report fault** sends a fault such as a ground failure.
+
+Each connector also has **Simulate a fault**, for a fault that leaves the others working. The guide to [offline recovery](../guides/offline-recovery/) says what your CSMS should receive.
+
+## Logs
+
+**Logs** shows every message and event as it happens. Filter by site, charger or action, and open a message to read what was sent and answered.
+
+**Copy shown** and **Export shown** take what the filters leave. Passwords and keys are always hidden, and copies and exports hide tags too. Look through the text before you share it.
+
+<Shot src={logs} alt="The log of CP-7: the network goes down, the transaction stops, the network returns, and then BootNotification and StopTransaction are answered by the CSMS." />
+
+## Scenarios
+
+A scenario is a list of timed actions, for repeating the same test. Open **Scenarios** and create one. It starts with a short transaction on every charger. **Plan** shows what each step will do before anything is sent, and **Run** carries it out.
+
+A run goes on when you close the page. The [scenario guide](../scenarios/) lists every action.
+
+<Shot src={run} alt="The finished run Morning on Depot: three steps, plug, tap and unplug, each with 10 results and 0 failed." />
+
+## Files and preferences
+
+Sites, models and scenarios are ordinary files in the `Plugyard` folder of your home folder. **Files** opens them for editing, checks them, and shows what a change does to running chargers before you apply it. You can keep them in version control and use them with the command line.
+
+In **Preferences** you can save the address of your CSMS, tags and cars that you use often, the port, the theme, and whether Plugyard opens when you sign in.
+
+## Stop
+
+Closing the tab stops nothing. There are two separate things to stop:
+
+- **Chargers:** choose **Stop site** on the overview, or **Stop** on the page of a charger. They finish their transactions first.
+- **The Web UI:** choose **Quit the Web UI** in Preferences. Your chargers keep running. On Windows and on many Linux desktops, the Plugyard icon beside the clock can quit it too.
+
+## Troubleshooting
+
+| You see | What to do |
+| --- | --- |
+| **Cannot reach** the CSMS | Check that the CSMS is running, and its address and port. Use `wss://` if it needs TLS. |
+| The charger stays in **Boot and register** | Read the reason on the page. **Show log** has the details. |
+| The tag is rejected | Use a tag that your CSMS accepts. |
+| **Browser session expired** | Open Plugyard again, or run `plugyard ui`. |
+| **Port 7455 was unavailable** | Nothing. Plugyard uses the next free port. To choose another, change it in Preferences. |
+| The browser does not open | Run `plugyard ui --no-open` and open the file that it prints within two minutes. |
+
+The Web UI is for your own computer. For servers, containers and CI, use the [command line](../cli/) or the [Docker image](../docker/).

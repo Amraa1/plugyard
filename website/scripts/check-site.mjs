@@ -14,7 +14,7 @@ const verification = 'googlef278333ea2bc75a1.html'
 // Published addresses. Links and search results lead here, so they stay.
 export const published = [
   '', 'ai-agents/', 'api/', 'cli/', 'contributing/', 'docker/', 'download/', 'guides/charging-transaction/',
-  'guides/multiple-stations/', 'guides/offline-recovery/', 'guides/smart-charging/', 'ocpp-features/', 'privacy/', 'quickstart/', 'scenarios/',
+  'guides/multiple-stations/', 'guides/offline-recovery/', 'guides/smart-charging/', 'ocpp-features/', 'privacy/', 'quickstart/', 'scenarios/', 'web-ui/',
   'sites-and-chargers/ocpp-16/', 'sites-and-chargers/ocpp-201/',
 ]
 // Kilobytes as they are on disk, before compression.

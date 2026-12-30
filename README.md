@@ -2,9 +2,14 @@
 
 # plugyard
 
-A terminal tool that simulates OCPP 1.6J and 2.0.1 EV chargers so you can develop and test a charging station management system (CSMS) without hardware. Define chargers in a `Chargerfile`, run them together from a site file, and drive them with commands such as `ps` and `exec`.
+Plugyard is an open-source OCPP charger simulator. It connects virtual OCPP 1.6J and 2.0.1 chargers to your charging station management system (CSMS), so you can develop and test it without hardware. Control them in the browser, on the command line, over HTTP, or with an AI agent.
 
-[Documentation](https://amraa1.github.io/plugyard/) · [Quickstart](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/overview-dark.png">
+  <img src="website/src/assets/overview-light.png" alt="The Plugyard Web UI with 32 chargers on two sites, charts of power and OCPP messages, and the chargers of the site Depot.">
+</picture>
+
+[Documentation](https://amraa1.github.io/plugyard/) · [First charge in the browser](https://amraa1.github.io/plugyard/web-ui/) · [First charge on the command line](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
 
 Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/). See the [protocol reference](docs/SPEC.md#ocpp-201) for the supported OCPP 2.0.1 behavior.
 
@@ -54,11 +59,13 @@ Other ways:
 
 The programs and installers are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
 
-### Local Web UI preview
+### Web UI
 
-In a build that includes the Web UI, run `plugyard ui` to start or reopen the overview. Keep the first terminal open. For manual access, run `plugyard ui --no-open` and follow the printed link on the same computer. Check the address with `plugyard ui status`. Closing a tab leaves the server running. Press Ctrl+C or run `plugyard ui stop` to stop just the UI.
+From v1.3.0, `plugyard ui` opens the Web UI in your browser. It runs on your computer, works offline, and controls the same chargers as the command line. **Start a first charge** takes you from a new charger to a finished transaction.
 
-The preview works offline and includes a theme switcher. Use it to create, find, inspect, start, stop and remove chargers, one or many at a time. Plug in EVs, present tags, cause faults and lost connections, follow the OCPP messages, and export logs. Press Ctrl+K (⌘K on a Mac) to search and act from anywhere. **First charge** in Help takes you through a complete transaction. Starting or stopping the UI itself leaves your sites alone.
+[Test a CSMS in the browser](https://amraa1.github.io/plugyard/web-ui/) shows the whole way, with sites, scenarios, faults and logs.
+
+Closing the tab leaves the server running. Press Ctrl+C in its terminal or run `plugyard ui stop` to stop it. Your chargers keep running. If the browser does not open, run `plugyard ui --no-open` and follow the printed link on the same computer. `plugyard ui status` shows the address.
 
 ### Update
 

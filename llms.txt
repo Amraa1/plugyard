@@ -4,6 +4,8 @@
 
 Install: https://github.com/Amraa1/plugyard#install. `plugyard version` prints the installed version.
 
+From v1.3.0, `plugyard ui` gives the user a Web UI over the same chargers: https://amraa1.github.io/plugyard/web-ui/. It opens their browser and keeps the terminal busy, so do not run it for your own work. What you do with the commands below appears there.
+
 ## Rules
 
 1. **Start chargers in the background.** Use `plugyard site up -d`, or `plugyard run ... -d` for one charger. Without `-d` these commands print the log until they are interrupted, and you would wait for ever. `plugyard logs -f` and `plugyard site logs -f` never return either.
