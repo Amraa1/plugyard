@@ -1,5 +1,5 @@
 ---
-title: CLI
+title: CLI commands for simulating EV chargers
 description: Find Plugyard commands for starting sites, controlling chargers, inspecting OCPP logs, and scripting tests.
 ---
 

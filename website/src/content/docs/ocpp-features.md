@@ -1,5 +1,5 @@
 ---
-title: OCPP feature comparison
+title: OCPP 1.6J and 2.0.1 feature comparison
 description: Compare the OCPP 1.6J and 2.0.1 behavior Plugyard simulates and choose a version for your CSMS tests.
 ---
 

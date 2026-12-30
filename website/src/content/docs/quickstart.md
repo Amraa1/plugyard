@@ -1,5 +1,5 @@
 ---
-title: Get started
+title: Get started with simulated OCPP chargers
 description: Connect three virtual OCPP 1.6J chargers to your CSMS, start a charging transaction, and inspect the messages in Plugyard.
 ---
 

@@ -6,8 +6,11 @@ The public guides live in `src/content/docs/`. Build them with Node.js 24 from t
 npm ci
 npm run check
 npm run build
+npm run check-site
 npm run preview
 ```
+
+`npm run check-site` reads the built pages without JavaScript. It fails on broken links and fragments, pages missing from the sitemap, images without an `alt` attribute, malformed structured data, titles or descriptions that repeat, published addresses that are gone, and a missing Google verification file. Heavy pages give a warning. The Documentation workflow runs it on every pull request. `npm test` checks that it finds each of these.
 
 Open `/plugyard/` on the preview server. Use `npm run dev` for live editing and the preview build to test the sitemap and site search.
 
