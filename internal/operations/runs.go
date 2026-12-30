@@ -46,6 +46,9 @@ func (w *Session) Runs(ctx context.Context) ([]control.Run, error) {
 			continue
 		}
 		if err != nil {
+			if w.hasEnded(ctx, c.Info.Site) {
+				continue
+			}
 			return nil, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", c.Info.Site, err)}
 		}
 		runs = append(runs, got...)

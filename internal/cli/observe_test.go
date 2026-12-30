@@ -40,6 +40,14 @@ func TestLogsOfACharger(t *testing.T) {
 	startRun(t, csms, "CP-1")
 	startRun(t, csms, "CP-2")
 	mustRun(t, "exec", "CP-1", "plug")
+	// The readings below are compared with each other, so wait until the
+	// CSMS has answered every message.
+	answered := func() bool {
+		out := mustRun(t, "logs", "CP-1")
+		calls := strings.Count(out, " CP-1 > [2,")
+		return strings.Contains(out, `"Preparing"`) && calls == strings.Count(out, " CP-1 < [3,")
+	}
+	eventually(t, "every message has its answer", answered)
 
 	// Events and OCPP messages in both directions, of this charger only.
 	all := mustRun(t, "logs", "CP-1")

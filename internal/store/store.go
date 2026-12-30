@@ -143,12 +143,11 @@ func Open(dataDir, siteName string) (*Store, error) {
 		return nil, err
 	}
 	path := Path(dataDir, siteName)
-	_, statErr := os.Stat(path)
-	st, err := open(path, path+"?_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	st, err := open(path, path+"?_txlock=immediate&_pragma=busy_timeout(10000)"+writerPragmas)
 	if err != nil {
 		return nil, err
 	}
-	if statErr != nil {
+	if _, err := st.Meta(); errors.Is(err, sql.ErrNoRows) {
 		// A concurrent creator may already have committed the full definition.
 		data, err := json.Marshal(Meta{Name: siteName})
 		if err == nil {
@@ -164,10 +163,46 @@ func Open(dataDir, siteName string) (*Store, error) {
 
 // OpenExisting opens the saved state of a site, or returns ErrNoSite.
 func OpenExisting(dataDir, siteName string) (*Store, error) {
-	if !Exists(dataDir, siteName) {
+	st, err := openFile(Path(dataDir, siteName), writerPragmas)
+	if err == nil {
+		if _, err = st.Meta(); err != nil {
+			st.Close()
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("site %q: %w", siteName, ErrNoSite)
 	}
-	return Open(dataDir, siteName)
+	if err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+// writerPragmas are for a store that is written to.
+const writerPragmas = "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+
+// openFile opens a database that is there, and never creates one: a site can
+// be deleted at any moment, and an empty file must not take its place. The
+// error is os.ErrNotExist when the file is gone.
+func openFile(path, pragmas string) (*Store, error) {
+	dsn, err := fileURI(path, "mode=rw&_txlock=immediate&_pragma=busy_timeout(10000)"+pragmas)
+	if err != nil {
+		return nil, err
+	}
+	st, err := open(path, dsn)
+	if err != nil {
+		return nil, goneOr(path, err)
+	}
+	return st, nil
+}
+
+// goneOr returns os.ErrNotExist if a file is gone, and err otherwise. SQLite
+// has several errors for a file that is deleted under it.
+func goneOr(path string, err error) error {
+	if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	return err
 }
 
 // OpenMemory returns a store that keeps nothing on disk, for a charger that
@@ -537,7 +572,8 @@ func readSite(db reader) (Site, error) {
 }
 
 // All reads the saved state of every site in the data directory, sorted by
-// site name.
+// site name. A site that is deleted meanwhile, or that has no definition yet,
+// is left out.
 func All(dataDir string) ([]Site, error) {
 	paths, err := filepath.Glob(filepath.Join(dataDir, "s-*"+dbSuffix))
 	if err != nil {
@@ -545,13 +581,20 @@ func All(dataDir string) ([]Site, error) {
 	}
 	var sites []Site
 	for _, path := range paths {
-		st, err := open(path, path+"?_txlock=immediate&_pragma=busy_timeout(10000)")
+		st, err := openFile(path, "")
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		site, err := st.Load()
 		st.Close()
 		if err != nil {
+			err = goneOr(path, err)
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
 			return nil, fmt.Errorf("cannot read saved state %s: %w", path, err)
 		}
 		sites = append(sites, site)
