@@ -1,39 +1,156 @@
 ---
-title: Open-source EV charger simulator
-description: Test your OCPP backend with virtual EV chargers. Run repeatable charging scenarios, start a site with Docker Compose, or drive chargers through MCP.
+title: Open-source OCPP charger simulator
+description: Test your CSMS without charging hardware. Plugyard simulates OCPP 1.6J and 2.0.1 chargers in the browser, on the command line, over HTTP and for AI agents.
 head:
   - tag: title
-    content: Plugyard — Open-Source EV Charger Simulator
+    content: Plugyard, the open-source OCPP charger simulator
 template: splash
 hero:
-  tagline: Connect virtual OCPP 1.6J and 2.0.1 chargers to your charging station management system (CSMS). Run a charge, simulate faults, and see how your backend responds.
-  image:
-    html: |
-      <figure class="session-terminal">
-        <figcaption>Charge point CP-1</figcaption>
-        <pre><code><span class="terminal-prompt">$</span> plugyard wait CP-1 online
-      <span class="terminal-output">CP-1: online</span>
-
-      <span class="terminal-prompt">$</span> plugyard exec CP-1 plug
-      <span class="terminal-prompt">$</span> plugyard exec CP-1 tap 04A1B2C3
-      <span class="terminal-prompt">$</span> plugyard wait CP-1 charging
-      <span class="terminal-output">CP-1: connector 1 is charging</span></code></pre>
-      </figure>
+  tagline: Connect virtual chargers to your charging station management system (CSMS). Plug in cars, present tags, cause faults, and see every OCPP message.
   actions:
+    - text: Download Plugyard
+      link: ./download/
+      icon: download
+      variant: primary
     - text: Get started
       link: ./quickstart/
-      icon: right-arrow
-      variant: primary
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/Amraa1/plugyard
+      icon: github
+      variant: minimal
 ---
 
-import { LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import overviewLight from '../../assets/overview-light.png';
+import overviewDark from '../../assets/overview-dark.png';
 
-Use the [HTTP API](./api/) to drive and inspect chargers from your own tools.
+<figure class="product-shot">
+  <Image src={overviewLight} class="dark:sl-hidden" widths={[640, 960, 1280, 1920]} sizes="(min-width: 72rem) 67rem, 95vw" loading="eager" alt="The Plugyard overview: counts of chargers online, charging and faulted, charts of power and OCPP messages, and the chargers of the site Depot." />
+  <Image src={overviewDark} class="light:sl-hidden" widths={[640, 960, 1280, 1920]} sizes="(min-width: 72rem) 67rem, 95vw" alt="The Plugyard overview in dark colors: counts of chargers online, charging and faulted, charts of power and OCPP messages, and the chargers of the site Depot." />
+  <figcaption>Two simulated sites with 32 chargers. Everything runs on your computer.</figcaption>
+</figure>
 
-<div className="launch-guides">
-  <LinkCard title="Run repeatable tests" href="./scenarios/" description="Write timed plug-ins, tag taps, and charger faults, then validate the scenario before running it." />
-  <LinkCard title="Add Plugyard to your Docker stack" href="./docker/" description="Start three chargers from the published image or run your own site with Docker Compose." />
-  <LinkCard title="Drive chargers with an AI agent" href="./ai-agents/" description="Use the CLI skill with Codex or Claude Code, or connect an MCP client to a running site." />
-</div>
+## One charge, four ways to run it
 
-Set up an [OCPP 1.6J charger](./sites-and-chargers/ocpp-16/) or an [OCPP 2.0.1 charger](./sites-and-chargers/ocpp-201/), or [compare supported OCPP features](./ocpp-features/).
+Every way controls the same chargers, so you can start a charge in the browser and check it from a script.
+
+<Tabs>
+  <TabItem label="Browser" icon="laptop">
+
+1. Open Plugyard and choose **Create**.
+2. Enter the address of your CSMS and create a charger.
+3. On the charger's page, plug in an EV and present a tag.
+4. Follow the messages as they are exchanged.
+
+[Download Plugyard](./download/)
+
+  </TabItem>
+  <TabItem label="Command line" icon="seti:shell">
+
+```sh
+plugyard exec CP-1 plug
+plugyard exec CP-1 tap 04A1B2C3
+plugyard wait CP-1 charging
+plugyard logs CP-1 --tail 20
+```
+
+[Get started on the command line](./quickstart/)
+
+  </TabItem>
+  <TabItem label="HTTP API" icon="external">
+
+```sh
+curl --json '{}' http://127.0.0.1:7070/v1/chargers/CP-1/plug
+curl --json '{"tag":"04A1B2C3"}' http://127.0.0.1:7070/v1/chargers/CP-1/tap
+curl 'http://127.0.0.1:7070/v1/chargers/CP-1/wait?state=charging&timeout=20s'
+```
+
+[Use the HTTP API](./api/)
+
+  </TabItem>
+  <TabItem label="AI agent" icon="comment">
+
+> List my chargers. Plug an EV into CP-1, tap with my test tag, wait for charging, and show me the CSMS response.
+
+[Connect an agent](./ai-agents/) through MCP or the CLI skill.
+
+  </TabItem>
+</Tabs>
+
+## What you can test
+
+<dl class="uses">
+  <dt>While you develop</dt>
+  <dd>Run a real OCPP conversation against the CSMS on your machine and read both sides of it. Speed up time, so that a long charge ends in seconds.</dd>
+  <dt>Repeatable tests</dt>
+  <dd>Write a <a href="./scenarios/">scenario</a> of plug-ins, taps, faults and power cuts. Run the same steps after every change, or in <a href="./cli/#use-plugyard-in-scripts-and-ci">CI</a>.</dd>
+  <dt>When things go wrong</dt>
+  <dd>Take a charger offline during a charge, cut its power, or report a ground fault. Check that no transaction is lost.</dd>
+  <dt>More than one charger</dt>
+  <dd>Describe a whole site in one file, with OCPP 1.6J and 2.0.1 chargers side by side. Add it to your <a href="./docker/">Docker Compose stack</a>.</dd>
+</dl>
+
+## OCPP support
+
+| | OCPP 1.6J | OCPP 2.0.1 |
+| --- | --- | --- |
+| Transactions | `StartTransaction`, `StopTransaction` | `TransactionEvent` |
+| Remote start and stop | Yes | Yes |
+| Smart charging | Profiles and composite schedule | Profiles, reports and composite schedule |
+| Offline recovery | Queued messages are sent in order | Queued events are sent in order |
+| Firmware and diagnostics | Simulated | Simulated |
+| Security | TLS and Basic Auth | TLS and Basic Auth |
+
+Reservations, local authorization lists, client certificates and ISO 15118 Plug & Charge are not simulated. [Compare the versions in detail](./ocpp-features/)
+
+## A test in ten lines
+
+One charger faults and recovers, and another loses its network during a charge.
+
+```yaml
+name: morning
+steps:
+  - { at: 0s,  charger: CP-1, do: plug }
+  - { at: 5s,  charger: CP-1, do: tap, tag: 04A1B2C3 }
+  - { at: 10s, charger: CP-2, do: plug }
+  - { at: 15s, charger: CP-2, do: tap, tag: 04A1B2C3 }
+  - { at: 2m,  charger: CP-1, do: fault, kind: ground-failure }
+  - { at: 3m,  charger: CP-2, do: offline, for: 1m }
+  - { at: 5m,  charger: CP-1, do: clear }
+  - { at: 6m,  charger: CP-2, do: unplug }
+```
+
+[Write your own scenario](./scenarios/)
+
+## Questions
+
+<details>
+<summary>Do I need a charger or a car?</summary>
+
+No. Plugyard simulates both. You need a CSMS to connect to, because Plugyard plays the charger and not the server.
+
+</details>
+<details>
+<summary>What does my CSMS need?</summary>
+
+A WebSocket address for OCPP 1.6J or 2.0.1. If it only accepts chargers it knows, register the charger's ID there first.
+
+</details>
+<details>
+<summary>Does it replace a test with real hardware?</summary>
+
+No. It finds mistakes in your backend early and repeats them exactly. It does not certify a CSMS, and real chargers have behavior of their own.
+
+</details>
+<details>
+<summary>Can I use it at work?</summary>
+
+Yes. Plugyard is open source under the [Apache 2.0 license](https://github.com/Amraa1/plugyard/blob/main/LICENSE).
+
+</details>
+
+## Privacy
+
+Plugyard collects no usage data, in any of its interfaces. It talks to the CSMS you name and to upload addresses that this CSMS gives it. It contacts GitHub when you run `plugyard update`. Your chargers, tags and logs stay on your computer.

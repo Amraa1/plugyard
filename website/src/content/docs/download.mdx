@@ -1,0 +1,108 @@
+---
+title: Download Plugyard
+description: Get the Plugyard EV charger simulator for Windows, macOS, Linux or Docker, check the download, and open it.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import DownloadPicker from '../../components/DownloadPicker.astro';
+import DownloadTable from '../../components/DownloadTable.astro';
+
+Plugyard is free and open source. It installs for your user only and needs no administrator rights.
+
+<DownloadPicker />
+
+## Install
+
+<Tabs syncKey="system">
+  <TabItem label="Windows">
+
+Open the installer. It adds Plugyard to your Start menu and to your PATH, and updates an earlier version. It is not code-signed yet, so Windows SmartScreen may stop it. Choose **More info**, then **Run anyway**.
+
+You can also install from PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Amraa1/plugyard/main/install.ps1 | iex
+```
+
+  </TabItem>
+  <TabItem label="macOS">
+
+Run this in Terminal. It puts `plugyard` in `~/.local/bin` and Plugyard in the Applications folder of your home folder.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh
+```
+
+The program is not signed by Apple yet. If you download the archive by hand, run `xattr -d com.apple.quarantine ./plugyard` before you open it.
+
+  </TabItem>
+  <TabItem label="Linux">
+
+Run this in a terminal. It puts `plugyard` in `~/.local/bin` and, on a desktop, Plugyard in your applications.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh
+```
+
+  </TabItem>
+  <TabItem label="Docker">
+
+The image has the command line and the API, without the browser interface. Give it the address of your CSMS.
+
+```sh
+docker run --rm -e CSMS_URL=ws://host.docker.internal:9000/ocpp amraa1/plugyard:latest
+```
+
+See [Run Plugyard with Docker](../docker/) for Linux hosts, your own site file and Compose.
+
+  </TabItem>
+</Tabs>
+
+The install scripts check the download against the checksums of the release.
+
+## Open it
+
+Open **Plugyard** from your applications, or run `plugyard` in a terminal. The interface opens in your browser and runs on your computer. To work from the terminal instead, follow [Get started](../quickstart/).
+
+## All files
+
+These links lead to the latest stable release. Earlier versions and pre-releases are on the [releases page](https://github.com/Amraa1/plugyard/releases).
+
+<DownloadTable />
+
+## Check a download
+
+Download [checksums.txt](https://github.com/Amraa1/plugyard/releases/latest/download/checksums.txt) and compare the line of your file with its SHA-256 checksum. This finds a damaged download. It does not prove who published the release.
+
+<Tabs syncKey="system">
+  <TabItem label="Windows">
+
+```powershell
+Get-FileHash plugyard_windows_amd64_setup.exe
+```
+
+  </TabItem>
+  <TabItem label="macOS">
+
+```sh
+shasum -a 256 plugyard_darwin_arm64.tar.gz
+```
+
+  </TabItem>
+  <TabItem label="Linux">
+
+```sh
+sha256sum --ignore-missing -c checksums.txt
+```
+
+  </TabItem>
+  <TabItem label="Docker">
+
+Docker checks the image when it pulls it.
+
+  </TabItem>
+</Tabs>
+
+## Update or remove
+
+`plugyard update` installs the latest release and asks before it restarts running chargers. `plugyard uninstall` shows what it removes and asks first. Add `--keep-data` to keep your chargers and logs. Files in your own folders always stay.

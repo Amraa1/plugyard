@@ -12,51 +12,112 @@
   --sl-color-text-accent: #14663c;
 }
 
-.session-terminal {
-  width: 100%;
+.product-shot {
   margin: 0;
-  overflow: hidden;
-  border: 1px solid #344139;
-  border-radius: 0.85rem;
-  background: #121914;
-  color: #e7eee9;
-  text-align: left;
-  box-shadow: 0 1rem 3rem #050b0929;
 }
 
-.session-terminal figcaption {
-  padding: 0.75rem 1.15rem;
-  border-bottom: 1px solid #344139;
-  background: #1c271f;
-  color: #b6c8ba;
+.product-shot img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+}
+
+.product-shot figcaption {
+  margin-top: 0.75rem;
+  color: var(--sl-color-gray-3);
   font-size: var(--sl-text-sm);
+  text-align: center;
+}
+
+.uses {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) 1fr;
+  gap: 1rem 2rem;
+}
+
+.uses dt,
+.uses dd {
+  margin: 0;
+}
+
+.uses dt {
+  color: var(--sl-color-white);
   font-weight: 600;
 }
 
-.session-terminal pre {
-  padding: 1rem 1.15rem;
-  overflow-x: auto;
-  font-family: var(--sl-font-mono);
-  font-size: clamp(0.72rem, 1.3vw, 0.9rem);
-  line-height: 1.75;
+@media (max-width: 40rem) {
+  .uses {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+
+  .uses dd {
+    margin-bottom: 1rem;
+  }
 }
 
-.session-terminal code {
-  color: inherit;
-  font: inherit;
-}
-
-.terminal-prompt,
-.terminal-output {
-  color: #9ceab2;
-}
-
-.launch-guides {
+.picker {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 1rem;
+  margin-block: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
 }
 
-.launch-guides > .sl-link-card {
-  margin-block-start: 0;
+.picker[hidden],
+.picker [hidden] {
+  display: none;
+}
+
+.picker fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.picker legend {
+  margin-bottom: 0.35rem;
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+
+.picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+
+.picker input {
+  accent-color: var(--sl-color-accent);
+}
+
+.picker p {
+  margin: 0;
+}
+
+.picker .download {
+  display: inline-block;
+  margin: 0.25rem 1rem 0.25rem 0;
+  padding: 0.65rem 1.25rem;
+  border-radius: 0.5rem;
+  background: var(--sl-color-text-accent);
+  color: var(--sl-color-black);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.picker .note {
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-sm);
+}
+
+.picker .note:empty {
+  display: none;
 }

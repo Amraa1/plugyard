@@ -9,7 +9,7 @@ If you're exploring without a CSMS, jump to the [example transaction](#example-t
 
 ## Install Plugyard
 
-Download the archive for your system from the [latest release](https://github.com/Amraa1/plugyard/releases/latest), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard#install)
+[Download Plugyard](../download/) for Windows, macOS or Linux, then open a new terminal and check that it is there.
 
 If you already have a 0.3.x site, read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/main/CHANGELOG.md) before updating its files and restarting.
 

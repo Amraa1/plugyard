@@ -36,7 +36,7 @@ function fixture(change = {}) {
 }
 
 test('a sound site has no problems', () => {
-  assert.deepEqual(fixture(), { problems: [], warnings: [], pages: 11 })
+  assert.deepEqual(fixture(), { problems: [], warnings: [], pages: published.length })
 })
 
 const cli = (body, head) => ({ 'cli/index.html': page('cli/', body, head) })
@@ -71,6 +71,6 @@ for (const [name, change, expected] of [
 test('a heavy page is a warning', () => {
   const { problems, warnings } = fixture({ 'site.css': 'a'.repeat(151 * 1024) })
   assert.deepEqual(problems, [])
-  assert.equal(warnings.length, 11)
+  assert.equal(warnings.length, published.length)
   assert.match(warnings[0], /style weighs 151 KB/)
 })
