@@ -18,7 +18,7 @@ It is free and open source. It installs for your user only and needs no administ
 <Tabs syncKey="system">
   <TabItem label="Windows">
 
-Open the installer. It adds Plugyard to your Start menu and to your PATH, and updates an earlier version. It is not code-signed yet, so Windows SmartScreen may stop it. Choose **More info**, then **Run anyway**.
+Open the installer. It adds Plugyard to your Start menu and to your PATH, and updates an earlier version. Windows may first show a blue "Windows protected your PC" window. [What to do then](#windows-protected-your-pc).
 
 You can also install from PowerShell:
 
@@ -61,6 +61,17 @@ See [Run Plugyard with Docker](../docker/) for Linux hosts, your own site file a
 </Tabs>
 
 The install scripts check the download against the checksums of the release.
+
+## "Windows protected your PC"
+
+Microsoft Defender SmartScreen shows this blue window for programs that it does not know. The Plugyard installer is not code-signed yet, so Windows cannot tell who made it. The window does not mean that a virus was found.
+
+1. Download the installer only from this page or from the [releases page](https://github.com/Amraa1/plugyard/releases).
+2. [Check the download](#check-a-download). If the checksum is different, do not run the file.
+3. In the blue window, choose **More info**. The app is `plugyard_windows_amd64_setup.exe`, or `plugyard_windows_arm64_setup.exe` on ARM, and the publisher is unknown.
+4. Choose **Run anyway**.
+
+If there is no **Run anyway**, your organization may block unknown programs. Ask your administrator.
 
 ## Open it
 
