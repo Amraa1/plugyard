@@ -26,7 +26,7 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
   },
   // A running site Bay of two chargers with two EVSEs each, one per OCPP
   // version. EVSE 2 has two connectors.
-  bay: async ({ plugyard, csms }, use) => {
+  bay: async ({ page, plugyard, csms }, use) => {
     const file = join(plugyard.dir, "Bay.yaml")
     const model = (version: string) => [
       "vendor: Acme", "model: Duo", "firmware: 1.0.0", "ocpp: " + JSON.stringify(version),
@@ -46,6 +46,8 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
     ].join("\n"))
     await plugyard.cli("site", "up", "-f", file, "-d")
     await expect.poll(() => csms.messages.filter((m) => m.action === "BootNotification").length).toBe(2)
+    // The Web UI looks for sites that a terminal started every 5 seconds.
+    await expect(page.getByRole("button", { name: /Bay Running/ })).toBeVisible({ timeout: 15000 })
     await use(csms)
   },
   plugyard: async ({ page }, use) => {
@@ -84,6 +86,9 @@ export const test = base.extend<{ plugyard: Environment; csms: Csms; bay: Csms }
       for (const stream of [server.stdout, server.stderr]) stream.on("data", (data) => (output += data))
       await expect.poll(() => output).toMatch(/file:\/\/\S+\.html/)
       await page.goto(output.match(/file:\/\/\S+\.html/)![0])
+      // The file forwards to the Web UI. Playwright can miss the requests of a
+      // page when a test sets a route while the browser still changes pages.
+      await page.waitForURL(/^http:/)
       return async () => {
         if (server.exitCode === null) server.kill()
         await exited
