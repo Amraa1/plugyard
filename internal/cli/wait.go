@@ -71,10 +71,12 @@ func newWait() *cobra.Command {
 			"  " + strings.Join(charger.NativeStatuses(), ", ") + "\n" +
 			"or the connection state of the charger, as \"plugyard ps\" shows it:\n" +
 			"  " + strings.Join(waitConnections, ", ") + "\n\n" +
-			"Name a connector when the charger has more than one EVSE. The\n" +
-			"timeout is in real time, whatever the --speed of the site.",
+			"Name the EVSE or connector when the charger has more than one EVSE. An\n" +
+			"OCPP 2.0.1 charger then requires --evse. The timeout is in real time,\n" +
+			"whatever the --speed of the site.",
 		Example: "  plugyard wait CP-1 Charging\n" +
 			"  plugyard wait CP-1 Finishing -n 2 --timeout 2m\n" +
+			"  plugyard wait CP-1 charging --evse 2\n" +
 			"  plugyard wait 'FAST-*' online\n" +
 			"  plugyard wait CP-1 CP-2 Available --timeout 0",
 		Args: cobra.MinimumNArgs(2),
@@ -122,9 +124,8 @@ func newWait() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 0, "connector number")
-	flags.IntVar(&evse, "evse", 0, "EVSE number")
-	_ = flags.MarkHidden("evse")
+	flags.IntVarP(&connector, "connector", "n", 0, "connector number, within the EVSE when --evse is given")
+	flags.IntVar(&evse, "evse", 0, "EVSE number; an OCPP 2.0.1 charger with several EVSEs needs it")
 	flags.StringVarP(&siteName, "site", "s", "", "only wait for chargers of this site")
 	flags.DurationVar(&timeout, "timeout", 30*time.Second, "give up after this long; 0 waits without limit")
 	return cmd
