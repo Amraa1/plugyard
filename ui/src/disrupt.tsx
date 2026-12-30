@@ -1,11 +1,12 @@
 import { useId, useState, type ReactNode } from "react"
-import { ChevronRight, CircleCheck, RotateCw, TriangleAlert, Wifi, WifiOff } from "lucide-react"
+import { CircleCheck, RotateCw, TriangleAlert, Wifi, WifiOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import type { Details } from "./details"
 import { useAct, type ActionRequest } from "./drive"
 import { format, messages } from "./messages"
+import { Summary } from "./summary"
 import { terms } from "./terms"
 
 const text = messages.disrupt
@@ -68,7 +69,7 @@ function FaultFields({ fault, busy, run }: { fault: unknown; busy: boolean; run:
 export function FaultControl(props: { fault: unknown; busy: boolean; run: Run }) {
   return (
     <details className="disrupt" open={props.fault ? true : undefined}>
-      <summary><ChevronRight size={14} />{text.faultTitle}</summary>
+      <Summary>{text.faultTitle}</Summary>
       <FaultFields {...props} />
     </details>
   )
@@ -92,7 +93,7 @@ export function Disrupt({ charger, power, onExpired }: { charger: Details; power
   )
   return (
     <details className="drive disrupt">
-      <summary><ChevronRight size={14} />{text.title}</summary>
+      <Summary>{text.title}</Summary>
       {group("network", text.network, (
         <div className="flex flex-wrap gap-2">
           {offline ? (

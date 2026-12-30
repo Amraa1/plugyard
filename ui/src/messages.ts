@@ -27,7 +27,7 @@ export const messages = {
   },
   welcome: {
     heading: "Welcome to {product}",
-    ready: "The Web UI is ready.",
+    about: "Simulate EV chargers and test them against your {csms}, the server that manages them.",
     disconnected: "This tab is not connected",
     expired: "Your browser session has expired",
     reconnect: "Open {product} from your Start menu or applications, or run {command} in a terminal. It opens a connected tab.",
@@ -557,6 +557,7 @@ export const messages = {
     transactions: "{count} transactions",
     faulted: "Faulted",
     faultedNow: "right now",
+    showFaulted: "Show in Chargers",
     power: "Power",
     kw: "{value} kW",
     energy: "{value} kWh on the meters",

@@ -9,6 +9,7 @@ import { Notice } from "./notice"
 import { bootStatus, EvseReadings, Reading } from "./readings"
 import { PageLink, type Address } from "./router"
 import { managementRequest } from "./session"
+import { Summary } from "./summary"
 import { protocolName, terms } from "./terms"
 import "./inventory.css"
 
@@ -96,6 +97,11 @@ export function verified(site: Observation) {
   return !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
 }
 
+// A charger that is off has no fault right now.
+export function isFaulted(charger: Charger) {
+  return !!charger.power && !!(charger.fault || charger.connectors?.some((k) => k.fault || k.state === "faulted"))
+}
+
 export function displayName(site: Site) {
   return site.name || format(text.unidentified, { ref: site.ref })
 }
@@ -114,7 +120,7 @@ function totals(site: Observation) {
         count: rows.filter((c) => c.connectors?.some((k) => k.state === "charging")).length,
       }),
       format(text.faulted, {
-        count: rows.filter((c) => c.fault || c.connectors?.some((k) => k.fault || k.state === "faulted")).length,
+        count: rows.filter(isFaulted).length,
       }),
     )
   }
@@ -192,7 +198,7 @@ function SitePanel({ site, controls, navigate }: {
       {site.status === "incompatible" && (
         <Notice>
           <details>
-            <summary>{text.incompatible}</summary>
+            <Summary>{text.incompatible}</Summary>
             <p className="mt-1.5 max-w-[70ch] text-foreground">{text.incompatibleHelp}</p>
           </details>
         </Notice>
@@ -308,8 +314,9 @@ export function useInventory(connected: boolean, onExpired: () => void) {
 
 export type InventoryState = ReturnType<typeof useInventory>
 
-export function Inventory({ state, activity, navigate, children }: {
-  state: InventoryState; activity: ActivityState; navigate: (to: Address) => void; children: ReactNode
+export function Inventory({ state, activity, navigate, onFaulted, children }: {
+  state: InventoryState; activity: ActivityState; navigate: (to: Address) => void
+  onFaulted: () => void; children: ReactNode
 }) {
   const { snapshot, selected, select, busy, failed, refresh, report, setReport } = state
   const sites = snapshot?.sites.filter((s) => s.status !== "down") ?? []
@@ -341,30 +348,32 @@ export function Inventory({ state, activity, navigate, children }: {
       <ReportNotice report={report} setReport={setReport} />
       {lifecycle.dialog}
       {!failed && snapshot?.sites.length === 0 && children}
-      {current && <Monitor {...activity} sites={failed ? [] : sites} navigate={navigate} />}
+      {current && <Monitor {...activity} sites={failed ? [] : sites} navigate={navigate} onFaulted={onFaulted} />}
       {current && (
         <div className="split">
           <div className="site-index">
-            {sites.map((site) => (
-              <button key={site.ref} aria-pressed={site.ref === current.ref} onClick={() => select(site.ref)}>
+            {sites.map((site) => {
+              const faulted = verified(site) ? site.chargers.filter(isFaulted).length : 0
+              return <button key={site.ref} aria-pressed={site.ref === current.ref} onClick={() => select(site.ref)}>
                 {displayName(site)}
                 <small>
                   {site.savedIssue && site.status === "unknown"
                     ? text.issueTitles[site.savedIssue]
                     : text.statuses[site.status]}
                   {site.stale ? " · " + text.stale : ""}
+                  {faulted > 0 && <> · <span className="text-destructive">{format(text.faulted, { count: faulted })}</span></>}
                 </small>
                 <small>{siteSummary(site, activity.activity)}
                 </small>
               </button>
-            ))}
+            })}
           </div>
           <SitePanel key={current.ref} site={failed ? { ...current, stale: true } : current} controls={controls} navigate={navigate} />
         </div>
       )}
       {down.length > 0 && (
         <details className="down">
-          <summary>{format(text.downSites, { count: down.length })}</summary>
+          <Summary>{format(text.downSites, { count: down.length })}</Summary>
           {down.map((s) => (
             <div key={s.ref}>{displayName(s)} · {text.statuses.down}</div>
           ))}

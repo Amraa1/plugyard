@@ -7,6 +7,7 @@ import { post } from "./create"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { managementRequest, managementStream } from "./session"
+import { Summary } from "./summary"
 import { terms } from "./terms"
 
 const text = messages.runs
@@ -107,7 +108,7 @@ function Results({ step }: { step: Step }) {
     <>
       {failed.length > 0 && list(failed.slice(0, 5))}
       <details>
-        <summary className="cursor-pointer">{format(text.all, { count: step.results.length, failed: failed.length })}</summary>
+        <Summary>{format(text.all, { count: step.results.length, failed: failed.length })}</Summary>
         {list(step.results)}
       </details>
     </>

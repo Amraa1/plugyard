@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { ChevronRight, Copy } from "lucide-react"
+import { Copy } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { ActionRequest } from "./drive"
 import type { Op } from "./lifecycle"
 import { format, messages } from "./messages"
 import type { ChargerRef } from "./router"
+import { Summary } from "./summary"
 
 const text = messages.command
 
@@ -99,7 +100,7 @@ export function Commands({ lines, note }: { lines: string[]; note?: string }) {
   const all = lines.join("\n")
   return (
     <details className="disrupt commands">
-      <summary><ChevronRight size={14} />{text.show}</summary>
+      <Summary>{text.show}</Summary>
       {lines.length > 0 && (
         <div className="relative rounded-md border bg-muted">
           <pre tabIndex={0} aria-label={text.label} className="max-h-40 overflow-auto p-3 pr-12 font-mono text-xs whitespace-pre-wrap break-all">{all}</pre>

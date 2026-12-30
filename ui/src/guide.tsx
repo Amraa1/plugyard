@@ -12,6 +12,7 @@ import { chargerKey, ReportNotice, useLifecycle } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Reading } from "./readings"
 import type { Address, ChargerRef } from "./router"
+import { Summary } from "./summary"
 import { energy, power, terms } from "./terms"
 import "./guide.css"
 
@@ -136,7 +137,7 @@ function Progress({ charger, state, guide, setGuide, failures, onCorrect, naviga
   const own = failures.filter((line) => line.site === charger.site && line.id === charger.id)
   const problems = own.length > 0 && (
     <details className="disrupt">
-      <summary>{format(text.problems, { count: own.length })}</summary>
+      <Summary>{format(text.problems, { count: own.length })}</Summary>
       <ul>{own.map((line, index) => <li key={line.time + index}><time>{new Date(line.time).toLocaleTimeString()}</time> {line.text}</li>)}</ul>
     </details>
   )

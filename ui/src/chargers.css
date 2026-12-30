@@ -133,10 +133,6 @@
 .entries li + li { border-top: 1px solid var(--border); }
 .entries strong { display: block; font-size: 0.875rem; font-weight: 550; overflow-wrap: anywhere; }
 .entries small { color: var(--muted-foreground); display: block; overflow-wrap: anywhere; }
-.disrupt > summary { align-items: center; color: var(--muted-foreground); cursor: pointer; display: flex; font-size: 0.8125rem; gap: 6px; width: fit-content; }
-.disrupt > summary:hover { color: var(--foreground); }
 .disrupt[open] > summary { margin-bottom: 10px; }
-.disrupt > summary svg { transition: transform 0.15s; }
-.disrupt[open] > summary svg { transform: rotate(90deg); }
 .drive.disrupt[open] > * + * { margin-top: 14px; }
 .disrupt h3 { font-size: 0.8125rem; font-weight: 550; }

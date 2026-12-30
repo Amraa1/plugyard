@@ -160,9 +160,6 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.inventory summary {
-  cursor: pointer;
-}
 .down {
   padding: 16px 0;
   font-size: 14px;
