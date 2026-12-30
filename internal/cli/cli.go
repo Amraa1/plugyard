@@ -172,7 +172,7 @@ func newRoot() *cobra.Command {
 	// Opening Plugyard from Explorer opens the Web UI instead of a warning.
 	cobra.MousetrapHelpText = ""
 
-	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
+	root.AddCommand(newDesktop(), newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
 	root.AddCommand(newPowerCommands()...)
 	root.AddCommand(newAgents(), newAPI(), newCharger(), newSiteLs("sites"))
 

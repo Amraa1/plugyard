@@ -115,5 +115,6 @@ See [Scenarios](../scenarios/) for writing YAML, setting the speed, and running 
 | `plugyard info`, `plugyard version` | Check the build, supported OCPP versions, and local state, or print just the version. |
 | `plugyard update --check`, `plugyard update` | Check for an available release or install it. |
 | `plugyard uninstall --keep-data` | Remove the executable and keep saved chargers and logs. |
+| `plugyard desktop add`, `plugyard desktop remove` | Add a launcher for the Web UI to your applications, or take it away. |
 
 See the [command specification](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#4-command-reference) for detailed behavior, options, and output formats.

@@ -72,7 +72,7 @@ func startUIBackground(ctx context.Context, dir string, port int) (uilifecycle.L
 		return none, err
 	}
 	defer outFile.Close()
-	exe, err := os.Executable()
+	exe, err := operations.Executable()
 	if err != nil {
 		return none, err
 	}

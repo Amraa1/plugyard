@@ -13,6 +13,8 @@ func onUserPath(string) bool { return false }
 
 func removeFromUserPath(string) error { return nil }
 
+func addToUserPath(string) error { return nil }
+
 // removeProgram deletes the program, and its folder when asked to. The
 // function it returns ends the work and may give a line to print.
 func removeProgram(exe string, withFolder bool) (finish func() string, err error) {

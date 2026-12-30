@@ -222,6 +222,8 @@ plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]
 | `plugyard info` | Show build details, OCPP versions, the data directory, sites, and local API status and warnings. Include this output in a problem report. |
 | `plugyard update [--check] [-y, --yes]` | Replace the program with the latest release, restarting what is running (section 13). |
 | `plugyard uninstall [-y, --yes] [--keep-data]` | Remove the program, and the saved chargers and logs (section 13). |
+| `plugyard desktop add [--path]` | Add a launcher for the Web UI to the user's applications, or point it at this program (section 13). |
+| `plugyard desktop remove` | Take that launcher away and keep the program. |
 
 In JSON, `info` includes an `api` status object and a `warnings` array. A running API reports `auth` as `not-required` for local calls with no tokens, `required` when a token is needed, or `unavailable` when a network listener has zero tokens. If the token configuration cannot be read, `auth` is `unknown`. The text output warns about network-facing HTTP and network listeners with zero tokens.
 
@@ -922,35 +924,56 @@ JSON schemas for the three file types are in the repository under `schemas/`, an
 
 Releases:
 
-- A release is made by pushing a version tag such as `v0.2.0`. GoReleaser then builds the program for Windows, Linux and macOS, each for x86-64 and ARM64, and attaches the six archives and a `checksums.txt` to a GitHub Release.
+- A release is made by pushing a version tag such as `v0.2.0`. GoReleaser then builds the program for Windows, Linux and macOS, each for x86-64 and ARM64, and attaches the six archives, the two Windows installers and a `checksums.txt` to a GitHub Release.
 - An archive is named `plugyard_<os>_<arch>`, with `.zip` for Windows and `.tar.gz` for the others, and no version in the name. The latest build of a system therefore has one fixed address, `https://github.com/Amraa1/plugyard/releases/latest/download/plugyard_linux_amd64.tar.gz`, which the install scripts and `plugyard update` rely on.
 - Versions follow semantic versioning. Before 1.0, file formats and JSON output may change between minor versions. A tag with a suffix, such as `v0.2.0-beta.1`, is published as a pre-release.
-- The programs are not code-signed.
+- An installer is named `plugyard_windows_<arch>_setup.exe`.
+- The programs and installers are not code-signed.
 
 Ways to install:
 
 | Way | What it does |
 |---|---|
-| `install.ps1` (Windows), `install.sh` (Linux, macOS) | Downloads the latest stable release for the system, or the one asked for, checks it against `checksums.txt`, and puts the program in the user's folder: `%LOCALAPPDATA%\Programs\plugyard`, which is added to the user's PATH, or `~/.local/bin`. Running it again updates |
+| `plugyard_windows_<arch>_setup.exe` | Installs or updates Plugyard for the current user, in the same folder as `install.ps1`, with the launcher and the PATH entry |
+| `install.ps1` (Windows), `install.sh` (Linux, macOS) | Downloads the latest stable release for the system, or the one asked for, checks it against `checksums.txt`, and puts the program in the user's folder: `%LOCALAPPDATA%\Programs\plugyard`, which is added to the user's PATH, or `~/.local/bin`. Adds the launcher. Running it again updates |
 | `go install github.com/Amraa1/plugyard@latest` | Builds from source with Go |
 | By hand | Download an archive from the releases page and unpack it |
 | `docker pull amraa1/plugyard` | The container image, on Docker Hub (see below) |
 
 - `PLUGYARD_VERSION` makes the install scripts install that release, such as `v1.3.0-beta.1`, instead of the latest stable one. The download is checked against that release's own `checksums.txt`. When it cannot be downloaded, for example because there is no such version, the scripts say so and leave the installed program alone. Running them without it installs the latest stable release again, also over a newer pre-release.
 - `PLUGYARD_INSTALL_DIR` names another folder for the install scripts, and `PLUGYARD_NO_MODIFY_PATH` keeps `install.ps1` from changing the PATH.
+- `PLUGYARD_NO_DESKTOP` keeps the install scripts from adding the launcher. `install.sh` also leaves it out on a Linux machine without a desktop.
 - Homebrew, Scoop and winget later, on demand.
+
+The desktop launcher ([ADR 0027](adr/0027-install-the-desktop-launcher-from-the-program.md)):
+
+| System | `plugyard desktop add` writes |
+|---|---|
+| Windows | A Start menu shortcut, and an entry under Installed apps whose uninstall runs `plugyard uninstall` |
+| macOS | `~/Applications/Plugyard.app`, which starts the installed program |
+| Linux | `plugyard.desktop` and an icon in `$XDG_DATA_HOME` |
+
+- It needs no administrator rights and no internet. It names the full path of the program, which may contain spaces.
+- It belongs to one program. Another copy of Plugyard neither changes nor removes it, except with its own `desktop add`.
+- `--path` also adds the program's folder to the user's PATH, on Windows.
+
+The Windows installer:
+
+- Asks before it restarts what is running, as `plugyard update` does, and leaves everything as it was when the answer is no.
+- `/S` installs without questions and stops with exit code `1` if something is running. `/RESTART` allows the restart. `/D=<folder>`, as the last argument, names another folder.
 
 `plugyard update`:
 
 - Finds the latest release, and stops if the installed version is that one or newer. `--check` only reports.
-- A site started by one version cannot be controlled by another, since the channel between them may change. So sites and the API that are running are stopped for the update and started again on the new version:
+- A site started by one version cannot be controlled by another, since the channel between them may change. So sites, the API and the Web UI that are running are stopped for the update and started again on the new version:
   - `update` says what is running and how many transactions would end, and asks `Update and restart them? [y/N]`. `-y, --yes` skips the question. Without a terminal to ask on, it changes nothing, exits with code `1` and names that flag. With nothing running it does not ask.
   - The order is: download and check the new program, stop, replace, start again. A download that fails stops nothing.
   - A site is stopped in the orderly way: transactions end with `StopTransaction`. It comes back in the background with the chargers that were powered on, and those send `BootNotification` again. A charger that was stopped stays stopped. A site that ran in the foreground of another terminal comes back in the background.
   - The API comes back on the same address, with the same certificate.
+  - The Web UI comes back in the background, without opening the browser. Open tabs need `plugyard ui` or the launcher to connect again.
   - If the program cannot be replaced, what was stopped is started again on the program that is still there.
   - If something does not come back, the update is done all the same. `update` says what did not start, with the command that starts it, and exits with code `1`.
-- Downloads the archive for the system it runs on, checks it against the release's `checksums.txt`, and replaces the program. If anything fails, the program that was there stays.
+- Downloads the archive for the system it runs on, checks it against the release's `checksums.txt`, and replaces the program. If anything fails, the program that was there stays. The launcher is brought up to date.
 - On Windows a running program cannot be deleted, so the old one is renamed and removed the next time plugyard starts.
 
 The container image, `amraa1/plugyard` on Docker Hub:
@@ -982,13 +1005,14 @@ The container image, `amraa1/plugyard` on Docker Hub:
   | The program | Always: the file the command was started from, wherever it is |
   | The folder of the program | Only when it is named `plugyard` and holds nothing else. `%LOCALAPPDATA%\Programs\plugyard` is such a folder; `~/.local/bin` and Go's `bin` folder are not, and stay even when empty |
   | The entry on the user's PATH (Windows) | Only when the folder is removed |
-  | Saved chargers and logs | The files plugyard wrote in its data directory, unless `--keep-data` is given. The directory itself goes when nothing else is in it |
+  | The desktop launcher, and opening at sign-in | Only when they open this program |
+  | Saved chargers, logs and preferences | The files plugyard wrote in its data directory, unless `--keep-data` is given. The directory itself goes when nothing else is in it |
 
 - Shows this list with full paths and asks `Remove plugyard? [y/N]`. `-y, --yes` skips the question. Without a terminal to ask on, it removes nothing, exits with code `1` and names that flag.
-- Stops sites and the API that are running, after the question has been answered with yes. The list it shows names them, and how many transactions would end.
+- Stops sites, the API and the Web UI that are running, after the question has been answered with yes. The list it shows names them, and how many transactions would end.
 - Takes the program away first. When that fails, for example for lack of permission, nothing else is removed, and the message names the file and says what to do.
 - On Windows a running program cannot be deleted, so it is renamed to `plugyard.exe.old`, and a hidden command deletes it, and the folder, a few seconds after plugyard has ended.
-- Does not undo `go install`'s module cache, and does not remove files that `plugyard init` wrote.
+- Does not undo `go install`'s module cache, and does not remove the workspace or files that `plugyard init` wrote.
 - Saved state and logs are kept.
 - `PLUGYARD_RELEASES_URL` points the install scripts and `plugyard update` at another copy of the releases, such as a mirror inside a company network.
 - The checksum guards against a damaged download. It does not prove who published the release.

@@ -8,4 +8,5 @@
 *.ico binary
 *.db binary
 *.woff2 binary
+*.syso binary
 internal/webui/static/** linguist-generated=true

@@ -16,6 +16,9 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X github.com/Amraa1/plugyard/internal/buildinfo.version={{ .Tag }}
+    hooks:
+      # The Windows installers. This needs makensis.
+      post: sh scripts/windows-installer.sh {{ .Os }} {{ .Arch }} {{ .Path }} {{ .Tag }}
 
 archives:
   - id: plugyard
@@ -34,10 +37,14 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: ./dist/installer/*_setup.exe
 
 changelog:
   use: github-native
 
 release:
+  extra_files:
+    - glob: ./dist/installer/*_setup.exe
   # A tag such as v0.2.0-beta.1 is published as a pre-release.
   prerelease: auto
