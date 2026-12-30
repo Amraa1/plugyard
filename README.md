@@ -6,14 +6,17 @@ Plugyard is an open-source OCPP charger simulator. It connects virtual OCPP 1.6J
 
 **It is one program.** Use it in your browser with the Web UI, or in your terminal with the CLI. Both control the same chargers. Scripts and AI agents can use its HTTP API.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/overview-dark.png">
-  <img src="website/src/assets/overview-light.png" alt="The Plugyard Web UI with 32 chargers on two sites, charts of power and OCPP messages, and the chargers of the site Depot.">
-</picture>
-
 [Documentation](https://amraa1.github.io/plugyard/) · [First charge in the Web UI](https://amraa1.github.io/plugyard/web-ui/) · [First charge on the command line](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
 
 Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/). See the [protocol reference](docs/SPEC.md#ocpp-201) for the supported OCPP 2.0.1 behavior.
+
+## Two ways to use Plugyard
+
+| In your browser | In your terminal |
+| :---: | :---: |
+| ![The Plugyard Web UI: three simulated chargers start charging, one reports a ground fault, and the logs show its messages to the CSMS](./demo-web-ui.gif) | ![The plugyard command line: three simulated chargers start charging, one reports a ground fault, and the logs show its messages to the CSMS](./demo.gif) |
+
+Both show the same test: three chargers start charging, then one reports a ground fault. Click a recording to see it larger. The [Web UI guide](https://amraa1.github.io/plugyard/web-ui/) has more recordings.
 
 ## Install
 
@@ -32,25 +35,6 @@ curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | s
 Either one downloads the latest release for your system, checks it against the release's checksums, and puts `plugyard` in your user folder: `%LOCALAPPDATA%\Programs\plugyard` on Windows (added to your PATH), `~/.local/bin` elsewhere. No administrator rights are needed. Open a new terminal afterwards and run `plugyard version`, which prints the version you have. To start, see the [quick start](#quick-start).
 
 From v1.3.0, Plugyard is also in your applications: in the Start menu on Windows, in `~/Applications` on macOS and in the menu of a Linux desktop. It opens the Web UI without a terminal. `plugyard desktop remove` takes it away, and `plugyard desktop add` brings it back.
-
-#### Try a pre-release
-
-Name the version with `PLUGYARD_VERSION`. This works for `v1.3.0-beta.1` and later, with the script of the same version. Give the pre-release its own data folder, so that your saved chargers stay as they are.
-
-```powershell
-$env:PLUGYARD_VERSION = 'v1.3.0-beta.1'
-irm https://raw.githubusercontent.com/Amraa1/plugyard/v1.3.0-beta.1/install.ps1 | iex
-$env:PLUGYARD_DATA_DIR = "$HOME\plugyard-beta"
-plugyard ui
-```
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/v1.3.0-beta.1/install.sh | PLUGYARD_VERSION=v1.3.0-beta.1 sh
-export PLUGYARD_DATA_DIR="$HOME/plugyard-beta"
-plugyard ui
-```
-
-The data folder applies to that terminal only. To return to the stable release, stop the sites of the pre-release with `plugyard site stop -s <site>`, open a new terminal and run the usual install command from above.
 
 Other ways:
 
@@ -98,6 +82,31 @@ It shows what it is about to remove, with the full paths, and asks first:
 - your saved chargers, logs and preferences. `--keep-data` leaves these, for when you plan to install again.
 
 Sites, the API and the Web UI that are running are stopped first, and the question names them. `--yes` skips the question, for scripts. Files that `plugyard init` wrote in your own folders are yours and stay.
+
+### Try a pre-release
+
+<details>
+<summary>Install a beta or release candidate next to your saved chargers</summary>
+
+Choose a version from the [releases page](https://github.com/Amraa1/plugyard/releases) and put it in place of `vX.Y.Z-rc.1`. This works for `v1.3.0-beta.1` and later, with the script of the same version. Give the pre-release its own data folder, so that your saved chargers stay as they are.
+
+```powershell
+$env:PLUGYARD_VERSION = 'vX.Y.Z-rc.1'
+irm "https://raw.githubusercontent.com/Amraa1/plugyard/$env:PLUGYARD_VERSION/install.ps1" | iex
+$env:PLUGYARD_DATA_DIR = "$HOME\plugyard-pre-release"
+plugyard ui
+```
+
+```sh
+export PLUGYARD_VERSION=vX.Y.Z-rc.1
+curl -fsSL "https://raw.githubusercontent.com/Amraa1/plugyard/$PLUGYARD_VERSION/install.sh" | sh
+export PLUGYARD_DATA_DIR="$HOME/plugyard-pre-release"
+plugyard ui
+```
+
+The version and the data folder apply to that terminal only. To return to the stable release, stop the sites of the pre-release with `plugyard site stop -s <site>`, open a new terminal and run the usual install command from above.
+
+</details>
 
 ## Quick start
 
