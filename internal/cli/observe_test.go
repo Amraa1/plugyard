@@ -12,6 +12,7 @@ import (
 
 	"github.com/Amraa1/plugyard/internal/charger/ocpp16/csmstest"
 	"github.com/Amraa1/plugyard/internal/ocpp/v16"
+	"github.com/Amraa1/plugyard/internal/sitelog"
 )
 
 // lines splits output into its lines.
@@ -39,6 +40,14 @@ func TestLogsOfACharger(t *testing.T) {
 	startRun(t, csms, "CP-1")
 	startRun(t, csms, "CP-2")
 	mustRun(t, "exec", "CP-1", "plug")
+	// The readings below are compared with each other, so wait until the
+	// CSMS has answered every message.
+	answered := func() bool {
+		out := mustRun(t, "logs", "CP-1")
+		calls := strings.Count(out, " CP-1 > [2,")
+		return strings.Contains(out, `"Preparing"`) && calls == strings.Count(out, " CP-1 < [3,")
+	}
+	eventually(t, "every message has its answer", answered)
 
 	// Events and OCPP messages in both directions, of this charger only.
 	all := mustRun(t, "logs", "CP-1")
@@ -517,18 +526,18 @@ func TestObservingCommandsExitCodes(t *testing.T) {
 }
 
 func TestParseLogLine(t *testing.T) {
-	e, ok := parseLogLine(`2026-01-02T15:04:05.123+01:00 CP 1 > [2,"7","Heartbeat",{}]`)
+	e, ok := sitelog.Parse(`2026-01-02T15:04:05.123+01:00 CP 1 > [2,"7","Heartbeat",{}]`)
 	if !ok || e.ChargePointID != "CP 1" || e.Text != `[2,"7","Heartbeat",{}]` || e.Time.Nanosecond() != 123e6 {
 		t.Errorf("parseLogLine = %+v, %v", e, ok)
 	}
 	// The first marker decides, whatever the text holds.
-	e, ok = parseLogLine("2026-01-02T15:04:05.000Z CP-1 | the CSMS set X to \"a > b\"")
+	e, ok = sitelog.Parse("2026-01-02T15:04:05.000Z CP-1 | the CSMS set X to \"a > b\"")
 	if !ok || e.ChargePointID != "CP-1" || e.Text != `the CSMS set X to "a > b"` {
 		t.Errorf("parseLogLine = %+v, %v", e, ok)
 	}
 	for _, bad := range []string{"", "panic: something", "2026-01-02T15:04:05.000Z no marker here"} {
-		if _, ok := parseLogLine(bad); ok {
-			t.Errorf("parseLogLine(%q) succeeded", bad)
+		if _, ok := sitelog.Parse(bad); ok {
+			t.Errorf("sitelog.Parse(%q) succeeded", bad)
 		}
 	}
 }

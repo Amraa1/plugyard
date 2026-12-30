@@ -1,0 +1,15 @@
+---
+import { getImage } from 'astro:assets';
+
+// The video has no sound. It loads and plays only when the reader starts it,
+// and the text beside it says the same.
+const { file, poster, title, seconds } = Astro.props;
+const still = await getImage({ src: poster, width: 960 });
+---
+
+<figure class="product-shot">
+  <video controls muted playsinline preload="none" width="1280" height="800" poster={still.src} aria-label={title}>
+    <source src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/demos/${file}`} type="video/mp4" />
+  </video>
+  <figcaption>{title}. {seconds} seconds, no sound.</figcaption>
+</figure>

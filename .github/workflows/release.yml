@@ -20,12 +20,17 @@ jobs:
           # The release notes are made from the history since the last tag.
           fetch-depth: 0
 
+      - uses: ./.github/actions/build-ui
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
       - name: Test
         run: go test ./...
+
+      - name: Install NSIS, which packs the Windows installers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
 
       - uses: goreleaser/goreleaser-action@v6
         with:

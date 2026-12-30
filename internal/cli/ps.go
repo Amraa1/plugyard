@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/control"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 const (
@@ -39,6 +41,8 @@ func newPs() *cobra.Command {
 		Use:   "ps",
 		Short: "List running chargers",
 		Long: "List running chargers with their name, site, charger state and EVSE states.\n" +
+			"A state follows its connector number, or for OCPP 2.0.1 its EVSE and connector,\n" +
+			"such as 2/1:charging for connector 1 of EVSE 2.\n" +
 			"With -a, stopped chargers show the states they will start in. JSON includes\n" +
 			"the native connector address and status under ocpp.",
 		Args: cobra.NoArgs,
@@ -46,19 +50,13 @@ func newPs() *cobra.Command {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			w, err := loadWorld(cmd.Context(), siteName)
+			w, err := operations.Open(cmd.Context(), siteName)
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
-			chargers := []control.ChargerState{}
-			for _, t := range w.targets {
-				if all || t.state.Powered {
-					chargers = append(chargers, t.state)
-				}
-			}
-
+			chargers := w.Chargers(all)
 			out := cmd.OutOrStdout()
 			if format == formatJSON {
 				return writeJSONLines(out, chargers)
@@ -97,8 +95,13 @@ func writePsTable(w io.Writer, chargers []control.ChargerState) {
 			if k.OCPP.ErrorCode != "" {
 				detail = "(" + k.OCPP.ErrorCode + ")"
 			}
-			plainParts = append(plainParts, fmt.Sprintf("%d:%s%s", k.OCPP.ConnectorID, k.State, detail))
-			coloredParts = append(coloredParts, fmt.Sprintf("%d:%s", k.OCPP.ConnectorID, p.status(k.State+detail)))
+			address := strconv.Itoa(k.OCPP.ConnectorID)
+			// OCPP 2.0.1 numbers connectors within their EVSE.
+			if k.OCPP.EVSEID != 0 {
+				address = fmt.Sprintf("%d/%d", k.OCPP.EVSEID, k.OCPP.ConnectorID)
+			}
+			plainParts = append(plainParts, address+":"+k.State+detail)
+			coloredParts = append(coloredParts, address+":"+p.status(k.State+detail))
 		}
 		row := []cell{
 			plain(c.ChargePointID),

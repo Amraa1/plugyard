@@ -9,7 +9,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/api"
+	"github.com/Amraa1/plugyard/internal/operations"
 	"github.com/Amraa1/plugyard/internal/store"
+	"github.com/Amraa1/plugyard/internal/uilifecycle"
 )
 
 // liveSite is a site that has a process, and which of its chargers are
@@ -20,11 +22,13 @@ type liveSite struct {
 }
 
 // running is what holds the program open: the sites that have a process,
-// and the API. "plugyard update" and "plugyard uninstall" stop them first,
-// and update starts them again.
+// the API and the Web UI. "plugyard update" and "plugyard uninstall" stop
+// them first, and update starts them again.
 type running struct {
 	sites []liveSite
 	api   *api.Info
+	// ui is the address of the Web UI, or empty.
+	ui string
 	// transactions counts the transactions that stopping the sites ends.
 	transactions int
 }
@@ -32,19 +36,20 @@ type running struct {
 // findRunning looks for sites and an API that are running.
 func findRunning(ctx context.Context, dataDir string) (running, error) {
 	var r running
-	w, err := loadWorld(ctx, "")
+	w, err := operations.Open(ctx, "")
 	if err != nil {
 		return r, err
 	}
-	defer w.close()
-	for _, client := range w.clients {
-		site := liveSite{name: client.Info.Site}
-		for _, t := range w.targets {
-			if t.state.Site != site.name || !t.state.Powered {
+	defer w.Close()
+	powered := w.Chargers(false)
+	for _, info := range w.RunningSites() {
+		site := liveSite{name: info.Site}
+		for _, state := range powered {
+			if state.Site != site.name {
 				continue
 			}
-			site.powered = append(site.powered, t.state.ChargePointID)
-			for _, k := range t.state.Connectors {
+			site.powered = append(site.powered, state.ChargePointID)
+			for _, k := range state.Connectors {
 				if len(k.TransactionID) != 0 {
 					r.transactions++
 				}
@@ -55,10 +60,11 @@ func findRunning(ctx context.Context, dataDir string) (running, error) {
 	if info, err := api.Probe(ctx, dataDir); err == nil {
 		r.api = &info
 	}
-	return r, nil
+	r.ui, err = uilifecycle.Status(ctx, dataDir)
+	return r, err
 }
 
-func (r running) any() bool { return len(r.sites) > 0 || r.api != nil }
+func (r running) any() bool { return len(r.sites) > 0 || r.api != nil || r.ui != "" }
 
 // describe names what is running, as a sentence lists it.
 func (r running) describe() string {
@@ -68,6 +74,9 @@ func (r running) describe() string {
 	}
 	if r.api != nil {
 		things = append(things, "the API at "+r.api.URL())
+	}
+	if r.ui != "" {
+		things = append(things, "the Web UI at "+r.ui)
 	}
 	return joinWords(things)
 }
@@ -84,10 +93,10 @@ func (r running) ending() string {
 	}
 }
 
-// stop shuts down every site, in an orderly way, and the API.
+// stop shuts down every site, in an orderly way, the API and the Web UI.
 func (r running) stop(ctx context.Context, dataDir string, out io.Writer) error {
 	for _, s := range r.sites {
-		if _, err := shutDownSite(ctx, dataDir, s.name); err != nil {
+		if _, err := operations.ShutdownSite(ctx, dataDir, s.name); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Site %s is stopped\n", s.name)
@@ -98,12 +107,18 @@ func (r running) stop(ctx context.Context, dataDir string, out io.Writer) error 
 		}
 		fmt.Fprintf(out, "The API at %s is stopped\n", r.api.URL())
 	}
+	if r.ui != "" {
+		if _, err := uilifecycle.Stop(ctx, dataDir); err != nil {
+			return fmt.Errorf("the Web UI did not stop: %w", err)
+		}
+		fmt.Fprintf(out, "The Web UI at %s is stopped\n", r.ui)
+	}
 	return nil
 }
 
 // start brings back what stop took down, in the background: every site
-// with the chargers that were powered on, and the API on its address. It
-// carries on after a failure, and returns what did not come back.
+// with the chargers that were powered on, the API on its address and the Web
+// UI. It carries on after a failure, and returns what did not come back.
 func (r running) start(cmd *cobra.Command, dataDir string, out io.Writer) []string {
 	ctx := cmd.Context()
 	var failed []string
@@ -119,7 +134,7 @@ func (r running) start(cmd *cobra.Command, dataDir string, out io.Writer) []stri
 			if err != nil {
 				return err
 			}
-			_, err = startBackground(ctx, dataDir, s.name)
+			_, err = operations.StartBackground(ctx, dataDir, s.name)
 			return err
 		}()
 		if err != nil {
@@ -137,6 +152,13 @@ func (r running) start(cmd *cobra.Command, dataDir string, out io.Writer) []stri
 			failed = append(failed, fmt.Sprintf("the API did not start again: %v. Start it with \"plugyard %s -d\"", strings.TrimSpace(err.Error()), strings.Join(args, " ")))
 		} else {
 			fmt.Fprintf(out, "The API is running again, in the background, at %s\n", info.URL())
+		}
+	}
+	if r.ui != "" {
+		if launch, err := startUIBackground(ctx, dataDir, 0); err != nil {
+			failed = append(failed, fmt.Sprintf("the Web UI did not start again: %v. Start it with \"plugyard ui\"", err))
+		} else {
+			fmt.Fprintf(out, "The Web UI is running again, in the background, at %s. Run \"plugyard ui\" to open it\n", launch.URL)
 		}
 	}
 	return failed

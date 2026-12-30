@@ -1,5 +1,5 @@
 ---
-title: Write scenario YAML
+title: Write OCPP test scenarios in YAML
 description: Write, validate, and run timed charger actions with Plugyard. Find accepted fields, values, and examples.
 ---
 
@@ -45,6 +45,19 @@ plugyard scenario run scenario.yaml -s depot --from 2 --to 3
 ```
 
 The selected step or range starts immediately. A range preserves the delays between its steps.
+
+## Follow and cancel runs
+
+The site carries out the run, so it does not depend on your terminal. Press Ctrl+C in `scenario run` to cancel the run. If you close the terminal, the run continues. To start a run without waiting for it, add `-d`.
+
+```sh
+plugyard scenario run scenario.yaml -s depot -d
+plugyard scenario ps
+plugyard scenario attach 3f9a2c1b
+plugyard scenario cancel 3f9a2c1b
+```
+
+Use the run ID that `scenario ps` shows. `attach` prints what the run has done so far and follows it. Pressing Ctrl+C there leaves the run active. `cancel` skips the remaining steps and does not undo actions already sent. A run ends when its site stops. `scenario ps -a` also lists the last 20 runs that ended in each running site.
 
 ## Target chargers and set timing
 

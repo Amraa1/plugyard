@@ -157,12 +157,14 @@ func TestUninstallStopsWhatIsRunning(t *testing.T) {
 	csms := csmstest.Start(t)
 	upDetached(t, csms)
 	base := apiUp(t)
+	mustRun(t, "ui", "--background", "--no-open")
+	t.Cleanup(func() { run("ui", "stop") })
 	exe := fakeProgram(t, "plugyard")
 
 	// The question names what is running, and no leaves it running.
 	answer(t, "n\n")
 	code, stdout, stderr := run("uninstall")
-	if code != ExitFailure || !strings.Contains(stdout, "Running now, and stopped first: site depot (5 chargers) and the API at "+base+".\n") || !strings.Contains(stderr, "nothing was removed") {
+	if code != ExitFailure || !strings.Contains(stdout, "Running now, and stopped first: site depot (5 chargers), the API at "+base+" and the Web UI at http://127.0.0.1:") || !strings.Contains(stderr, "nothing was removed") {
 		t.Errorf("uninstall answered with no: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if !exists(exe) || !strings.Contains(psRow(t, "FAST-01"), "online") {
@@ -171,7 +173,7 @@ func TestUninstallStopsWhatIsRunning(t *testing.T) {
 
 	out := mustRun(t, "uninstall", "--yes")
 	last := -1
-	for _, want := range []string{"Running now, and stopped first: ", "Site depot is stopped\n", "The API at " + base + " is stopped\n", "plugyard is removed.\n"} {
+	for _, want := range []string{"Running now, and stopped first: ", "Site depot is stopped\n", "The API at " + base + " is stopped\n", "The Web UI at http://", "plugyard is removed.\n"} {
 		at := strings.Index(out, want)
 		if at < 0 || at < last {
 			t.Fatalf("uninstall --yes is missing %q, or has it out of order:\n%s", want, out)

@@ -1,6 +1,6 @@
 # plugyard
 
-A terminal tool that simulates EV chargers so developers can test a CSMS without hardware.
+An OCPP charger simulator for testing a CSMS without physical hardware. The CLI and Web UI control the same chargers and sites.
 
 ## Language
 
@@ -16,12 +16,33 @@ _Avoid_: Image, template, profile, type
 The file that declares one model.
 _Avoid_: Model file, definition file
 
+**Model library**:
+The collection of charger models a user can choose from and reuse across sites.
+
+**Workspace**:
+The user's chosen home for site definitions, charger models and scenarios created through the Web UI. A site can also belong to an external project.
+
 **Site**:
 A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.
 _Avoid_: Project, stack, fleet, group
 
+**Inventory**:
+The **Sites** and **Chargers** known to Plugyard in one environment. A **Down site** remains visible as a site while its chargers are out of the inventory.
+
+**Stale reading**:
+The last observation of a **Charger** or **EVSE** that Plugyard can no longer confirm. It describes the moment it was observed.
+
 **Implicit site**:
-The one-charger site created when a charger is run from a Chargerfile. Its name is the charger's charge point ID.
+The one-charger site created from a Chargerfile without a site file. Its name is the charger's charge point ID.
+
+**Stopped site**:
+A saved site with no running process. Its chargers are visible and can be started individually or together, even before their first boot.
+
+**Down site**:
+A site taken out of the charger inventory. Its saved state can be reused when the site is brought back.
+
+**Declared stopped**:
+A charger startup setting that leaves the charger off when its site starts. The charger can still be powered on individually.
 
 **EVSE**:
 A numbered part of a charger with one or more connectors. It delivers energy to one EV at a time.
@@ -47,7 +68,7 @@ _Avoid_: Script, test, playbook
 A reusable recipe that produces a scenario for the selected chargers and supplied parameters.
 
 **Scenario run**:
-One execution of a scenario against selected chargers in a single site.
+One execution of a scenario against selected chargers in a single site. The same run can be observed and cancelled from either interface.
 
 **Speed**:
 How many times faster than real time the EVs of a site charge. A scenario run inherits the site's speed unless given a speed of its own.
@@ -131,6 +152,20 @@ _Avoid_: Power curve, charging profile (an OCPP term for a limit the CSMS sets)
 **ID template**:
 The text in a site file from which the charge point IDs of an entry's chargers are made, such as `FAST-{n:03}`.
 _Avoid_: ID pattern (a pattern selects chargers in a command), naming scheme
+
+**Web UI**:
+Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI. Opening Plugyard from the Start menu or the applications opens it.
+_Avoid_: Desktop app (Plugyard has no window of its own), browser interface, dashboard
+
+**Preference**:
+A user's choice about how the Web UI looks, launches or pre-fills forms in one **Plugyard environment**. It never changes an existing charger or a default of the other CLI commands.
+_Avoid_: Setting (a value that changes how a charger is simulated), option, configuration
+
+**Browser session**:
+Permission for a browser tab to manage a Plugyard environment through the Web UI. Multiple tabs can have separate browser sessions while sharing the same running sites.
+
+**Plugyard environment**:
+The sites, chargers and saved state that one operating system user manages in a single Plugyard data directory.
 
 **API**:
 The HTTP interface through which a caller with no shell on the machine acts on chargers and reads them. It offers the actions and nothing more.

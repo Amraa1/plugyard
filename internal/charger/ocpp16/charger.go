@@ -83,10 +83,12 @@ type Charger struct {
 
 	mu         sync.Mutex
 	bootStatus string
-	conn       *ocppj.Conn // set while the CSMS has accepted the charger
-	csmsAddr   netip.Addr  // where the CSMS was last connected to
-	connectors []*connector
-	simulation core.Simulation
+	// bootRetryAt is empty unless the CSMS did not accept the charger.
+	bootRetryAt string
+	conn        *ocppj.Conn // set while the CSMS has accepted the charger
+	csmsAddr    netip.Addr  // where the CSMS was last connected to
+	connectors  []*connector
+	simulation  core.Simulation
 	// zero stands for the charger as a whole, which OCPP addresses as
 	// connector 0. It is reported only when it is not Available.
 	zero   *connector
@@ -356,7 +358,7 @@ func (c *Charger) session(ctx context.Context) (connected bool, err error) {
 	c.mu.Lock()
 	c.csmsAddr = conn.RemoteAddr()
 	c.simulation.Connection = Connecting
-	c.bootStatus = ""
+	c.bootStatus, c.bootRetryAt = "", ""
 	c.mu.Unlock()
 
 	c.event("connected to %s", c.url)
@@ -584,10 +586,15 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) (time.Duration, er
 		}
 
 		c.mu.Lock()
-		c.bootStatus = string(resp.Status)
-		c.mu.Unlock()
-
 		interval := time.Duration(resp.Interval) * time.Second
+		if interval <= 0 && resp.Status != v16.RegistrationAccepted {
+			interval = defaultBootRetryInterval
+		}
+		c.bootStatus, c.bootRetryAt = string(resp.Status), ""
+		if resp.Status != v16.RegistrationAccepted {
+			c.bootRetryAt = time.Now().Add(interval).UTC().Format(time.RFC3339)
+		}
+		c.mu.Unlock()
 
 		if resp.Status == v16.RegistrationAccepted {
 			c.event("accepted by the CSMS")
@@ -601,9 +608,6 @@ func (c *Charger) boot(ctx context.Context, conn *ocppj.Conn) (time.Duration, er
 
 		// Pending or Rejected: OCPP 1.6 has the charger stay quiet and ask
 		// again after the interval the CSMS gave.
-		if interval <= 0 {
-			interval = defaultBootRetryInterval
-		}
 		c.event("the CSMS answered BootNotification with %q; asking again in %s", resp.Status, interval)
 
 		select {

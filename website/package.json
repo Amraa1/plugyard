@@ -2,11 +2,15 @@
   "name": "plugyard-docs",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "astro dev",
     "check": "astro check",
     "build": "astro build",
+    "test": "node --test scripts/*.test.mjs",
+    "check-site": "node scripts/check-site.mjs",
     "preview": "astro preview"
   },
   "dependencies": {
@@ -16,6 +20,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
+    "parse5": "^8.1.1",
     "typescript": "^5.9.3"
   }
 }

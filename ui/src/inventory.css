@@ -1,0 +1,211 @@
+.inventory {
+  container-type: inline-size;
+  margin: 0 auto;
+  width: min(100%, 1320px);
+  padding: 28px clamp(16px, 3vw, 48px);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.inventory small,
+.labels,
+.down {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  display: block;
+}
+.toolbar,
+.site-title,
+.reading,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.toolbar {
+  margin-bottom: 20px;
+}
+.toolbar h1 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+  font-weight: 650;
+  margin-right: auto;
+}
+.split {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.site-index button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  font-weight: 550;
+}
+.site-index button:hover {
+  background: var(--accent);
+}
+.site-index button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--primary);
+}
+.site {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.site-title {
+  background: var(--muted);
+  padding: 15px 18px;
+}
+.site-title h2 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.counts {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.status {
+  font-size: 12px;
+  color: var(--warning);
+  font-weight: 550;
+  gap: 6px;
+}
+.status:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.unit {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 0.65fr 1.65fr 1.4fr;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.unit.labels {
+  font-size: 12px;
+  border: 0;
+  padding-block: 8px;
+}
+.selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.selectable .charger-line {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+.selectable .charger-line > button {
+  margin: 14px 0 0 20px;
+}
+.selectable .charger-line .unit {
+  border-top: 0;
+  padding-left: 10px;
+}
+.selectable .unit.labels {
+  padding-left: 46px;
+}
+.compact-label {
+  display: none;
+}
+.reading {
+  gap: 5px;
+  font-weight: 500;
+}
+:is(.inventory, .chargers, .charger-page) {
+  :is([data-state="online"], [data-state="running"], [data-state="idle"]) {
+    color: var(--primary);
+  }
+  [data-state="charging"] {
+    color: light-dark(#175cc4, #83baff);
+  }
+  :is([data-state="authorized"], [data-state="plugged"], [data-state="started"]) {
+    color: light-dark(#0b6b83, #7fd6ec);
+  }
+  [data-state="finished"] {
+    color: light-dark(#0b6e66, #6fdccf);
+  }
+  :is([data-state="offline"], [data-state="off"], [data-state="stopped"], [data-state="unavailable"]) {
+    color: var(--muted-foreground);
+  }
+  :is([data-state="connecting"], [data-state="Pending"], [data-state^="suspended"]) {
+    color: var(--warning);
+  }
+  :is([data-state="faulted"], [data-state="Rejected"], .fault) {
+    color: var(--destructive);
+  }
+}
+.unit a:hover,
+.chargers a.stretched:hover {
+  text-decoration: underline;
+}
+.unit a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.down {
+  padding: 16px 0;
+  font-size: 14px;
+  line-height: 2;
+}
+@container (max-width:820px) {
+  .split {
+    display: block;
+  }
+  .site-index {
+    display: flex;
+    overflow: auto;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .site-index button {
+    flex: none;
+    width: max-content;
+    max-width: 85%;
+  }
+  .counts {
+    width: 100%;
+  }
+}
+@container (max-width:680px) {
+  .compact-label {
+    display: inline;
+    color: var(--muted-foreground);
+  }
+  .unit.labels {
+    display: none;
+  }
+  .unit {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    padding: 14px;
+  }
+  .unit > div:last-child {
+    grid-column: 1/-1;
+  }
+  .site-title {
+    gap: 7px;
+    padding: 12px;
+  }
+  .toolbar small {
+    order: 3;
+    width: 100%;
+  }
+}

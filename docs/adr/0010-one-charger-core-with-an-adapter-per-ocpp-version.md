@@ -32,7 +32,7 @@ Each adapter reads the address someone types its own way, so that a 1.6 user nev
 
 - With no address, an action is for the whole charger.
 - `--connector N` on a 1.6 charger is the native connector N, and `--connector 0` is the whole charger. On a 2.0.1 charger it is connector N of the only EVSE.
-- `--evse N` works on every version. On 1.6 it means the same as `--connector N`, and it is not shown in 1.6 help. It is the address to use in a scenario or an API call meant for a site that mixes versions.
+- `--evse N` works on every version. On 1.6 it means the same as `--connector N`. The help is the same for every version, so it shows `--evse` too: a 2.0.1 charger with several EVSEs cannot be addressed without it. It is the address to use in a scenario or an API call meant for a site that mixes versions.
 - An address the version cannot express is refused with a message in that version's terms.
 
 Readings in text use the version's own words. Readings in JSON always give `evse` and `connector` as the core counts them, and put the version's own address and status beside them under `ocpp`, so that a script reads the same fields from every charger.

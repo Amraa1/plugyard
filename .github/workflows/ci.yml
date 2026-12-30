@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 permissions:
@@ -13,6 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  upgrade:
+    name: Upgrade published v1.2.0 to candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-ui
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify the published archive and exercise the updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=plugyard_linux_amd64.tar.gz
+          gh release download v1.2.0 --repo Amraa1/plugyard -p "$archive" -p checksums.txt -D "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && grep -E '  plugyard_linux_amd64\.tar\.gz$' checksums.txt | sha256sum -c - && tar -xzf "$archive" plugyard)
+          go build -ldflags '-X github.com/Amraa1/plugyard/internal/buildinfo.version=v1.3.0' -o "$RUNNER_TEMP/candidate" .
+          unset GH_TOKEN
+          PLUGYARD_PREVIOUS_BINARY="$RUNNER_TEMP/plugyard" PLUGYARD_CANDIDATE_BINARY="$RUNNER_TEMP/candidate" \
+            go test -count=1 -run '^TestPublishedUpgrade$' -v ./internal/cli
+
+  documentation-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-doc-links.mjs
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -22,6 +49,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/build-ui
 
       - uses: actions/setup-go@v5
         with:
@@ -43,6 +72,13 @@ jobs:
       - name: Run plugyard version
         run: ./plugyard version
 
+      - name: Check offline Web UI and browser sessions
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
+        working-directory: ui
+        run: |
+          npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+          npm test
+
   release-build:
     name: Release build
     runs-on: ubuntu-latest
@@ -51,9 +87,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/build-ui
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Install NSIS, which packs the Windows installers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
 
       # Builds the six release archives without publishing them, so that a
       # change that breaks the release is caught before a tag is pushed.
@@ -64,12 +105,61 @@ jobs:
 
       - name: Check the archives the install scripts and "plugyard update" expect
         run: |
-          for name in plugyard_linux_amd64.tar.gz plugyard_linux_arm64.tar.gz                       plugyard_darwin_amd64.tar.gz plugyard_darwin_arm64.tar.gz                       plugyard_windows_amd64.zip plugyard_windows_arm64.zip checksums.txt; do
+          for name in plugyard_linux_amd64.tar.gz plugyard_linux_arm64.tar.gz                       plugyard_darwin_amd64.tar.gz plugyard_darwin_arm64.tar.gz                       plugyard_windows_amd64.zip plugyard_windows_arm64.zip checksums.txt                       installer/plugyard_windows_amd64_setup.exe installer/plugyard_windows_arm64_setup.exe; do
             test -f "dist/$name" || { echo "dist/$name is missing"; ls dist; exit 1; }
           done
+          grep -q '  plugyard_windows_arm64_setup.exe$' dist/checksums.txt
 
       - name: Check install.sh
-        run: sh -n install.sh
+        run: |
+          sh -n install.sh
+          mkdir -p mirror/releases/latest/download mirror/releases/download/v9.9.9-beta.1 bin
+          cp dist/plugyard_linux_amd64.tar.gz dist/checksums.txt mirror/releases/download/v9.9.9-beta.1
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory mirror &
+          for _ in 1 2 3 4 5; do curl -fs http://127.0.0.1:8099/ >/dev/null && break; sleep 1; done
+          export PLUGYARD_RELEASES_URL=http://127.0.0.1:8099 PLUGYARD_INSTALL_DIR="$PWD/bin"
+          PLUGYARD_VERSION=v9.9.9-beta.1 sh install.sh
+          before="$(sha256sum bin/plugyard)"
+          if PLUGYARD_VERSION=v9.9.8 sh install.sh; then exit 1; fi
+          test "$(sha256sum bin/plugyard)" = "$before"
+          cp dist/plugyard_linux_amd64.tar.gz dist/checksums.txt mirror/releases/latest/download
+          sh install.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          retention-days: 3
+          path: |
+            dist/*.tar.gz
+            dist/installer/*_setup.exe
+
+  # Installs those files as a user does, on each system the release is for.
+  desktop:
+    name: Desktop installation (${{ matrix.runner }})
+    needs: release-build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64 }
+          - { runner: windows-11-arm, arch: arm64 }
+          - { runner: macos-15-intel, arch: amd64 }
+          - { runner: macos-latest, arch: arm64 }
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+      - name: Install, open, upgrade and remove
+        shell: bash
+        run: |
+          mkdir files && find release-files -type f -exec cp {} files/ \;
+          scripts/check-desktop.sh files ${{ matrix.arch }}
 
   image:
     name: Container image

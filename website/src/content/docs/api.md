@@ -1,5 +1,5 @@
 ---
-title: HTTP API
+title: HTTP API for simulated EV chargers
 description: Inspect and control Plugyard chargers over HTTP, create scoped API tokens, and read the OpenAPI document.
 ---
 

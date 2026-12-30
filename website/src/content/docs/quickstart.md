@@ -1,15 +1,29 @@
 ---
-title: Get started
-description: Connect three virtual OCPP 1.6J chargers to your CSMS, start a charging transaction, and inspect the messages in Plugyard.
+title: Test a CSMS without charging hardware
+description: Connect three simulated OCPP chargers to your CSMS from the command line, run a first charge, and read the messages. No charger or car needed.
 ---
 
-This walkthrough uses an OCPP 1.6J CSMS at `ws://localhost:9000/ocpp`. Register the charge point IDs `CP-1`, `CP-2`, and `CP-3` if your CSMS requires it, and have an RFID tag that it accepts.
+Plugyard plays the chargers and the cars. You bring the server that they talk to. This guide uses the command line. To click instead, follow [First charge in the Web UI](../web-ui/).
 
-If you're exploring without a CSMS, jump to the [example transaction](#example-transaction) to see what a successful run looks like.
+## What you need
+
+- A CSMS for OCPP 1.6J and its WebSocket address. The examples use `ws://localhost:9000/ocpp`.
+- The charge point IDs `CP-1`, `CP-2` and `CP-3` registered there, if it only accepts chargers it knows.
+- An RFID tag that it accepts. A test tag is only text, such as `04A1B2C3`.
+
+### If you have no CSMS
+
+[SteVe](https://github.com/steve-community/steve) is an open-source CSMS that you can run on your computer. Its README explains how to start it with Docker. With its default settings, chargers connect to:
+
+```text
+ws://localhost:8180/steve/websocket/CentralSystemService
+```
+
+Add the three charge points and an OCPP tag in its web pages before you continue. You can also read the [example transaction](#example-transaction) first, to see what a successful run looks like.
 
 ## Install Plugyard
 
-Download the archive for your system from the [latest release](https://github.com/Amraa1/plugyard/releases/latest), unpack it, and put the executable on your `PATH`. The release also provides checksums for the archives. [Installation options](https://github.com/Amraa1/plugyard#install)
+[Download Plugyard](../download/) for Windows, macOS or Linux, then open a new terminal and check that it is there.
 
 If you already have a 0.3.x site, read the [upgrade notes](https://github.com/Amraa1/plugyard/blob/main/CHANGELOG.md) before updating its files and restarting.
 
@@ -33,7 +47,7 @@ plugyard ps
 
 `init` writes three files. `Chargerfile` defines the charger model, `site.yaml` sets up the CSMS URL and charge point IDs, and `scenario.yaml` defines timed actions. Plugyard appends each charge point ID to the base URL. Here `CP-1` connects to `ws://localhost:9000/ocpp/CP-1`.
 
-If a charger stays `connecting`, check the WebSocket URL, registration, and the charger log with `plugyard logs CP-1 --tail 20`.
+The CSMS now sees three chargers. If a charger stays `connecting` or `offline`, check the WebSocket URL, registration, and the charger log with `plugyard logs CP-1 --tail 20`.
 
 For an OCPP 2.0.1 CSMS, follow the [OCPP 2.0.1 charger setup](../sites-and-chargers/ocpp-201/) before starting a site.
 
@@ -82,7 +96,9 @@ To run the 20-minute scenario in about 20 seconds, shut down the chargers with `
 
 The [Scenario YAML guide](../scenarios/) shows how to write your own scenario and lists the fields each action accepts.
 
-When you're finished, run `plugyard site down` from the site directory. To see the commands for keeping a site running or stopping one charger at a time, see the [CLI reference](../cli/).
+## Clean up
+
+Run `plugyard site down` from the site directory. It stops the chargers and keeps their data. Delete the `my-site` directory if you no longer need the files. To see the commands for keeping a site running or stopping one charger at a time, see the [CLI reference](../cli/).
 
 ## Troubleshoot the connection
 

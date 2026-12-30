@@ -132,7 +132,7 @@ func (c *Charger) authorize(ctx context.Context, conn *ocppj.Conn, token idToken
 		return err
 	}
 	if response.IDTokenInfo.Status != "Accepted" {
-		return fmt.Errorf("the CSMS refused the tag: %s", response.IDTokenInfo.Status)
+		return fmt.Errorf(core.TagRefusal+": %s", response.IDTokenInfo.Status)
 	}
 	return nil
 }

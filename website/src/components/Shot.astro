@@ -1,0 +1,10 @@
+---
+import { Image } from 'astro:assets';
+
+const { src, alt, caption, eager = false } = Astro.props;
+---
+
+<figure class="product-shot">
+  <Image {src} {alt} width={1440} widths={[640, 960, 1440]} sizes="(min-width: 72rem) 45rem, 95vw" loading={eager ? 'eager' : 'lazy'} />
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

@@ -3,6 +3,7 @@ package control_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -69,7 +70,7 @@ func startSite(t *testing.T, dataDir, name string, csms *csmstest.CSMS, ids ...s
 		csms.WaitForCalls(t, id, v16.ActionStatusNotification, 1)
 	}
 
-	server, err := control.Serve(dataDir, s, nil)
+	server, err := control.Serve(dataDir, s, nil, nil)
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -98,6 +99,57 @@ func discover(t *testing.T, dataDir string) []*control.Client {
 		}
 	})
 	return clients
+}
+
+func TestSubscribeReceivesPowerChanges(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	startSite(t, dir, "depot-north", csms, "N-1")
+
+	client, err := control.Probe(ctx, dir, "depot-north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+
+	results, err := client.Power(ctx, control.PowerRequest{ChargePointIDs: []string{"N-1"}, Op: control.OpStop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !results[0].OK {
+		t.Fatalf("Power = %+v", results)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report the power change")
+	}
+}
+
+func TestSubscribeReturnsBeforeAnyChange(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	startSite(t, dir, "depot-north", csms, "N-1")
+
+	client, err := control.Probe(ctx, dir, "depot-north")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	// Well under the stream's 15-second heartbeat: an idle site must not hold
+	// its subscribers until the first event.
+	subCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	subscription, err := client.Subscribe(subCtx)
+	if err != nil {
+		t.Fatalf("subscribing to an idle site: %v", err)
+	}
+	subscription.Close()
 }
 
 func TestDiscoverFindsRunningSites(t *testing.T) {
@@ -189,6 +241,50 @@ func TestExecRunsAnActionAndReportsEachCharger(t *testing.T) {
 	}
 	csms.WaitForCalls(t, "A", v16.ActionStartTransaction, 1)
 
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	results, err = client.Exec(ctx, control.ExecRequest{
+		ChargePointIDs: []string{"A"}, Action: control.ActionOffline, For: time.Hour,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("offline = %+v, %v", results, err)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report the outage")
+	}
+	states, err := client.Chargers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states[0].Connection != charger.Offline || !states[0].Connectors[0].TransactionRunning {
+		t.Fatalf("outage transaction state = %+v", states[0])
+	}
+	results, err = client.Exec(ctx, control.ExecRequest{
+		ChargePointIDs: []string{"A"}, Action: control.ActionOnline,
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("online = %+v, %v", results, err)
+	}
+	select {
+	case <-subscription.Changes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("control subscription did not report reconnect")
+	}
+	states, err = client.Chargers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states[0].Connectors[0].TransactionRunning {
+		t.Log("transaction remains active after reconnect")
+	} else {
+		t.Error("transaction ended during network recovery")
+	}
+
 	results, err = client.Exec(ctx, control.ExecRequest{
 		ChargePointIDs: []string{"A"}, Action: "dance", Connector: 1,
 	})
@@ -205,10 +301,50 @@ func TestServeRefusesASiteThatIsAlreadyRunning(t *testing.T) {
 	dir := shortTempDir(t)
 	startSite(t, dir, "depot", csms, "A")
 
-	_, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	_, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if !errors.Is(err, control.ErrAlreadyRunning) {
 		t.Errorf("second Serve returned %v, want ErrAlreadyRunning", err)
 	}
+}
+
+// The Web UI follows every site, so a site that stops still has a stream open.
+func TestClosingLeavesTheSocketOfTheNextProcess(t *testing.T) {
+	csms := csmstest.Start(t)
+	dir := shortTempDir(t)
+	first := startSite(t, dir, "depot", csms, "A")
+	client, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	subscription, err := client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+
+	start := time.Now()
+	closed := make(chan struct{})
+	go func() {
+		first.Close()
+		close(closed)
+	}()
+	var second *control.Server
+	for second == nil {
+		if second, err = control.Serve(dir, emptySite(t, "depot"), nil, nil); err != nil && !errors.Is(err, control.ErrAlreadyRunning) {
+			t.Fatal(err)
+		}
+	}
+	defer second.Close()
+	<-closed
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("an open stream held up the close for %s", took)
+	}
+	next, err := control.Probe(ctx, dir, "depot")
+	if err != nil {
+		t.Fatalf("the site that started next cannot be reached: %v", err)
+	}
+	next.Close()
 }
 
 func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
@@ -230,13 +366,50 @@ func TestSocketLeftByADeadProcessIsCleanedUp(t *testing.T) {
 	if err := os.WriteFile(stale, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	server, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	server, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if err != nil {
 		t.Fatalf("Serve over a dead socket: %v", err)
 	}
 	server.Close()
 	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Close left the socket file behind (Lstat: %v)", err)
+	}
+}
+
+// A busy computer can keep a running site from answering in time.
+func TestDiscoverKeepsTheSocketOfASlowSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	if clients := discover(t, dir); len(clients) != 0 {
+		t.Fatalf("Discover found %d sites that did not answer, want none", len(clients))
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("the socket of a running site is gone: %v", err)
+	}
+}
+
+func TestDiscoverRemovesTheSocketOfACrashedSite(t *testing.T) {
+	dir := shortTempDir(t)
+	path := control.SocketPath(dir, "depot")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	listener.Close()
+
+	if _, err := control.Probe(ctx, dir, "depot"); !control.NobodyListens(err) {
+		t.Errorf("a probe of the dead socket says %v, want that nobody listens", err)
+	}
+	discover(t, dir)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the dead socket file is still there (Lstat: %v)", err)
 	}
 }
 
@@ -257,8 +430,26 @@ func TestSocketPathIsShortAndStable(t *testing.T) {
 func TestServeExplainsADataDirectoryPathThatIsTooLong(t *testing.T) {
 	dir := shortTempDir(t) + "/" + strings.Repeat("deep/", 30)
 
-	_, err := control.Serve(dir, emptySite(t, "depot"), nil)
+	_, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "too long for a socket") || !strings.Contains(err.Error(), "PLUGYARD_DATA_DIR") {
 		t.Errorf("Serve returned %v, want an explanation that names PLUGYARD_DATA_DIR", err)
+	}
+}
+
+func TestASiteOfAnOlderVersionCannotRunScenarios(t *testing.T) {
+	dir := shortTempDir(t)
+	server, err := control.Serve(dir, emptySite(t, "depot"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client, err := control.Probe(t.Context(), dir, "depot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_, err = client.StartRun(t.Context(), control.RunRequest{Scenario: "morning", Speed: 1})
+	if !errors.Is(err, control.ErrRunsUnsupported) || !strings.Contains(err.Error(), "site \"depot\"") || !strings.Contains(err.Error(), "stop it and start it again") {
+		t.Errorf("starting a run on an older site: %v", err)
 	}
 }

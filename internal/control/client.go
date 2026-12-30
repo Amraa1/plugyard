@@ -1,9 +1,11 @@
 package control
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -24,6 +27,70 @@ type Client struct {
 	// Info describes the site behind the socket.
 	Info Info
 	http *http.Client
+}
+
+// Subscription follows control-channel changes for one running site.
+type Subscription struct {
+	Changes <-chan struct{}
+	cancel  context.CancelFunc
+	body    io.ReadCloser
+}
+
+// Subscribe opens a control-channel event stream for this running site. The
+// site must start it as fast as it answers a probe.
+func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
+	subCtx, cancel := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(subCtx, http.MethodGet, "http://plugyard/v1/events", nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	late := time.AfterFunc(probeTimeout, cancel)
+	response, err := c.http.Do(req)
+	if err != nil {
+		late.Stop()
+		cancel()
+		return nil, err
+	}
+	if !late.Stop() {
+		response.Body.Close()
+		return nil, context.DeadlineExceeded
+	}
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		cancel()
+		return nil, fmt.Errorf("site returned %s", response.Status)
+	}
+	changes := make(chan struct{}, 1)
+	subscription := &Subscription{Changes: changes, cancel: cancel, body: response.Body}
+	go func() {
+		defer close(changes)
+		defer response.Body.Close()
+		scanner := bufio.NewScanner(response.Body)
+		event := ""
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
+			}
+			if line == "" {
+				if event == "changed" {
+					select {
+					case changes <- struct{}{}:
+					default:
+					}
+				}
+				event = ""
+			}
+		}
+	}()
+	return subscription, nil
+}
+
+// Close stops following control-channel changes.
+func (s *Subscription) Close() {
+	s.cancel()
+	_ = s.body.Close()
 }
 
 func newHTTPClient(path string) *http.Client {
@@ -50,6 +117,26 @@ func probe(ctx context.Context, path string) (*Client, error) {
 	return c, nil
 }
 
+// NobodyListens reports whether a probe failed because no process is behind the
+// socket file. A process that is only slow to answer still needs its file: it
+// cannot be reached again without it.
+func NobodyListens(err error) bool {
+	// Windows has its own number for a refused connection, WSAECONNREFUSED,
+	// which syscall.ECONNREFUSED does not match.
+	const refusedOnWindows = syscall.Errno(10061)
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, refusedOnWindows) || errors.Is(err, syscall.ENOTSOCK)
+}
+
+// VersionError identifies a site speaking a different control protocol.
+type VersionError struct {
+	Site     string
+	Protocol int
+}
+
+func (e *VersionError) Error() string {
+	return fmt.Sprintf("site %q is run by a different version of plugyard; use that version to control it", e.Site)
+}
+
 // Discover returns a client for every site running under dataDir, sorted by
 // site name. Sockets left behind by processes that died are removed.
 func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
@@ -59,22 +146,32 @@ func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
 	}
 
 	var clients []*Client
+	defer func() {
+		for _, c := range clients {
+			c.Close()
+		}
+	}()
 	for _, path := range paths {
 		c, err := probe(ctx, path)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			_ = os.Remove(path)
+			if NobodyListens(err) {
+				_ = os.Remove(path)
+			}
 			continue
 		}
 		if c.Info.Protocol != ProtocolVersion {
-			return nil, fmt.Errorf("site %q is run by a different version of plugyard; use that version to control it", c.Info.Site)
+			c.Close()
+			return nil, &VersionError{Site: c.Info.Site, Protocol: c.Info.Protocol}
 		}
 		clients = append(clients, c)
 	}
 	sort.Slice(clients, func(i, j int) bool { return clients[i].Info.Site < clients[j].Info.Site })
-	return clients, nil
+	result := clients
+	clients = nil
+	return result, nil
 }
 
 // Chargers returns the state of every charger in the site.
@@ -146,6 +243,11 @@ func Probe(ctx context.Context, dataDir, siteName string) (*Client, error) {
 	return probe(ctx, SocketPath(dataDir, siteName))
 }
 
+// ProbePath returns a client for a running site's known control socket path.
+func ProbePath(ctx context.Context, path string) (*Client, error) {
+	return probe(ctx, path)
+}
+
 // Close releases the client's connection.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
@@ -179,4 +281,26 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 		return fmt.Errorf("the site answered %s: %s", resp.Status, strings.TrimSpace(string(text)))
 	}
 	return json.NewDecoder(resp.Body).Decode(result)
+}
+
+// Observe reads one matching site's control channel without cleaning up a failed socket.
+func Observe(ctx context.Context, path string) (Info, []ChargerState, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	c, err := probe(ctx, path)
+	if err != nil {
+		return Info{}, nil, err
+	}
+	defer c.Close()
+	if c.Info.Site == "" || SocketPath(filepath.Dir(path), c.Info.Site) != path {
+		return Info{}, nil, fmt.Errorf("unexpected site identity")
+	}
+	if c.Info.Protocol != ProtocolVersion {
+		return c.Info, nil, &VersionError{Site: c.Info.Site, Protocol: c.Info.Protocol}
+	}
+	rows, err := c.Chargers(ctx)
+	if err == nil && len(rows) != c.Info.Chargers {
+		err = fmt.Errorf("incomplete inventory")
+	}
+	return c.Info, rows, err
 }

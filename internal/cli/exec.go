@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/control"
 	"github.com/Amraa1/plugyard/internal/ev"
 	"github.com/Amraa1/plugyard/internal/model"
+	"github.com/Amraa1/plugyard/internal/operations"
 )
 
 func newExec() *cobra.Command {
@@ -58,13 +58,15 @@ func newExec() *cobra.Command {
 			"  fail <step>         Make the next firmware download or installation, or the next\n" +
 			"                      diagnostics upload, fail: " + strings.Join(charger.Failures, ", ") + "\n\n" +
 			"Fault kinds: " + charger.FaultKinds() + ". OCPP 1.6 error codes also work.\n\n" +
-			"Driver actions use the sole EVSE or require a connector number.\n" +
+			"Driver actions use the sole EVSE, or require --evse or --connector. An OCPP 2.0.1\n" +
+			"charger with several EVSEs requires --evse.\n" +
 			"Without an address, fault and clear act on the whole charger. -n 0 also means the\n" +
 			"charger as a whole. While offline the charger queues what it has to tell the\n" +
 			"CSMS, and sends it in order once it is back.",
 		Example: "  plugyard exec CP-1 plug --soc 30% --battery 82kWh\n" +
 			"  plugyard exec CP-1 tap 04A1B2C3\n" +
 			"  plugyard exec 'FAST-*' unplug -n 2\n" +
+			"  plugyard exec CP-1 plug --evse 2\n" +
 			"  plugyard exec CP-1 fault ground-failure\n" +
 			"  plugyard exec CP-1 fault over-current -n 2 --info \"phase L2\"\n" +
 			"  plugyard exec CP-1 clear\n" +
@@ -77,7 +79,7 @@ func newExec() *cobra.Command {
 				return err
 			}
 			pattern, action, rest := args[0], args[1], args[2:]
-			if err := checkPattern(pattern); err != nil {
+			if err := operations.CheckPattern(pattern); err != nil {
 				return err
 			}
 			if err := control.CheckAddress(action, givenInt(cmd, "evse", evse), givenInt(cmd, "connector", connector)); err != nil {
@@ -175,11 +177,11 @@ func newExec() *cobra.Command {
 				return &UsageError{Err: errors.New("--ev, --battery, --soc, --max-power, --target-soc and --curve only apply to plug")}
 			}
 
-			w, err := loadWorld(cmd.Context(), siteName)
+			w, err := operations.Open(cmd.Context(), siteName)
 			if err != nil {
 				return err
 			}
-			defer w.close()
+			defer w.Close()
 
 			results, err := execOn(cmd.Context(), w, pattern, req)
 			if err != nil {
@@ -210,9 +212,8 @@ func newExec() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 0, "connector number")
-	flags.IntVar(&evse, "evse", 0, "EVSE number")
-	_ = flags.MarkHidden("evse")
+	flags.IntVarP(&connector, "connector", "n", 0, "connector number, within the EVSE when --evse is given")
+	flags.IntVar(&evse, "evse", 0, "EVSE number; an OCPP 2.0.1 charger with several EVSEs needs it")
 	flags.StringVarP(&siteName, "site", "s", "", "only act on chargers of this site")
 	flags.StringVar(&battery, "battery", "", "plug: battery capacity, such as 60kWh (default 60kWh)")
 	flags.StringVar(&soc, "soc", "", "plug: starting state of charge, such as 20% (default 20%)")
@@ -237,57 +238,9 @@ func givenInt(cmd *cobra.Command, flag string, value int) *int {
 	return nil
 }
 
-// execOn runs an action on the running chargers a charger argument names,
-// and returns one result per charger, sorted by charge point ID. An error
-// means the action ran nowhere.
-func execOn(ctx context.Context, w *world, pattern string, req control.ExecRequest) ([]control.ExecResult, error) {
-	// Actions need a charger that is powered on.
-	matched, err := w.match(pattern, func(t target) bool { return t.state.Powered })
-	if err != nil {
-		return nil, err
-	}
-	if len(matched) == 0 {
-		if stopped, _ := w.match(pattern, nil); len(stopped) > 0 && !isPattern(pattern) {
-			return nil, &matchError{kind: matchStopped, text: fmt.Sprintf("charger %q is stopped; start it with \"plugyard start %s\"", pattern, pattern)}
-		}
-		return nil, &matchError{kind: matchNone, text: fmt.Sprintf("no running charger matches %q", pattern)}
-	}
-
-	// Work out which chargers the argument names, site by site.
-	type group struct {
-		client *control.Client
-		ids    []string
-	}
-	var targets []*group
-	bySite := map[string]*group{}
-	for _, t := range matched {
-		g := bySite[t.state.Site]
-		if g == nil {
-			g = &group{client: t.client}
-			bySite[t.state.Site] = g
-			targets = append(targets, g)
-		}
-		g.ids = append(g.ids, t.state.ChargePointID)
-	}
-
-	var results []control.ExecResult
-	for _, t := range targets {
-		req.ChargePointIDs = t.ids
-		got, err := t.client.Exec(ctx, req)
-		if err != nil {
-			// The whole site failed to answer: every charger in it
-			// gets the reason.
-			for _, id := range t.ids {
-				got = append(got, control.ExecResult{
-					ChargePointID: id,
-					Message:       fmt.Sprintf("site %q did not answer: %v", t.client.Info.Site, err),
-				})
-			}
-		}
-		results = append(results, got...)
-	}
-	sort.SliceStable(results, func(i, j int) bool { return results[i].ChargePointID < results[j].ChargePointID })
-	return results, nil
+func execOn(ctx context.Context, w *operations.Session, pattern string, req control.ExecRequest) ([]control.ExecResult, error) {
+	results, err := w.Exec(ctx, operations.Selection{Patterns: []string{pattern}}, req)
+	return replies(results), err
 }
 
 func parseEVFlags(battery, soc, maxPower, targetSoC, curve string) (ev.Overrides, error) {

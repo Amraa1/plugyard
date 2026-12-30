@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -193,9 +194,14 @@ func expectFirmware201(t *testing.T, record *transferCSMS201, id int, statuses .
 }
 
 func TestOCPP201FirmwareUpdate(t *testing.T) {
-	saved := make(chan string, 32)
+	// Save must not block: the charger saves on every retry while the CSMS
+	// still holds its old connection.
+	saved := make(chan struct{})
+	var once sync.Once
 	server, record, running := startTransfers201(t, charger.Config{Save: func(state charger.State) error {
-		saved <- state.Firmware
+		if state.Firmware == "fw-2.4.1" {
+			once.Do(func() { close(saved) })
+		}
 		return nil
 	}})
 	response := response201(t, func(reply func(*firmware.UpdateFirmwareResponse, error)) error {
@@ -212,8 +218,7 @@ func TestOCPP201FirmwareUpdate(t *testing.T) {
 		t.Fatalf("firmware boot = %+v", boot)
 	}
 	expectFirmware201(t, record, 0, "Installed")
-	for receive201(t, saved) != "fw-2.4.1" {
-	}
+	receive201(t, saved)
 	if !running.log.has(charger.MessageSent, `"reason":"FirmwareUpdate"`) {
 		t.Fatal("the charger did not send its firmware boot")
 	}

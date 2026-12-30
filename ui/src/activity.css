@@ -1,0 +1,26 @@
+.monitor { display: grid; gap: 12px; margin-bottom: 24px; }
+.monitor[data-stale] .tiles { opacity: 0.55; }
+.monitor > p { color: var(--warning); }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tile { border: 1px solid var(--border); border-radius: 12px; min-width: 0; padding: 14px 16px; position: relative; }
+.tile > span { color: var(--muted-foreground); font-size: 13px; }
+.tile > strong { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; }
+.tile:nth-child(n + 5) { grid-column: span 2; }
+.trend { margin-top: 8px; }
+.trend svg { display: block; height: 44px; overflow: visible; width: 100%; }
+.trend .fill { fill: var(--primary); opacity: 0.12; }
+.trend .line { fill: none; stroke: var(--primary); stroke-linejoin: round; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trend .base { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.trend .cursor { stroke: var(--muted-foreground); vector-effect: non-scaling-stroke; }
+.trend small { font-variant-numeric: tabular-nums; margin-top: 4px; }
+.failures { border: 1px solid var(--border); border-radius: 12px; }
+.failures > summary { padding: 10px 16px; }
+.failures ul { border-top: 1px solid var(--border); max-height: 220px; overflow: auto; }
+.failures li { display: grid; font-size: 13px; gap: 4px 14px; grid-template-columns: auto minmax(90px, auto) minmax(0, 1fr); padding: 7px 16px; }
+.failures li a { text-decoration: underline; text-underline-offset: 2px; }
+.failures time { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+@container (max-width: 700px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .failures li { grid-template-columns: auto minmax(0, 1fr); }
+  .failures li span { grid-column: 1 / -1; }
+}
