@@ -13,6 +13,7 @@ export const terms = {
   runPassword: "plugyard run --password",
   exampleID: "CP-1",
   help: "plugyard --help",
+  dataDir: "PLUGYARD_DATA_DIR",
   ocpp: "OCPP",
   ws: "ws://",
   wss: "wss://",

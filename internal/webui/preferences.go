@@ -13,6 +13,10 @@ import (
 type Preferences struct {
 	Store               *preferences.Store
 	Port, PreferredPort int
+	// Quit stops the Web UI alone. SignIn is nil where launching at sign-in is
+	// not offered.
+	Quit   func()
+	SignIn SignIn
 
 	mu   sync.Mutex
 	tabs map[chan struct{}]struct{}

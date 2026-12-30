@@ -19,8 +19,12 @@ type launch struct {
 
 // LaunchFile returns a file URL the CLI can open or print without putting a
 // credential in process arguments or terminal output. Only the launching user
-// can read the file. Fragments never reach the HTTP request line.
-func (s *Server) LaunchFile() (string, error) {
+// can read the file. Fragments never reach the HTTP request line. The page is
+// the path of one of the pages, and the Overview when empty.
+func (s *Server) LaunchFile(page string) (string, error) {
+	if !pages["/"+page] {
+		return "", fmt.Errorf("the Web UI has no page %q", page)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -36,7 +40,7 @@ func (s *Server) LaunchFile() (string, error) {
 		return "", err
 	}
 	token := rand.Text()
-	_, err = fmt.Fprintf(f, `<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=%s"><title>Opening Plugyard</title>`, html.EscapeString(s.URL()+"#launch="+token))
+	_, err = fmt.Fprintf(f, `<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=%s"><title>Opening Plugyard</title>`, html.EscapeString(s.URL()+page+"#launch="+token))
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
