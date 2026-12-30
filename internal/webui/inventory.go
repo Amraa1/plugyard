@@ -55,6 +55,7 @@ func Management(prefs *Preferences) http.Handler {
 	mux.HandleFunc("POST /_ui/models/import", live.files.serveImportModel)
 	mux.HandleFunc("POST /_ui/models/export", live.files.serveExportModel)
 	mux.HandleFunc("GET /_ui/presets", servePresets)
+	mux.HandleFunc("GET /_ui/chargers/settings", live.serveSettings)
 	mux.HandleFunc("POST /_ui/chargers", live.serveCreate)
 	mux.HandleFunc("POST /_ui/chargers/preview", live.servePreview)
 	mux.HandleFunc("POST /_ui/sites/preview", serveSitePreview)
@@ -87,6 +88,9 @@ func Management(prefs *Preferences) http.Handler {
 	if prefs != nil {
 		mux.HandleFunc("GET /_ui/preferences", prefs.serveRead)
 		mux.HandleFunc("PATCH /_ui/preferences", prefs.serveSave)
+		mux.HandleFunc("GET /_ui/app", prefs.serveApp)
+		mux.HandleFunc("PUT /_ui/app/sign-in", prefs.serveSignIn)
+		mux.HandleFunc("POST /_ui/app/quit", prefs.serveQuit)
 	}
 	return &inventoryManagement{Handler: mux, live: live}
 }

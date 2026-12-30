@@ -5,8 +5,9 @@
 # It goes into %LOCALAPPDATA%\Programs\plugyard unless PLUGYARD_INSTALL_DIR
 # names another folder, and that folder is added to your PATH unless
 # PLUGYARD_NO_MODIFY_PATH is set. PLUGYARD_VERSION names another release than
-# the latest stable one, such as v1.3.0-beta.1. PLUGYARD_RELEASES_URL names
-# another copy of the releases, such as a mirror.
+# the latest stable one, such as v1.3.0-beta.1. PLUGYARD_NO_DESKTOP leaves your
+# Start menu as it is. PLUGYARD_RELEASES_URL names another copy of the
+# releases, such as a mirror.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -72,6 +73,11 @@ try {
     Write-Host "Installed plugyard $version in $dir"
     if (-not $onPath) {
         Write-Host "$dir was added to your PATH. Terminals you open from now on will find plugyard."
+    }
+    # Releases before v1.3.0 have no launcher, and the program works without one.
+    if (-not $env:PLUGYARD_NO_DESKTOP) {
+        try { & $exe desktop add 2>$null } catch { }
+        $global:LASTEXITCODE = 0
     }
     Write-Host 'Try it: plugyard init my-site'
 }

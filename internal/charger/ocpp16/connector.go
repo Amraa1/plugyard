@@ -101,7 +101,7 @@ func (c *Charger) Snapshot() Snapshot {
 		ChargePointID: c.cfg.ID,
 		Connection:    c.simulation.Connection,
 		Fault:         c.zero.Fault, Unavailable: c.zero.Inoperative,
-		OCPP:             ChargerOCPP{Version: c.cfg.Model.OCPPVersion(), BootStatus: c.bootStatus},
+		OCPP:             ChargerOCPP{Version: c.cfg.Model.OCPPVersion(), BootStatus: c.bootStatus, BootRetryAt: c.bootRetryAt},
 		Connectors:       make([]ConnectorSnapshot, 0, len(c.connectors)),
 		MessagesSent:     c.sent.Load(),
 		MessagesReceived: c.received.Load(),

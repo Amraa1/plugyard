@@ -17,6 +17,10 @@ import (
 // plugyard to report that its site is running.
 const DetachTimeout = 30 * time.Second
 
+// Executable is the program that background processes run. An installer sets
+// it to the program that it installed.
+var Executable = os.Executable
+
 // StartBackground starts a background copy of plugyard that runs a site
 // from its saved state, and waits until it answers.
 func StartBackground(ctx context.Context, dir, siteName string) (control.Info, error) {
@@ -38,7 +42,7 @@ func StartBackground(ctx context.Context, dir, siteName string) (control.Info, e
 	defer logFile.Close()
 	before := int64(0)
 
-	exe, err := os.Executable()
+	exe, err := Executable()
 	if err != nil {
 		return none, err
 	}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import {
   Boxes, CircleHelp, EvCharger, FolderOpen, LayoutGrid, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Route, ScrollText, Search, SlidersHorizontal, Sun, Terminal, Timer, X,
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { useActivity } from "./activity"
 import { ChargerArt } from "./charger-art"
 import { ChargersPage, useChargerList } from "./chargers"
-import { CreatePage } from "./create"
+import { CreatePage, type Values } from "./create"
 import { CreateSitePage } from "./create-site"
 import { ChargerPage } from "./details"
 import { FilesPage } from "./files"
@@ -123,22 +123,37 @@ function Welcome({ connected, navigate }: { connected: boolean; navigate?: (to: 
   )
 }
 
+function Quit() {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center px-5 pb-20 text-center">
+      <ChargerArt />
+      <h1 ref={heading} tabIndex={-1} className="mt-4 text-3xl font-semibold tracking-tight outline-none">{text.quit}</h1>
+      <p className="mt-3 max-w-lg text-sm text-muted-foreground sm:text-base">
+        <Rich text={format(text.quitNext, { product: terms.product, command: "{command}" })} values={{ command: <code>{terms.ui}</code> }} />
+      </p>
+    </main>
+  )
+}
+
 function App({ connected, initial }: { connected: boolean; initial?: Snapshot }) {
   const { address: page, navigate } = usePage()
   const [menu, setMenu] = useState(false)
   const [expired, setExpired] = useState(false)
+  const [quit, setQuit] = useState(false)
   const [portNotice, setPortNotice] = useState(true)
   const [damageNotice, setDamageNotice] = useState(true)
   const expire = useCallback(() => setExpired(true), [])
   const preferences = usePreferences(connected, initial, expire)
   const inventory = useInventory(connected, expire)
-  const activity = useActivity(connected && !expired, expire)
+  const activity = useActivity(connected && !expired && !quit, expire)
   const list = useChargerList()
   const palette = usePalette(connected && !expired)
   const lifecycle = useLifecycle({
     sites: inventory.snapshot?.sites ?? [], refresh: inventory.refresh, expire, setReport: inventory.setReport,
   })
-  useLive(connected && !expired, {
+  useLive(connected && !expired && !quit, {
     onEvent(event, data) {
       if (event === "preferences") preferences.accept(data as Snapshot)
       else inventory.receive(event, data)
@@ -148,9 +163,17 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   })
 
   const [guide, setGuide] = useState<GuideState>(noGuide)
+  // The settings that the form corrects, and the page that they came from.
+  const [correcting, setCorrecting] = useState<{ values: Values; back: Address }>()
+  const correct = (values: Values) => {
+    setCorrecting({ values, back: page })
+    navigate("create")
+  }
   // Creating belongs to the guide only while that page is open.
   useEffect(() => {
-    if (page !== "create") setGuide((previous) => (previous.creating ? { ...previous, creating: undefined } : previous))
+    if (page === "create") return
+    setGuide((previous) => (previous.creating ? { ...previous, creating: undefined } : previous))
+    setCorrecting(undefined)
   }, [page])
 
   const title = typeof page === "string" ? messages.pages[page] : format(messages.details.title, page)
@@ -174,27 +197,28 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   else if (page === "preferences") {
     // Stays after the session expires, so unsaved edits can still be copied.
     content = snapshot
-      ? <PreferencesPage state={preferences} saved={snapshot.values} />
+      ? <PreferencesPage state={preferences} saved={snapshot.values} onQuit={() => setQuit(true)} onExpired={expire} />
       : <div className="page"><h1>{title}</h1></div>
   } else if (page === "create") {
     content = (
-      <CreatePage defaults={snapshot?.values} corrected={guide.creating === "correct" ? guide.values : undefined}
-        onExpired={expire} onCancel={() => navigate(guide.creating ? "guide" : "overview")}
-        other={!guide.creating && (
+      <CreatePage defaults={snapshot?.values} corrected={correcting?.values} guided={guide.creating}
+        onExpired={expire} onCancel={() => navigate(correcting?.back ?? (guide.creating ? "guide" : "overview"))}
+        other={!guide.creating && !correcting && (
           <>{messages.site.several} <PageLink page="site" navigate={navigate} className="underline underline-offset-2">{messages.pages.site}</PageLink></>
         )}
-        onCreated={(ref, report, site, values) => {
+        onCreated={(ref, report, site) => {
           inventory.select(ref)
           inventory.setReport(report)
           void inventory.refresh()
           // A standalone charger has a site of its own name.
-          if (guide.creating) setGuide({ charger: { site, id: site }, values })
-          navigate(guide.creating ? "guide" : "overview")
+          const made = { site, id: site }
+          if (guide.creating || (correcting && guide.charger?.site === correcting.values.id)) setGuide({ charger: made })
+          navigate(guide.creating || correcting?.back === "guide" ? "guide" : typeof correcting?.back === "object" ? made : correcting?.back ?? "overview")
         }} />
     )
   } else if (expired) content = null
   else if (typeof page === "object") {
-    content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+    content = <ChargerPage key={title} charger={page} state={inventory} onCorrect={correct} navigate={navigate} />
   } else if (page === "site") {
     content = (
       <CreateSitePage defaults={snapshot?.values} files={<PageLink page="files" navigate={navigate} className="underline underline-offset-2">{messages.pages.files}</PageLink>} onExpired={expire} onCancel={() => navigate("overview")}
@@ -208,7 +232,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     )
   } else if (page === "guide") {
     content = (
-      <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} navigate={navigate}
+      <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} onCorrect={correct} navigate={navigate}
         onDismiss={() => {
           if (preferences.guide !== "dismissed") void preferences.choose({ guide: "dismissed" })
         }} />
@@ -224,13 +248,14 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   } else if (page === "logs") content = <LogsPage state={inventory} />
   else if (page === "chargers") {
     content = (
-      <ChargersPage state={inventory} list={list} navigate={navigate} view={preferences.chargerView}
+      <ChargersPage state={inventory} list={list} onCorrect={correct} navigate={navigate} view={preferences.chargerView}
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
     content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected navigate={navigate} /></Inventory>
   }
 
+  if (quit) return <Quit />
   return (
     <div className="flex min-h-dvh">
       <a href="#content" className="skip" onClick={(event) => {

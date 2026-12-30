@@ -187,7 +187,7 @@ func startAPIBackground(cmd *cobra.Command, dir string, args []string) (api.Info
 	}
 	defer outFile.Close()
 
-	exe, err := os.Executable()
+	exe, err := operations.Executable()
 	if err != nil {
 		return none, err
 	}

@@ -29,6 +29,8 @@ curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | s
 
 Either one downloads the latest release for your system, checks it against the release's checksums, and puts `plugyard` in your user folder: `%LOCALAPPDATA%\Programs\plugyard` on Windows (added to your PATH), `~/.local/bin` elsewhere. No administrator rights are needed. Open a new terminal afterwards and run `plugyard version`, which prints the version you have.
 
+From v1.3.0, Plugyard is also in your applications: in the Start menu on Windows, in `~/Applications` on macOS and in the menu of a Linux desktop. It opens the Web UI without a terminal. `plugyard desktop remove` takes it away, and `plugyard desktop add` brings it back.
+
 #### Try a pre-release
 
 Name the version with `PLUGYARD_VERSION`. This works for `v1.3.0-beta.1` and later, with the script of the same version. Give the pre-release its own data folder, so that your saved chargers stay as they are.
@@ -50,11 +52,12 @@ The data folder applies to that terminal only. To return to the stable release, 
 
 Other ways:
 
+- **With the Windows installer**, from v1.3.0: download `plugyard_windows_amd64_setup.exe`, or `plugyard_windows_arm64_setup.exe` for an ARM computer, from the [releases page](https://github.com/Amraa1/plugyard/releases). It also updates an earlier version.
 - **With Go 1.26 or newer:** `go install github.com/Amraa1/plugyard@latest`
 - **With Docker:** `docker pull amraa1/plugyard`, see [In a container](#in-a-container)
 - **By hand:** download the archive for your system from the [releases page](https://github.com/Amraa1/plugyard/releases/latest), unpack it, and put `plugyard` somewhere on your PATH. Builds exist for Windows, Linux and macOS, each for x86-64 and ARM64.
 
-The programs are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
+The programs and installers are not code-signed. If you download one by hand, Windows SmartScreen may say it is unrecognized (choose "More info", then "Run anyway"), and macOS may refuse to open it until you run `xattr -d com.apple.quarantine ./plugyard`. The install scripts and `go install` do not trigger these warnings.
 
 ### Web UI
 
@@ -75,7 +78,7 @@ plugyard update             # install it
 
 `plugyard update` replaces the program with the latest release, after checking the download against its checksums. Your saved chargers and logs are kept. If you installed with `go install`, run that command again instead.
 
-Sites and the API that are running are restarted on the new version, because a site started by one version cannot be controlled by another. `plugyard update` says which ones and asks first; `--yes` answers in advance. Transactions that are running end with `StopTransaction`, and the chargers boot again, as real chargers would after a restart.
+Sites, the API and the Web UI that are running are restarted on the new version, because a site started by one version cannot be controlled by another. `plugyard update` says which ones and asks first; `--yes` answers in advance. Transactions that are running end with `StopTransaction`, and the chargers boot again, as real chargers would after a restart.
 
 **Upgrading from v1.2.0 on Linux:** Finish active transactions, stop running sites with `plugyard site stop -s <site>` and stop the API if running before updating. Restart only what was running. If the update already installed the new version but reports a missing `.old` executable, check `plugyard version` and run `plugyard site start -s <site>` for each affected site.
 
@@ -89,9 +92,10 @@ It shows what it is about to remove, with the full paths, and asks first:
 
 - the program, and its folder when that folder is plugyard's own;
 - on Windows, the entry the install script added to your PATH;
-- your saved chargers and logs. `--keep-data` leaves these, for when you plan to install again.
+- the entry in your applications, and opening at sign-in;
+- your saved chargers, logs and preferences. `--keep-data` leaves these, for when you plan to install again.
 
-Sites and the API that are running are stopped first, and the question names them. `--yes` skips the question, for scripts. Files that `plugyard init` wrote in your own folders are yours and stay.
+Sites, the API and the Web UI that are running are stopped first, and the question names them. `--yes` skips the question, for scripts. Files that `plugyard init` wrote in your own folders are yours and stay.
 
 ## Quick start
 

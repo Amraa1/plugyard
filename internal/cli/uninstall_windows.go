@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -14,9 +15,11 @@ import (
 )
 
 const (
-	userEnvironmentKey = "Environment"
-	userPathValue      = "Path"
+	userPathValue = "Path"
 )
+
+// userEnvironmentKey is a variable so that tests leave the real PATH alone.
+var userEnvironmentKey = "Environment"
 
 // userPath reads the PATH the user has set for their account, as it is
 // stored: with its %VARIABLES% not filled in.
@@ -51,15 +54,37 @@ func removeFromUserPath(dir string) error {
 	if !found {
 		return nil
 	}
-	key, err := registry.OpenKey(registry.CURRENT_USER, userEnvironmentKey, registry.SET_VALUE)
+	return setUserPath(rest, valueType)
+}
+
+// addToUserPath puts a folder at the end of the user's PATH, once.
+func addToUserPath(dir string) error {
+	value, valueType, err := userPath()
+	if errors.Is(err, registry.ErrNotExist) {
+		valueType, err = registry.EXPAND_SZ, nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, found := withoutPathEntry(value, dir, ";"); found {
+		return nil
+	}
+	if value != "" && !strings.HasSuffix(value, ";") {
+		value += ";"
+	}
+	return setUserPath(value+dir, valueType)
+}
+
+func setUserPath(value string, valueType uint32) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, userEnvironmentKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer key.Close()
 	if valueType == registry.EXPAND_SZ {
-		err = key.SetExpandStringValue(userPathValue, rest)
+		err = key.SetExpandStringValue(userPathValue, value)
 	} else {
-		err = key.SetStringValue(userPathValue, rest)
+		err = key.SetStringValue(userPathValue, value)
 	}
 	if err != nil {
 		return err
@@ -94,8 +119,9 @@ func removeProgram(exe string, withFolder bool) (finish func() string, err error
 	}
 
 	return func() string {
-		// ping is the wait that works without a console.
-		script := fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & del /f /q "%s"`, old)
+		// ping is the wait that works without a console. The window of an
+		// uninstall can stay open for a while, so try for ten minutes.
+		script := fmt.Sprintf(`for /l %%i in (1,1,300) do @if exist "%s" (ping -n 3 127.0.0.1 >nul & del /f /q "%s" 2>nul)`, old, old)
 		if withFolder {
 			// rmdir without /s removes a folder only when it is empty.
 			script += fmt.Sprintf(` & rmdir "%s"`, filepath.Dir(exe))
