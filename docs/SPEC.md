@@ -112,7 +112,7 @@ Site commands act on the `site.yaml` in the current directory unless `-f, --file
 
 | Command | Effect |
 |---|---|
-| `plugyard ps [-a]` | List running chargers with name, site, charger state (`connecting`, `online` or `offline`) and each EVSE state; `-a` includes stopped ones, shown as `stopped` with the status each connector will report on start, by its saved and its declared state. |
+| `plugyard ps [-a]` | List running chargers with name, site, charger state (`connecting`, `online` or `offline`) and each EVSE state, after its connector number (`1:charging`) or, for OCPP 2.0.1, its EVSE and connector (`2/1:charging`); `-a` includes stopped ones, shown as `stopped` with the status each connector will report on start, by its saved and its declared state. |
 | `plugyard wait <charger>... <state> [--evse N] [--connector N] [--timeout <time>]` | Wait until every named charger is in a state (see below). |
 | `plugyard logs <charger> [-f] [--events] [--since <when>] [--tail N]` | Show events and OCPP messages (section 11). |
 | `plugyard stats [--no-stream]` | Live table of power, energy on the meters, transactions and message counts per running charger, with a total after the charger rows. |

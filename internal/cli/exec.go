@@ -58,13 +58,15 @@ func newExec() *cobra.Command {
 			"  fail <step>         Make the next firmware download or installation, or the next\n" +
 			"                      diagnostics upload, fail: " + strings.Join(charger.Failures, ", ") + "\n\n" +
 			"Fault kinds: " + charger.FaultKinds() + ". OCPP 1.6 error codes also work.\n\n" +
-			"Driver actions use the sole EVSE or require a connector number.\n" +
+			"Driver actions use the sole EVSE, or require --evse or --connector. An OCPP 2.0.1\n" +
+			"charger with several EVSEs requires --evse.\n" +
 			"Without an address, fault and clear act on the whole charger. -n 0 also means the\n" +
 			"charger as a whole. While offline the charger queues what it has to tell the\n" +
 			"CSMS, and sends it in order once it is back.",
 		Example: "  plugyard exec CP-1 plug --soc 30% --battery 82kWh\n" +
 			"  plugyard exec CP-1 tap 04A1B2C3\n" +
 			"  plugyard exec 'FAST-*' unplug -n 2\n" +
+			"  plugyard exec CP-1 plug --evse 2\n" +
 			"  plugyard exec CP-1 fault ground-failure\n" +
 			"  plugyard exec CP-1 fault over-current -n 2 --info \"phase L2\"\n" +
 			"  plugyard exec CP-1 clear\n" +
@@ -210,9 +212,8 @@ func newExec() *cobra.Command {
 	}
 
 	flags := cmd.Flags()
-	flags.IntVarP(&connector, "connector", "n", 0, "connector number")
-	flags.IntVar(&evse, "evse", 0, "EVSE number")
-	_ = flags.MarkHidden("evse")
+	flags.IntVarP(&connector, "connector", "n", 0, "connector number, within the EVSE when --evse is given")
+	flags.IntVar(&evse, "evse", 0, "EVSE number; an OCPP 2.0.1 charger with several EVSEs needs it")
 	flags.StringVarP(&siteName, "site", "s", "", "only act on chargers of this site")
 	flags.StringVar(&battery, "battery", "", "plug: battery capacity, such as 60kWh (default 60kWh)")
 	flags.StringVar(&soc, "soc", "", "plug: starting state of charge, such as 20% (default 20%)")
