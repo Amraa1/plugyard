@@ -55,6 +55,12 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 			return true
 		})
 	}
+	if err := w.readChargers(ctx); err != nil {
+		w.Close()
+		return nil, err
+	}
+	// The saved sites come second: one that has just ended has saved itself,
+	// or has deleted its state.
 	if w.saved, err = store.All(dir); err != nil {
 		w.Close()
 		return nil, err
@@ -68,14 +74,6 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 	for _, client := range w.clients {
 		running[client.Info.Site] = true
 		found = true
-		chargers, err := client.Chargers(ctx)
-		if err != nil {
-			w.Close()
-			return nil, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", client.Info.Site, err)}
-		}
-		for _, c := range chargers {
-			w.targets = append(w.targets, Target{client: client, State: c})
-		}
 	}
 	for _, s := range w.saved {
 		if running[s.Meta.Name] {
@@ -107,6 +105,39 @@ func Open(ctx context.Context, siteName string) (*Session, error) {
 		return a.Site < b.Site
 	})
 	return w, nil
+}
+
+// readChargers asks every running site for its chargers, and drops the sites
+// that have ended since they were found.
+func (w *Session) readChargers(ctx context.Context) error {
+	var running []*control.Client
+	for i, client := range w.clients {
+		chargers, err := client.Chargers(ctx)
+		if err != nil {
+			if w.hasEnded(ctx, client.Info.Site) {
+				client.Close()
+				continue
+			}
+			w.clients = append(running, w.clients[i:]...)
+			return &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", client.Info.Site, err)}
+		}
+		running = append(running, client)
+		for _, c := range chargers {
+			w.targets = append(w.targets, Target{client: client, State: c})
+		}
+	}
+	w.clients = running
+	return nil
+}
+
+// hasEnded reports whether a site that did not answer has no process any
+// more. A process that is only slow or busy has not ended.
+func (w *Session) hasEnded(ctx context.Context, site string) bool {
+	client, err := probeSite(ctx, w.Dir, site)
+	if client != nil {
+		client.Close()
+	}
+	return client == nil && err == nil
 }
 
 func (w *Session) Close() {

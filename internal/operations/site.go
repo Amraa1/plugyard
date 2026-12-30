@@ -132,7 +132,10 @@ func DownSite(ctx context.Context, dir, name string, reset bool) error {
 		return nil
 	}
 	if store.Exists(dir, name) {
-		st, err := store.Open(dir, name)
+		st, err := store.OpenExisting(dir, name)
+		if errors.Is(err, store.ErrNoSite) {
+			return nil // It ended without a charger, and left nothing.
+		}
 		if err != nil {
 			return err
 		}
