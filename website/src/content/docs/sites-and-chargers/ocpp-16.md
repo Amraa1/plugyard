@@ -61,4 +61,4 @@ plugyard ps -s depot-16
 
 `site validate` checks the files and prints the charge point IDs. `site up -d` reads the files and starts the chargers in the background. Run `plugyard site stop` to power them off and `plugyard site start` to resume with the saved charger configuration. To apply edits to the files, stop the site and use `plugyard site up -d` again. When you’re finished, `plugyard site down` takes the chargers off the charger list and keeps their saved state. Use `site up` to bring a downed site back.
 
-For more examples, see [Run a mixed-version site](../ocpp-201/#run-a-mixed-version-site), the [site file reference](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#6-site-file), and the [OCPP feature comparison](../../ocpp-features/).
+To run a charge on many chargers at once, follow [Simulate many charging stations](../../guides/multiple-stations/). For more examples, see [Run a mixed-version site](../ocpp-201/#run-a-mixed-version-site), the [site file reference](https://github.com/Amraa1/plugyard/blob/main/docs/SPEC.md#6-site-file), and the [OCPP feature comparison](../../ocpp-features/).

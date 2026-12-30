@@ -83,13 +83,15 @@ curl 'http://127.0.0.1:7070/v1/chargers/CP-1/wait?state=charging&timeout=20s'
 
 <dl class="uses">
   <dt>While you develop</dt>
-  <dd>Run a real OCPP conversation against the CSMS on your machine and read both sides of it. Speed up time, so that a long charge ends in seconds.</dd>
+  <dd>Run <a href="./guides/charging-transaction/">a whole transaction</a> against the CSMS on your machine and read both sides of it. Speed up time, so that a long charge ends in seconds.</dd>
   <dt>Repeatable tests</dt>
   <dd>Write a <a href="./scenarios/">scenario</a> of plug-ins, taps, faults and power cuts. Run the same steps after every change, or in <a href="./cli/#use-plugyard-in-scripts-and-ci">CI</a>.</dd>
   <dt>When things go wrong</dt>
-  <dd>Take a charger offline during a charge, cut its power, or report a ground fault. Check that no transaction is lost.</dd>
+  <dd>Take a charger offline during a charge, cut its power, or report a ground fault. Check that <a href="./guides/offline-recovery/">no transaction is lost</a>.</dd>
+  <dt>Load and limits</dt>
+  <dd>Send charging profiles from your CSMS and watch the <a href="./guides/smart-charging/">power follow the limit</a>.</dd>
   <dt>More than one charger</dt>
-  <dd>Describe a whole site in one file, with OCPP 1.6J and 2.0.1 chargers side by side. Add it to your <a href="./docker/">Docker Compose stack</a>.</dd>
+  <dd>Describe a <a href="./guides/multiple-stations/">whole site in one file</a>, with OCPP 1.6J and 2.0.1 chargers side by side. Add it to your <a href="./docker/">Docker Compose stack</a>.</dd>
 </dl>
 
 ## OCPP support
