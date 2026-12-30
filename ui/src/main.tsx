@@ -124,8 +124,8 @@ function Welcome({ navigate }: { navigate: (to: Address) => void }) {
       <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
         {format(messages.welcome.heading, { product: terms.product })}
       </h1>
-      <p className="mt-3 text-sm text-muted-foreground sm:text-base">
-        {messages.welcome.ready}
+      <p className="mt-3 max-w-lg text-sm text-muted-foreground sm:text-base">
+        {format(messages.welcome.about, terms)}
       </p>
       <Button asChild className="mt-6"><PageLink page="guide" navigate={navigate}><Route />{messages.guide.open}</PageLink></Button>
       <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-muted px-3.5 py-1.5">
@@ -268,7 +268,12 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
-    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome navigate={navigate} /></Inventory>
+    content = (
+      <Inventory state={inventory} activity={activity} navigate={navigate}
+        onFaulted={() => list.change({ search: "", site: "", protocol: "", model: "", state: "faulted" })}>
+        <Welcome navigate={navigate} />
+      </Inventory>
+    )
   }
 
   if (quit) return <Quit />

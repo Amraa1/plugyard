@@ -11,6 +11,7 @@ import { post } from "./create"
 import type { Site } from "./inventory"
 import { format, messages } from "./messages"
 import { duration, type Run } from "./runs"
+import { Summary } from "./summary"
 
 const text = messages.scenarios
 
@@ -177,7 +178,7 @@ export function Plan({ path, source, saved, sites: all, options, setOptions, onS
                           {match?.problem ? <span className="text-warning">{match.problem}</span>
                             : !match?.chargers.length ? <span className={skipped ? "" : "text-warning"}>{text.none}</span>
                             : match.chargers.length <= 3 ? match.chargers.join(", ")
-                            : <details><summary className="cursor-pointer">{format(text.count, { count: match.chargers.length })}</summary>{match.chargers.join(", ")}</details>}
+                            : <details><Summary>{format(text.count, { count: match.chargers.length })}</Summary>{match.chargers.join(", ")}</details>}
                         </td>
                       )}
                     </tr>

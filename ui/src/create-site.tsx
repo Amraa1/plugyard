@@ -11,6 +11,7 @@ import type { Report } from "./lifecycle"
 import { format, messages } from "./messages"
 import { Notice } from "./notice"
 import { Rich } from "./rich"
+import { Summary } from "./summary"
 import { protocolName, terms } from "./terms"
 import type { Preferences } from "./use-preferences"
 
@@ -154,7 +155,7 @@ export function CreateSitePage({ defaults, other, files, onCreated, onCancel, on
                 ))}
               {modelsProblem}
               <details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-                <summary className="w-fit cursor-pointer text-sm font-medium">{common.advanced}</summary>
+                <Summary strong>{common.advanced}</Summary>
                 <FieldGroup className="pt-5">
                   {row("speed", common.speed, common.speedHint, (props) => (
                     <Input {...props} {...plain} inputMode="decimal" value={site.speed} onChange={(event) => editSite({ speed: event.target.value })} />

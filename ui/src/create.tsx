@@ -12,6 +12,7 @@ import { Notice } from "./notice"
 import { errorText as urlErrorText } from "./preferences"
 import { Rich } from "./rich"
 import { managementRequest } from "./session"
+import { Summary } from "./summary"
 import { protocolName, terms } from "./terms"
 import type { Preferences } from "./use-preferences"
 
@@ -225,7 +226,7 @@ export function CreatePage({ defaults, corrected, guided, other, onCreated, onCa
                 </output>
               </div>
               <details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-                <summary className="w-fit cursor-pointer text-sm font-medium">{text.advanced}</summary>
+                <Summary strong>{text.advanced}</Summary>
                 <FieldGroup className="pt-5">
                   {row("name", text.name, text.nameHint, input("name"))}
                   {row("speed", text.speed, text.speedHint, input("speed", "decimal"))}

@@ -152,7 +152,7 @@ test("pages work by address, keyboard and at 360 px", async ({ page, plugyard })
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()))
   page.on("pageerror", (error) => problems.push(error.message))
   await page.goto(await plugyard.start())
-  await expect(page.getByText("The Web UI is ready.")).toBeVisible()
+  await expect(page.getByText(/^Simulate EV chargers and test them against your CSMS/)).toBeVisible()
 
   await page.keyboard.press("Tab")
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()

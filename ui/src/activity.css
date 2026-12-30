@@ -2,7 +2,7 @@
 .monitor[data-stale] .tiles { opacity: 0.55; }
 .monitor > p { color: var(--warning); }
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.tile { border: 1px solid var(--border); border-radius: 12px; min-width: 0; padding: 14px 16px; }
+.tile { border: 1px solid var(--border); border-radius: 12px; min-width: 0; padding: 14px 16px; position: relative; }
 .tile > span { color: var(--muted-foreground); font-size: 13px; }
 .tile > strong { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; }
 .tile:nth-child(n + 5) { grid-column: span 2; }
@@ -14,7 +14,7 @@
 .trend .cursor { stroke: var(--muted-foreground); vector-effect: non-scaling-stroke; }
 .trend small { font-variant-numeric: tabular-nums; margin-top: 4px; }
 .failures { border: 1px solid var(--border); border-radius: 12px; }
-.failures summary { padding: 10px 16px; }
+.failures > summary { padding: 10px 16px; }
 .failures ul { border-top: 1px solid var(--border); max-height: 220px; overflow: auto; }
 .failures li { display: grid; font-size: 13px; gap: 4px 14px; grid-template-columns: auto minmax(90px, auto) minmax(0, 1fr); padding: 7px 16px; }
 .failures li a { text-decoration: underline; text-underline-offset: 2px; }

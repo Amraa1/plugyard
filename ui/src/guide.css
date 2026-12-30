@@ -12,7 +12,6 @@
 .guide-now { display: grid; font-size: 14px; gap: 12px; padding: 6px 0 8px; }
 .guide-now .outcome:empty { display: none; }
 .guide-now .outcome[data-ok="false"] { color: var(--warning); }
-.guide-now summary { cursor: pointer; font-size: 13px; }
 .guide-now details ul { color: var(--muted-foreground); font-size: 13px; max-height: 200px; overflow: auto; padding-top: 6px; }
 .guide-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; }
 .guide-facts dt { color: var(--muted-foreground); font-size: 12px; }

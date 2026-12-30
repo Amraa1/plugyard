@@ -1,10 +1,11 @@
 import { useEffect, useId, useState, type PointerEvent, type ReactNode } from "react"
 import { TriangleAlert } from "lucide-react"
 import { logView, type LogLine } from "./exchanges"
-import { verified, type Observation } from "./inventory"
+import { isFaulted, verified, type Observation } from "./inventory"
 import { format, messages } from "./messages"
 import { PageLink, type Address } from "./router"
 import { managementRequest } from "./session"
+import { Summary } from "./summary"
 import { terms } from "./terms"
 import "./activity.css"
 
@@ -128,7 +129,7 @@ function Trend({ label, points, now, show }: {
   )
 }
 
-function Tile({ label, value, note, children }: { label: string; value: ReactNode; note?: string; children?: ReactNode }) {
+function Tile({ label, value, note, children }: { label: string; value: ReactNode; note?: ReactNode; children?: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="tile">
       <span>{label}</span>
@@ -141,14 +142,15 @@ function Tile({ label, value, note, children }: { label: string; value: ReactNod
 
 // Monitor sums up what runs now. Its counts come from the inventory and leave
 // out sites without a current reading.
-export function Monitor({ sites, activity, failed, navigate }: {
-  sites: Observation[]; navigate: (to: Address) => void
+export function Monitor({ sites, activity, failed, navigate, onFaulted }: {
+  sites: Observation[]; navigate: (to: Address) => void; onFaulted: () => void
 } & ReturnType<typeof useActivity>) {
   const current = sites.filter(verified)
   const chargers = current.flatMap((site) => site.chargers)
   const count = (test: (charger: (typeof chargers)[number]) => unknown) => chargers.filter(test).length
   const running = count((c) => c.power)
   const online = count((c) => c.connection === "online")
+  const faulted = count(isFaulted)
   const connecting = count((c) => c.connection === "connecting")
   const total = (value: (site: SiteStats) => number) => activity?.sites.reduce((sum, site) => sum + value(site), 0) ?? 0
   const samples = activity?.samples ?? []
@@ -163,10 +165,10 @@ export function Monitor({ sites, activity, failed, navigate }: {
         <Tile label={text.online} value={online} note={connecting ? format(text.connecting, { count: connecting }) : format(text.of, { count: running })} />
         <Tile label={text.charging} value={count((c) => c.connectors?.some((k) => k.state === "charging"))}
           note={format(text.transactions, { count: activity ? total((site) => site.transactions) : "—" })} />
-        <Tile label={text.faulted} value={(() => {
-          const faulted = count((c) => c.fault || c.connectors?.some((k) => k.fault || k.state === "faulted"))
-          return faulted ? <span className="flex items-center gap-1.5 text-destructive"><TriangleAlert size={18} />{faulted}</span> : 0
-        })()} note={text.faultedNow} />
+        <Tile label={text.faulted} value={faulted ? <span className="flex items-center gap-1.5 text-destructive"><TriangleAlert size={18} />{faulted}</span> : 0}
+          note={faulted
+            ? <PageLink page="chargers" navigate={navigate} onClick={onFaulted} className="stretched underline underline-offset-2">{text.showFaulted}</PageLink>
+            : text.faultedNow} />
         <Tile label={text.power} value={activity ? kilowatts(total((site) => site.powerW)) : "—"}
           note={format(text.energy, { value: activity ? kilo(total((site) => site.energyWh)) : "—" })}>
           <Trend label={text.power} now={activity?.time ?? 0} show={kilowatts}
@@ -183,7 +185,7 @@ export function Monitor({ sites, activity, failed, navigate }: {
       {failed && <p role="alert">{text.failed}</p>}
       {activity && activity.failures.length > 0 && (
         <details className="failures">
-          <summary>{format(text.failures, { count: activity.failures.length })}</summary>
+          <Summary>{format(text.failures, { count: activity.failures.length })}</Summary>
           <ul>
             {activity.failures.map((line, index) => (
               <li key={line.site + line.id + line.time + index}>
