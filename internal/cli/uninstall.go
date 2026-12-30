@@ -12,12 +12,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Amraa1/plugyard/internal/datadir"
+	"github.com/Amraa1/plugyard/internal/desktop"
 	"github.com/Amraa1/plugyard/internal/store"
 )
 
 // dataFilePrefixes start the names of the files plugyard keeps in its data
-// directory: those of sites (see datadir.SiteBase) and those of the API.
-var dataFilePrefixes = []string{"s-", "api."}
+// directory: those of sites (see datadir.SiteBase), of the API and of the Web
+// UI (see uilifecycle.OutputPath).
+var dataFilePrefixes = []string{"s-", "api.", "ui-"}
 
 // programFolder is the name of a folder that was made for plugyard alone,
 // as the Windows install script makes one. Only such a folder is removed
@@ -93,6 +95,7 @@ func newUninstall() *cobra.Command {
 	var (
 		yes      bool
 		keepData bool
+		pause    bool
 	)
 
 	cmd := &cobra.Command{
@@ -101,9 +104,10 @@ func newUninstall() *cobra.Command {
 		Long: "Remove the plugyard program, and the saved chargers and logs it keeps. On\n" +
 			"Windows the entry the install script added to your PATH goes too. It shows\n" +
 			"what it is about to remove and asks first.\n\n" +
-			"Sites and the API that are running are stopped first; the question names\n" +
-			"them. --keep-data leaves the saved chargers and logs, for when you plan to\n" +
-			"install plugyard again.\n\n" +
+			"The desktop launcher and opening at sign-in go with it. Sites, the API and\n" +
+			"the Web UI that are running are stopped first; the question names them.\n" +
+			"--keep-data leaves the saved chargers, logs and preferences, for when you\n" +
+			"plan to install plugyard again. The files in your workspace always stay.\n\n" +
 			"The folder of the program is removed with it only when it is named\n" +
 			"\"plugyard\" and holds nothing else; a folder plugyard shares with other\n" +
 			"programs is left as it is, and so is your PATH.",
@@ -111,7 +115,18 @@ func newUninstall() *cobra.Command {
 			"  plugyard uninstall --keep-data\n" +
 			"  plugyard uninstall --yes",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
+			if pause {
+				// Opened from Installed apps, in a window that closes at the end.
+				defer func() {
+					if err != nil && !errors.Is(err, errFailed) {
+						fmt.Fprintf(cmd.ErrOrStderr(), "plugyard: %v\n", err)
+						err = errFailed
+					}
+					fmt.Fprint(cmd.OutOrStdout(), "\nPress Enter to close this window.")
+					_, _ = bufio.NewReader(stdin).ReadString('\n')
+				}()
+			}
 			ctx, out := cmd.Context(), cmd.OutOrStdout()
 			if inContainer() {
 				return errors.New("plugyard runs from a container image here. Remove the container, and its data volume if you want the saved chargers gone, with Docker instead")
@@ -136,6 +151,8 @@ func newUninstall() *cobra.Command {
 			if ownFolder(exe) {
 				folder = filepath.Dir(exe)
 			}
+			launcher := newLauncher(exe)
+			hasLauncher := launcher.Exists()
 			onPath := folder != "" && onUserPath(folder)
 
 			files := dataFiles(dataDir)
@@ -162,6 +179,9 @@ func newUninstall() *cobra.Command {
 			}
 			if onPath {
 				rows = append(rows, []cell{plain("  the entry on your PATH"), plain(folder)})
+			}
+			if hasLauncher {
+				rows = append(rows, []cell{plain("  the desktop launcher"), plain("Plugyard")})
 			}
 			if len(files) > 0 && !keepData {
 				rows = append(rows, []cell{plain("  saved chargers and logs"), plain(saved)})
@@ -213,6 +233,12 @@ func newUninstall() *cobra.Command {
 				// The folder goes only when nothing else is in it.
 				_ = os.Remove(dataDir)
 			}
+			if err := launcher.Remove(); err != nil {
+				problems = append(problems, fmt.Sprintf("could not remove the desktop launcher: %v", err))
+			}
+			if err := (desktop.SignIn{Exe: exe}).Forget(); err != nil {
+				problems = append(problems, fmt.Sprintf("could not stop opening at sign-in: %v", err))
+			}
 			if onPath {
 				if err := removeFromUserPath(folder); err != nil {
 					problems = append(problems, fmt.Sprintf("could not take %s off your PATH: %v", folder, err))
@@ -235,5 +261,7 @@ func newUninstall() *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
 	cmd.Flags().BoolVar(&keepData, "keep-data", false, "leave the saved chargers and logs")
+	cmd.Flags().BoolVar(&pause, "pause", false, "wait for Enter at the end")
+	_ = cmd.Flags().MarkHidden("pause")
 	return cmd
 }

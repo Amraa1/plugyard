@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -63,10 +64,10 @@ func newUpdate() *cobra.Command {
 		Long: "Download the latest release of plugyard for this system, check it against\n" +
 			"the release's checksums, and put it in place of the program that is\n" +
 			"running. Saved state and logs are kept.\n\n" +
-			"A site started by one version cannot be controlled by another, so sites\n" +
-			"and the API that are running are stopped for the update and started again\n" +
-			"on the new version, in the background. plugyard says which and asks\n" +
-			"first; --yes answers in advance. Transactions that are running end with\n" +
+			"A site started by one version cannot be controlled by another, so sites,\n" +
+			"the API and the Web UI that are running are stopped for the update and\n" +
+			"started again on the new version, in the background. plugyard says which\n" +
+			"and asks first; --yes answers in advance. Transactions that are running end with\n" +
 			"StopTransaction. --check only says whether a newer release exists.",
 		Example: "  plugyard update --check\n" +
 			"  plugyard update",
@@ -163,6 +164,12 @@ func newUpdate() *cobra.Command {
 				return fmt.Errorf("cannot replace %s: %w", exe, err)
 			}
 			fmt.Fprintf(out, "Updated plugyard to %s.\nWhat changed: %s/releases/tag/%s\n", latest, base, latest)
+			if newLauncher(exe).Exists() {
+				// The new program describes itself: its version and its icon.
+				if err := exec.CommandContext(ctx, exe, "desktop", "add").Run(); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "plugyard: could not update the desktop launcher: %v\n", err)
+				}
+			}
 
 			if failed := live.start(cmd, dir, out); len(failed) > 0 {
 				for _, f := range failed {

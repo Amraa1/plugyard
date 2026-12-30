@@ -18,6 +18,7 @@ import (
 	"github.com/Amraa1/plugyard/internal/logfile"
 	"github.com/Amraa1/plugyard/internal/names"
 	"github.com/Amraa1/plugyard/internal/operations"
+	"github.com/Amraa1/plugyard/internal/runner"
 	"github.com/Amraa1/plugyard/internal/site"
 	"github.com/Amraa1/plugyard/internal/sitefile"
 	"github.com/Amraa1/plugyard/internal/store"
@@ -41,8 +42,9 @@ func siteNameFromFlags(file, siteName string) (string, error) {
 
 // stdin and stdinIsTerminal are variables so that tests can answer prompts.
 var (
-	stdin           io.Reader = os.Stdin
-	stdinIsTerminal           = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+	stdin            io.Reader = os.Stdin
+	stdinIsTerminal            = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+	stdoutIsTerminal           = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 )
 
 // confirmReset asks before saved state is lost. With yes it does not ask;
@@ -164,11 +166,14 @@ func serveSaved(ctx context.Context, dir string, st *store.Store, out io.Writer,
 
 	ctx, shutdown := context.WithCancel(ctx)
 	defer shutdown()
-	server, err := control.Serve(dir, s, shutdown)
+	runs := runner.New(ctx, saved.Meta.Name, s.Hold)
+	server, err := control.Serve(dir, s, shutdown, runs)
 	if err != nil {
 		return err
 	}
 	runErr := s.Run(ctx, func(id string) bool { return powered[id] })
+	// The runs end first, so that whoever follows one hears of it.
+	runs.Close()
 	server.Close()
 
 	// A site whose last charger was removed leaves nothing behind.

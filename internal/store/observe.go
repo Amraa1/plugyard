@@ -17,24 +17,34 @@ const (
 	Unreadable      ReadIssue = "unreadable"
 )
 
-// Observe reads without opening a writer or running migrations. A closed WAL
-// database must not acquire new -wal and -shm files just because it was listed.
-func Observe(ctx context.Context, path string) (Site, ReadIssue) {
+// fileURI names a database the way SQLite needs it to obey a mode.
+func fileURI(path, query string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return Site{}, Unreadable
+		return "", err
 	}
 	file := filepath.ToSlash(abs)
 	if !strings.HasPrefix(file, "/") {
 		file = "/" + file
 	}
-	u := url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro"}
+	u := url.URL{Scheme: "file", Path: file, RawQuery: query}
+	return u.String(), nil
+}
+
+// Observe reads without opening a writer or running migrations. A closed WAL
+// database must not acquire new -wal and -shm files just because it was listed.
+func Observe(ctx context.Context, path string) (Site, ReadIssue) {
+	query := "mode=ro"
 	if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) {
-		u.RawQuery += "&immutable=1"
+		query += "&immutable=1"
 	} else if _, err := os.Stat(path + "-shm"); err != nil {
 		return Site{}, Unreadable
 	}
-	db, err := sql.Open("sqlite", u.String())
+	dsn, err := fileURI(path, query)
+	if err != nil {
+		return Site{}, Unreadable
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return Site{}, Unreadable
 	}

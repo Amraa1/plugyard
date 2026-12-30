@@ -101,7 +101,7 @@ func (c *Charger) Snapshot() Snapshot {
 		ChargePointID: c.cfg.ID,
 		Connection:    c.simulation.Connection,
 		Fault:         c.zero.Fault, Unavailable: c.zero.Inoperative,
-		OCPP:             ChargerOCPP{Version: c.cfg.Model.OCPPVersion(), BootStatus: c.bootStatus},
+		OCPP:             ChargerOCPP{Version: c.cfg.Model.OCPPVersion(), BootStatus: c.bootStatus, BootRetryAt: c.bootRetryAt},
 		Connectors:       make([]ConnectorSnapshot, 0, len(c.connectors)),
 		MessagesSent:     c.sent.Load(),
 		MessagesReceived: c.received.Load(),
@@ -474,7 +474,7 @@ func (c *Charger) TapTag(ctx context.Context, place model.Place, tag, tagType st
 	if running != nil {
 		defer c.unlock()
 		if info.Status != v16.AuthorizationAccepted {
-			return fmt.Sprintf("tag rejected by the CSMS (%s), transaction continues", info.Status), nil
+			return fmt.Sprintf(core.TagRejected+" (%s), transaction continues", info.Status), nil
 		}
 		if info.ParentIDTag == "" || info.ParentIDTag != running.parentIDTag {
 			c.event("connector %d: tag %s is not entitled to stop the transaction", k.id, tag)
@@ -488,7 +488,7 @@ func (c *Charger) TapTag(ctx context.Context, place model.Place, tag, tagType st
 	if info.Status != v16.AuthorizationAccepted {
 		c.mu.Unlock()
 		c.event("connector %d: tag %s rejected by the CSMS (%s)", k.id, tag, info.Status)
-		return fmt.Sprintf("tag rejected by the CSMS (%s)", info.Status), nil
+		return fmt.Sprintf(core.TagRejected+" (%s)", info.Status), nil
 	}
 
 	outcome, tx := c.admit(k, tag, info.ParentIDTag, tagType, nil)

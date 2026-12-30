@@ -113,3 +113,26 @@
 @container (min-width: 700px) {
   .facts dl { grid-template-columns: 1fr 1fr; }
 }
+
+.drive { background: var(--muted); border-radius: 10px; display: grid; gap: 10px; margin-top: 12px; padding: 12px; }
+.drive button { background: var(--background); }
+.drive button[data-variant="default"] { background: var(--primary); }
+.drive button[aria-disabled="true"] { opacity: 0.6; }
+.drive input, .drive select { background: var(--background); }
+.drive .outcome { color: var(--foreground); }
+.drive .outcome:empty { display: none; }
+.drive .outcome[data-ok="false"] { color: var(--warning); }
+.facts progress { appearance: none; background: var(--muted); border: 0; border-radius: 3px; display: block; height: 5px; margin-top: 5px; overflow: hidden; width: 100%; }
+.facts progress::-webkit-progress-bar { background: var(--border); }
+.facts progress::-webkit-progress-value { background: var(--ring); }
+.facts progress::-moz-progress-bar { background: var(--ring); }
+.drive small a { text-decoration: underline; text-underline-offset: 3px; }
+.ev-fields { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.entries { border: 1px solid var(--border); border-radius: 10px; }
+.entries li { align-items: center; display: flex; gap: 4px; padding: 10px 12px; }
+.entries li + li { border-top: 1px solid var(--border); }
+.entries strong { display: block; font-size: 0.875rem; font-weight: 550; overflow-wrap: anywhere; }
+.entries small { color: var(--muted-foreground); display: block; overflow-wrap: anywhere; }
+.disrupt[open] > summary { margin-bottom: 10px; }
+.drive.disrupt[open] > * + * { margin-top: 14px; }
+.disrupt h3 { font-size: 0.8125rem; font-weight: 550; }

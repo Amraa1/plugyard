@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -34,7 +36,8 @@ type Subscription struct {
 	body    io.ReadCloser
 }
 
-// Subscribe opens a control-channel event stream for this running site.
+// Subscribe opens a control-channel event stream for this running site. The
+// site must start it as fast as it answers a probe.
 func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
 	subCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(subCtx, http.MethodGet, "http://plugyard/v1/events", nil)
@@ -42,10 +45,16 @@ func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
 		cancel()
 		return nil, err
 	}
+	late := time.AfterFunc(probeTimeout, cancel)
 	response, err := c.http.Do(req)
 	if err != nil {
+		late.Stop()
 		cancel()
 		return nil, err
+	}
+	if !late.Stop() {
+		response.Body.Close()
+		return nil, context.DeadlineExceeded
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
@@ -108,6 +117,16 @@ func probe(ctx context.Context, path string) (*Client, error) {
 	return c, nil
 }
 
+// NobodyListens reports whether a probe failed because no process is behind the
+// socket file. A process that is only slow to answer still needs its file: it
+// cannot be reached again without it.
+func NobodyListens(err error) bool {
+	// Windows has its own number for a refused connection, WSAECONNREFUSED,
+	// which syscall.ECONNREFUSED does not match.
+	const refusedOnWindows = syscall.Errno(10061)
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, refusedOnWindows) || errors.Is(err, syscall.ENOTSOCK)
+}
+
 // VersionError identifies a site speaking a different control protocol.
 type VersionError struct {
 	Site     string
@@ -138,7 +157,9 @@ func Discover(ctx context.Context, dataDir string) ([]*Client, error) {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			_ = os.Remove(path)
+			if NobodyListens(err) {
+				_ = os.Remove(path)
+			}
 			continue
 		}
 		if c.Info.Protocol != ProtocolVersion {

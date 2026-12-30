@@ -1,0 +1,99 @@
+---
+import { Code } from '@astrojs/starlight/components'
+import { files, latest, processors } from '../downloads'
+
+// The archives need steps by hand. The install script of macOS and Linux does them.
+const script = 'curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh'
+const systems = [['windows', 'Windows'], ['darwin', 'macOS'], ['linux', 'Linux']]
+// The first file of a system and processor is the one to suggest.
+const suggestions = files.filter((f, i) => files.findIndex((g) => g.os === f.os && g.arch === f.arch) === i)
+---
+
+{/* Without JavaScript, the table on the page has every file. */}
+<download-picker class="picker not-content" hidden>
+  <fieldset>
+    <legend>System</legend>
+    {systems.map(([os, name]) => (
+      <label><input type="radio" name="os" value={os} />{name}</label>
+    ))}
+  </fieldset>
+  {systems.filter(([os]) => os === 'windows').map(([os]) => (
+    <fieldset data-os={os} hidden>
+      <legend>Processor</legend>
+      {Object.entries(processors[os]).map(([arch, name]) => (
+        <label><input type="radio" name={`arch-${os}`} value={arch} />{name}</label>
+      ))}
+    </fieldset>
+  ))}
+  {suggestions.filter((f) => f.os === 'windows').map((f) => (
+    <p data-os={f.os} data-arch={f.arch} hidden>
+      <a class="download" href={latest + f.file}>Download for {f.system}, {processors[f.os][f.arch]}</a>
+      <code>{f.file}</code>
+    </p>
+  ))}
+  {systems.filter(([os]) => os !== 'windows').map(([os, name]) => (
+    <div data-os={os} hidden>
+      <p>Run this in a terminal. It finds the build for your {name === 'macOS' ? 'Mac' : 'computer'}, checks it, and adds Plugyard to your applications.</p>
+      <Code code={script} lang="sh" />
+    </div>
+  ))}
+  <p class="note" aria-live="polite"></p>
+</download-picker>
+
+<script>
+  type Hints = { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> }
+
+  class DownloadPicker extends HTMLElement {
+    async connectedCallback() {
+      this.hidden = false
+      this.addEventListener('change', () => this.show(''))
+      const hints = (navigator as Navigator & { userAgentData?: Hints }).userAgentData
+      const agent = navigator.userAgent
+      const mobile = /Android|iPhone|iPad/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1)
+      const os = mobile ? '' : /Win/.test(agent) ? 'windows' : /Mac/.test(agent) ? 'darwin' : /Linux|X11/.test(agent) ? 'linux' : ''
+      let arch = /aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'
+      let known = false
+      try {
+        const { architecture } = (await hints?.getHighEntropyValues?.(['architecture'])) ?? {}
+        if (architecture) {
+          arch = architecture === 'arm' ? 'arm64' : 'amd64'
+          known = true
+        }
+      } catch { /* The browser keeps it to itself. */ }
+      this.pick('os', os || 'windows')
+      this.pick('arch-windows', os === 'windows' ? arch : 'amd64')
+      // The tabs below listen only once they are defined.
+      await customElements.whenDefined('starlight-tabs')
+      this.show(!os ? 'Plugyard runs on Windows, macOS and Linux computers.'
+        : os !== 'windows' ? ''
+        : known ? 'Suggested for this computer. You can choose another.'
+        : 'Your browser does not say which processor you have. Check it before you download.')
+    }
+
+    pick(name: string, value: string) {
+      const input = this.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)
+      if (input) input.checked = true
+    }
+
+    show(note: string) {
+      const value = (name: string) => this.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)!.value
+      const os = value('os')
+      const arch = value('arch-windows')
+      for (const part of this.querySelectorAll<HTMLElement>('[data-os]')) {
+        part.hidden = part.dataset.os !== os || (part.dataset.arch !== undefined && part.dataset.arch !== arch)
+      }
+      this.querySelector('.note')!.textContent = note
+      // The instructions below follow the choice. A tab takes the focus when it is chosen, so give it back.
+      const focused = document.activeElement as HTMLElement | null
+      const name = this.querySelector('input[name="os"]:checked')!.parentElement!.textContent!.trim()
+      for (const tab of document.querySelectorAll<HTMLElement>('starlight-tabs [role="tab"]')) {
+        if (tab.textContent!.trim() === name && tab.getAttribute('aria-selected') !== 'true') {
+          tab.click()
+          if (focused && focused !== document.body) focused.focus({ preventScroll: true })
+          else tab.blur()
+        }
+      }
+    }
+  }
+  customElements.define('download-picker', DownloadPicker)
+</script>

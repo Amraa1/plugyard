@@ -1,4 +1,4 @@
-import { compare, verified, type Charger, type Observation } from "./inventory"
+import { compare, isFaulted, verified, type Charger, type Observation } from "./inventory"
 import { chargerKey } from "./lifecycle"
 import type { messages } from "./messages"
 import type { ChargerRef } from "./router"
@@ -18,7 +18,7 @@ function statesOf(c: Charger): ChargerState[] {
   if (!c.power) return ["stopped"]
   const states = [c.connection as ChargerState]
   if (c.connectors?.some((k) => k.state === "charging")) states.push("charging")
-  if (c.fault || c.connectors?.some((k) => k.fault || k.state === "faulted")) states.push("faulted")
+  if (isFaulted(c)) states.push("faulted")
   return states
 }
 

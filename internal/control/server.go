@@ -28,8 +28,8 @@ const maxSocketPath = 103
 // Server answers commands for one running site.
 type Server struct {
 	site     *site.Site
+	runs     Runs
 	shutdown func()
-	path     string
 	listener net.Listener
 	http     *http.Server
 
@@ -38,8 +38,9 @@ type Server struct {
 }
 
 // Serve starts answering commands for s on its socket in dataDir. shutdown
-// is called when a command asks the site to shut down.
-func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
+// is called when a command asks the site to shut down. runs carries out
+// scenarios.
+func Serve(dataDir string, s *site.Site, shutdown func(), runs Runs) (*Server, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	_ = os.Chmod(path, 0o600)
 
 	srv := &Server{
-		site: s, shutdown: shutdown, path: path, listener: listener,
+		site: s, runs: runs, shutdown: shutdown, listener: listener,
 		subscribers: make(map[chan struct{}]struct{}),
 	}
 	mux := http.NewServeMux()
@@ -77,6 +78,12 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 	mux.HandleFunc("POST /v1/exec", srv.handleExec)
 	mux.HandleFunc("POST /v1/power", srv.handlePower)
 	mux.HandleFunc("POST /v1/shutdown", srv.handleShutdown)
+	if runs != nil {
+		mux.HandleFunc("POST /v1/runs", srv.handleStartRun)
+		mux.HandleFunc("GET /v1/runs", srv.handleRuns)
+		mux.HandleFunc("GET /v1/runs/{id}", srv.handleFollowRun)
+		mux.HandleFunc("POST /v1/runs/{id}/cancel", srv.handleCancelRun)
+	}
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	go func() { _ = srv.http.Serve(listener) }()
@@ -85,18 +92,24 @@ func Serve(dataDir string, s *site.Site, shutdown func()) (*Server, error) {
 
 // Close stops answering commands and removes the socket.
 func (srv *Server) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := srv.http.Shutdown(ctx); err != nil {
-		_ = srv.http.Close()
-	}
+	// This removes the socket file. Do not remove it again after waiting for
+	// requests: by then the file can be the one of the next process that runs
+	// this site.
+	_ = srv.listener.Close()
+
+	// Event streams never end by themselves, so they would hold up Shutdown.
 	srv.subscriberMu.Lock()
 	for subscriber := range srv.subscribers {
 		delete(srv.subscribers, subscriber)
 		close(subscriber)
 	}
 	srv.subscriberMu.Unlock()
-	_ = os.Remove(srv.path)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := srv.http.Shutdown(ctx); err != nil {
+		_ = srv.http.Close()
+	}
 }
 
 func (srv *Server) broadcast() {

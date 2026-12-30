@@ -20,7 +20,7 @@ _Avoid_: Model file, definition file
 The collection of charger models a user can choose from and reuse across sites.
 
 **Workspace**:
-The user's chosen home for site definitions and charger models created through the Web UI. A site can also belong to an external project.
+The user's chosen home for site definitions, charger models and scenarios created through the Web UI. A site can also belong to an external project.
 
 **Site**:
 A named group of chargers with a shared lifecycle. Every charger belongs to exactly one site.
@@ -154,7 +154,8 @@ The text in a site file from which the charge point IDs of an entry's chargers a
 _Avoid_: ID pattern (a pattern selects chargers in a command), naming scheme
 
 **Web UI**:
-Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI.
+Plugyard's local browser interface for managing the same sites, chargers and scenario runs as the CLI. Opening Plugyard from the Start menu or the applications opens it.
+_Avoid_: Desktop app (Plugyard has no window of its own), browser interface, dashboard
 
 **Preference**:
 A user's choice about how the Web UI looks, launches or pre-fills forms in one **Plugyard environment**. It never changes an existing charger or a default of the other CLI commands.

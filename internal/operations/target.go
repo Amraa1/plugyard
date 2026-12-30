@@ -5,6 +5,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/Amraa1/plugyard/internal/control"
 )
 
 // IsPattern reports whether a charger argument is a glob pattern and not a
@@ -54,9 +56,32 @@ type ChargerRef struct{ Site, ChargePointID string }
 type Selection struct {
 	Refs     []ChargerRef
 	Patterns []string
+	// Partial lets an action go on without the Refs that are gone or stopped
+	// and reports each of those as rejected.
+	Partial bool
 }
 
 func (t Target) Ref() ChargerRef { return ChargerRef{t.State.Site, t.State.ChargePointID} }
+
+// reachable splits references into those that an action can reach and a
+// rejected result for each of the others.
+func (w *Session) reachable(refs []ChargerRef) ([]ChargerRef, batch) {
+	var there []ChargerRef
+	var missing batch
+	seen := map[ChargerRef]bool{}
+	for _, ref := range refs {
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		if _, err := w.resolve(Selection{Refs: []ChargerRef{ref}}, true); err != nil {
+			missing.add(ref.Site, control.ExecResult{ChargePointID: ref.ChargePointID, Message: err.Error()}, Rejected, err)
+			continue
+		}
+		there = append(there, ref)
+	}
+	return there, missing
+}
 
 func (w *Session) resolve(sel Selection, powered bool) ([]Target, error) {
 	if (len(sel.Refs) == 0) == (len(sel.Patterns) == 0) {

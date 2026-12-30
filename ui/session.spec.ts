@@ -37,16 +37,18 @@ test("launch authorizes one tab and reuses the server after the tab closes", asy
       const page = await context.newPage()
       await page.goto(message.match(/file:\/\/\S+\.html/)![0])
       await page.waitForURL(origin + "/")
-      await expect(page.getByText(/Your local Web UI is ready\./)).toBeVisible()
+      await expect(page.getByText(/^Simulate EV chargers/)).toBeVisible()
       return page
     }
 
     const first = await launch(output)
     await first.reload()
-    await expect(first.getByText(/Your local Web UI is ready\./)).toBeVisible()
+    await expect(first.getByText(/^Simulate EV chargers/)).toBeVisible()
     const other = await context.newPage()
     await other.goto(origin)
-    await expect(other.getByText("Run plugyard ui to open a connected tab.")).toBeVisible()
+    await expect(other.getByRole("heading", { name: "This tab is not connected" })).toBeVisible()
+    await expect(other.getByText(/^Open Plugyard from your Start menu or applications, or run plugyard ui/)).toBeVisible()
+    await expect(other.getByRole("navigation")).toHaveCount(0)
     expect(await sessionStatus(other)).toBe(401)
     await first.close()
     const status = (await ui("status")).stdout

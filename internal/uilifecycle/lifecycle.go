@@ -24,7 +24,8 @@ import (
 type Browser interface {
 	http.Handler
 	URL() string
-	LaunchFile() (string, error)
+	// LaunchFile opens the page with this path, such as "preferences".
+	LaunchFile(page string) (string, error)
 	Close()
 }
 
@@ -36,6 +37,8 @@ type Host struct {
 	// Port when that one was unavailable.
 	PreferredPort int
 	Preferences   *preferences.Store
+	// Quit stops the server, as Stop does. It does not wait.
+	Quit func()
 }
 
 // Launch is returned by Open. Only the process hosting the UI waits on Done.
@@ -50,7 +53,32 @@ const portTries = 20
 // Open starts the server or reopens the existing one. A zero port requests
 // the preferred port or the next available one. Cancelling the owner's context stops only the UI.
 func Open(ctx context.Context, dir string, port int, newBrowser func(Host) Browser) (Launch, error) {
-	return run(ctx, dir, request{"open", port}, newBrowser)
+	return run(ctx, dir, request{Action: "open", Port: port}, newBrowser)
+}
+
+// Reopen opens a page of the running server. It starts none: the URL is empty
+// if the server isn't running.
+func Reopen(ctx context.Context, dir string, port int, page string) (Launch, error) {
+	return run(ctx, dir, request{Action: "open", Port: port, Page: page}, nil)
+}
+
+// OutputPath is the file for what a background server prints, which is only
+// what goes wrong with it. Its folder is private to this user.
+func OutputPath(dir string) (string, error) {
+	home, err := homeOf(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "out.log"), makePrivate(home)
+}
+
+func homeOf(dir string) (string, error) {
+	who, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	uid := sha256.Sum256([]byte(who.Uid))
+	return filepath.Join(dir, fmt.Sprintf("ui-%x", uid[:6])), nil
 }
 
 // Status reports the URL or an empty string if the server isn't running.
@@ -68,19 +96,18 @@ func Stop(ctx context.Context, dir string) (string, error) {
 type request struct {
 	Action string
 	Port   int
+	Page   string `json:",omitempty"`
 }
 type response struct {
 	URL, File, Error string
 }
 
 func run(ctx context.Context, dir string, req request, newBrowser func(Host) Browser) (Launch, error) {
-	who, err := user.Current()
+	home, err := homeOf(dir)
 	if err != nil {
 		return Launch{}, err
 	}
-	uid := sha256.Sum256([]byte(who.Uid))
-	home := filepath.Join(dir, fmt.Sprintf("ui-%x", uid[:6]))
-	if req.Action == "open" {
+	if newBrowser != nil {
 		if err := makePrivate(home); err != nil {
 			return Launch{}, err
 		}
@@ -119,7 +146,7 @@ func run(ctx context.Context, dir string, req request, newBrowser func(Host) Bro
 			return Launch{}, err
 		}
 		if own {
-			if req.Action != "open" {
+			if newBrowser == nil {
 				return Launch{}, nil
 			}
 			launch, err := start(ctx, home, path, lock, req.Port, newBrowser)
@@ -166,25 +193,31 @@ func start(ctx context.Context, home, path string, lock *os.File, port int, newB
 	if err != nil {
 		return Launch{}, err
 	}
+	ctx, quit := context.WithCancel(ctx)
 	browser := newBrowser(Host{
 		Addr: listener.Addr().String(), Port: listener.Addr().(*net.TCPAddr).Port,
-		PreferredPort: preferred, Preferences: saved,
+		PreferredPort: preferred, Preferences: saved, Quit: quit,
 	})
-	file, err := browser.LaunchFile()
+	file, err := browser.LaunchFile("")
 	if err != nil {
+		quit()
 		listener.Close()
 		browser.Close()
 		return Launch{}, err
 	}
 	ctl, err := listenControl(path)
 	if err != nil {
+		quit()
 		listener.Close()
 		browser.Close()
 		return Launch{}, err
 	}
 	done := make(chan error, 1)
 	launch := Launch{URL: browser.URL(), File: file, Done: done}
-	go func() { done <- serve(ctx, listener, ctl, lock, browser) }()
+	go func() {
+		defer quit()
+		done <- serve(ctx, listener, ctl, lock, browser)
+	}()
 	return launch, nil
 }
 
@@ -230,6 +263,7 @@ func serve(ctx context.Context, listener, ctl net.Listener, lock *os.File, brows
 	defer func() {
 		ctl.Close()
 		server.Close()
+		listener.Close() // The server does not know it yet if it has only just started.
 		browser.Close()
 		lock.Close()
 		if stopped != nil {
@@ -268,7 +302,7 @@ func serve(ctx context.Context, listener, ctl net.Listener, lock *os.File, brows
 			if req.Port != 0 && req.Port != listener.Addr().(*net.TCPAddr).Port {
 				reply.Error = fmt.Sprintf("Web UI already running at %s. Run 'plugyard ui stop' before changing the port", url)
 			} else {
-				file, err := browser.LaunchFile()
+				file, err := browser.LaunchFile(req.Page)
 				if err != nil {
 					reply.Error = err.Error()
 				} else {

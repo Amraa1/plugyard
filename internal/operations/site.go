@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"syscall"
 	"time"
 
 	"github.com/Amraa1/plugyard/internal/control"
@@ -20,7 +19,7 @@ func probeSite(ctx context.Context, dir, name string) (*control.Client, error) {
 			return nil, ctx.Err()
 		}
 		_, statErr := os.Lstat(control.SocketPath(dir, name))
-		if errors.Is(statErr, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		if errors.Is(statErr, os.ErrNotExist) || control.NobodyListens(err) {
 			return nil, nil
 		}
 		return nil, &Error{Kind: Unavailable, Err: fmt.Errorf("site %q did not answer: %w", name, err)}
@@ -133,7 +132,10 @@ func DownSite(ctx context.Context, dir, name string, reset bool) error {
 		return nil
 	}
 	if store.Exists(dir, name) {
-		st, err := store.Open(dir, name)
+		st, err := store.OpenExisting(dir, name)
+		if errors.Is(err, store.ErrNoSite) {
+			return nil // It ended without a charger, and left nothing.
+		}
 		if err != nil {
 			return err
 		}

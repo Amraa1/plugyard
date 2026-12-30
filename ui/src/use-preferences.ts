@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { managementRequest } from "./session"
+import type { EV, Tag } from "./simulation"
 
 export type Preferences = {
   theme: "light" | "system" | "dark"
@@ -8,9 +9,13 @@ export type Preferences = {
   csmsUrl: string
   protocol: string
   chargerView: "table" | "cards"
+  guide: "offered" | "dismissed"
+  tags: Tag[]
+  evs: EV[]
+  workspace: string
 }
 // Choices that show at once, without a Save button.
-type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView">>
+type Choices = Partial<Pick<Preferences, "theme" | "sidebar" | "chargerView" | "guide">>
 export type Snapshot = {
   values: Preferences
   revision: number
@@ -19,7 +24,7 @@ export type Snapshot = {
 }
 // A null restores the default. The server validates the rest, so a port that
 // is not a number is sent as typed.
-export type Changes = { [Name in keyof Preferences]?: string | number | null }
+export type Changes = { [Name in keyof Preferences]?: string | number | null | Tag[] | EV[] }
 export type SaveResult = "saved" | "failed" | { errors: Partial<Record<keyof Preferences, string>> }
 
 const path = "/_ui/preferences"
@@ -116,6 +121,7 @@ export function usePreferences(connected: boolean, initial: Snapshot | undefined
     } catch { /* The server still has the choice. */ }
   }, [theme])
 
-  return { snapshot, theme, sidebar, chargerView, problem, accept, save, choose, retry }
+  const guide = chosen.guide ?? snapshot?.values.guide ?? "dismissed"
+  return { snapshot, theme, sidebar, chargerView, guide, problem, accept, save, choose, retry }
 }
 export type PreferencesState = ReturnType<typeof usePreferences>

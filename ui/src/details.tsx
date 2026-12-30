@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowLeft, Maximize2, X } from "lucide-react"
+import { ArrowLeft, Maximize2, Pencil, ScrollText, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { chargerRows, findRow } from "./charger-rows"
+import type { Values } from "./create"
+import { Disrupt } from "./disrupt"
+import { Drive } from "./drive"
+import { logView } from "./exchanges"
 import type { InventoryState } from "./inventory"
 import { Actions, chargerKey, ReportNotice, useLifecycle, type Action } from "./lifecycle"
 import { format, messages } from "./messages"
@@ -9,13 +13,14 @@ import { Notice } from "./notice"
 import { bootStatus, byEvse, Reading } from "./readings"
 import { PageLink, type Address, type ChargerRef } from "./router"
 import { managementRequest } from "./session"
+import { usePresets } from "./simulation"
 import { energy, power, protocolName, terms } from "./terms"
 
 const text = messages.details
 
 type Fault = { kind?: string; code?: string; info?: string; vendorCode?: string }
-type Details = {
-  site: string; id: string; name: string; power: boolean; connection?: string; boot?: string
+export type Details = {
+  site: string; id: string; name: string; power: boolean; connection?: string; boot?: string; bootRetryAt?: string
   protocol: string; endpoint?: string; vendor: string; model: string; firmware: string
   unavailable?: boolean; fault?: Fault
   connectors: {
@@ -35,7 +40,7 @@ let last: { key: string; value: Details; at: Date } | undefined
 // useDetails reads one charger again and again while the tab is visible,
 // because the inventory carries states but no meter readings. The last
 // readings stay when the charger cannot be read.
-function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => void) {
+export function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => void) {
   const key = chargerKey({ site, id })
   const [details, setDetails] = useState(() => (last?.key === key ? last : undefined))
   const [problem, setProblem] = useState<"gone" | "unread">()
@@ -81,6 +86,48 @@ function useDetails({ site, id }: ChargerRef, seen: unknown, onExpired: () => vo
   return { details: details?.value, at: details?.at, problem }
 }
 
+// useSettings reads the settings that a standalone charger can be corrected
+// with, once they are wanted. There are none for other chargers.
+export function useSettings({ site, id }: ChargerRef, wanted: boolean) {
+  const [settings, setSettings] = useState<Values>()
+  useEffect(() => {
+    if (!wanted) return
+    const controller = new AbortController()
+    managementRequest("/_ui/chargers/settings?" + new URLSearchParams({ site, id }), { signal: controller.signal })
+      .then(async (response) => {
+        const value = response.ok ? await response.json() as Values : undefined
+        if (!controller.signal.aborted) setSettings(value)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [site, id, wanted])
+  return wanted ? settings : undefined
+}
+
+export const isRefused = (d: Details) => d.power && d.connection !== "offline" && (d.boot === "Rejected" || d.boot === "Pending")
+
+// Refused explains what to do about a charger that the CSMS did not accept.
+export function Refused({ details: d, action }: { details: Details; action: string }) {
+  const words = { id: d.id, csms: terms.csms }
+  const at = d.bootRetryAt ? new Date(d.bootRetryAt) : undefined
+  const today = at?.toDateString() === new Date().toDateString()
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className="font-medium">{format(d.boot === "Pending" ? text.pending : text.rejected, words)}</p>
+      <p>{format(text.refusedWhy, words)}</p>
+      <ol className="flex list-decimal flex-col gap-1 pl-5">
+        <li>{format(text.refusedAllow, words)}</li>
+        <li>{format(text.refusedAgain, { action })}</li>
+      </ol>
+      {at && (
+        <p className="text-muted-foreground">
+          {format(text.refusedRetry, { ...words, time: today ? at.toLocaleTimeString([], { timeStyle: "short" }) : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>
 }
@@ -100,7 +147,10 @@ function percent(share: number) {
   return share.toLocaleString(undefined, { style: "percent" })
 }
 
-function Facts({ details: d }: { details: Details }) {
+function Facts({ details: d, onExpired, power: powerActions }: {
+  details: Details; onExpired?: () => void; power?: ReactNode
+}) {
+  const presets = usePresets(d.site)
   return (
     <div className="facts">
       <section>
@@ -117,6 +167,8 @@ function Facts({ details: d }: { details: Details }) {
           <Fact label={text.protocol}>{protocolName(d.protocol)}</Fact>
         </dl>
         {d.unavailable && <p>{format(text.unavailable, { csms: terms.csms })}</p>}
+        {d.boot === "Accepted" && <p className="text-muted-foreground">{format(text.idFixed, { id: d.id, csms: terms.csms })}</p>}
+        {d.power && onExpired && <Disrupt charger={d} onExpired={onExpired} power={powerActions} />}
       </section>
       {byEvse(d.connectors).map(([evse, connectors]) => (
         <section key={evse}>
@@ -133,6 +185,7 @@ function Facts({ details: d }: { details: Details }) {
                   <Fact label={text.energy}>{k.meterWh === undefined ? "—" : energy(k.meterWh)}</Fact>
                   <Fact label={text.ev}>
                     {k.ev ? format(text.evValue, { soc: percent(k.ev.soc), target: percent(k.ev.targetSoc) }) : "—"}
+                    {k.ev && <progress aria-hidden="true" value={k.ev.soc} max={1} />}
                   </Fact>
                   <Fact label={text.transaction}>
                     {!k.transaction ? "—" : !k.transaction.startedAt ? k.transaction.id || text.transactionRunning
@@ -144,6 +197,7 @@ function Facts({ details: d }: { details: Details }) {
                 </dl>
               ) : null}
               {k.unavailable && <p>{format(text.unavailable, { csms: terms.csms })}</p>}
+              {k.state && onExpired && <Drive charger={d} connector={k} siblings={connectors} presets={presets} onExpired={onExpired} />}
             </div>
           ))}
         </section>
@@ -154,11 +208,14 @@ function Facts({ details: d }: { details: Details }) {
 }
 
 // The details of one charger, with the actions that its verified state allows.
-function ChargerDetails({ charger, state, busy, onAct }: {
+function ChargerDetails({ charger, state, busy, onAct, onCorrect, navigate }: {
   charger: ChargerRef; state: InventoryState; busy: boolean; onAct: (action: Action) => void
+  onCorrect: (values: Values) => void; navigate: (to: Address) => void
 }) {
   const row = findRow(chargerRows(state.snapshot?.sites, state.failed), charger)
   const { details, at, problem } = useDetails(charger, row?.charger, state.expire)
+  // The CSMS knows an accepted charger by its ID, so the ID stays.
+  const settings = useSettings(charger, !!details?.power && details.boot !== "Accepted")
   if (problem === "gone") return <Notice role="status">{format(text.gone, charger)}</Notice>
   if (!details || !at) {
     return problem ? <Notice role="alert">{text.unread}</Notice>
@@ -174,16 +231,31 @@ function ChargerDetails({ charger, state, busy, onAct }: {
           <Actions label={text.actions} names={messages.lifecycle.actions} chargers={[row.charger]} busy={busy}
             onAct={(op) => onAct({ op, chargers: [charger] })} />
         )}
+        {settings && !stale && (
+          <Button variant="outline" size="sm" onClick={() => onCorrect(settings)}>
+            <Pencil data-icon="inline-start" />{messages.guide.edit}
+          </Button>
+        )}
+        <Button asChild variant="ghost" size="sm">
+          <PageLink page="logs" navigate={navigate} onClick={() => logView.only(charger)}>
+            <ScrollText data-icon="inline-start" />{text.logs}
+          </PageLink>
+        </Button>
         {!stale && <small className="ml-auto tabular-nums">{format(text.updated, { time })}</small>}
       </div>
-      <Facts details={details} />
+      {isRefused(details) && !stale && <div className="px-5 pt-4"><Refused details={details} action={messages.lifecycle.actions.restart} /></div>}
+      <Facts details={details} onExpired={row?.live && !stale ? state.expire : undefined}
+        power={row && (
+          <Actions label={text.power} names={messages.lifecycle.actions} chargers={[row.charger]} only={["kill"]} busy={busy}
+            onAct={(op) => onAct({ op, chargers: [charger] })} />
+        )} />
     </>
   )
 }
 
-export function Inspector({ charger, state, width, busy, navigate, onAct, onClose }: {
+export function Inspector({ charger, state, width, busy, navigate, onAct, onCorrect, onClose }: {
   charger: ChargerRef; state: InventoryState; width: number; busy: boolean
-  navigate: (to: Address) => void; onAct: (action: Action) => void; onClose: () => void
+  navigate: (to: Address) => void; onAct: (action: Action) => void; onCorrect: (values: Values) => void; onClose: () => void
 }) {
   const label = format(text.panel, charger)
   return (
@@ -198,7 +270,7 @@ export function Inspector({ charger, state, width, busy, navigate, onAct, onClos
         </Button>
         <Button variant="ghost" size="icon-sm" title={text.close} aria-label={text.close} onClick={onClose}><X /></Button>
       </div>
-      <ChargerDetails key={label} charger={charger} state={state} busy={busy} onAct={onAct} />
+      <ChargerDetails key={label} charger={charger} state={state} busy={busy} onAct={onAct} onCorrect={onCorrect} navigate={navigate} />
     </section>
   )
 }
@@ -238,8 +310,8 @@ export function ResizeHandle({ width, onResize }: { width: number; onResize: (wi
   )
 }
 
-export function ChargerPage({ charger, state, navigate }: {
-  charger: ChargerRef; state: InventoryState; navigate: (to: Address) => void
+export function ChargerPage({ charger, state, onCorrect, navigate }: {
+  charger: ChargerRef; state: InventoryState; onCorrect: (values: Values) => void; navigate: (to: Address) => void
 }) {
   const { report, setReport } = state
   const lifecycle = useLifecycle({
@@ -254,7 +326,7 @@ export function ChargerPage({ charger, state, navigate }: {
       <ReportNotice report={report} setReport={setReport} />
       {lifecycle.dialog}
       <div className="overflow-hidden rounded-xl border">
-        <ChargerDetails charger={charger} state={state} busy={lifecycle.busy} onAct={lifecycle.act} />
+        <ChargerDetails charger={charger} state={state} busy={lifecycle.busy} onAct={lifecycle.act} onCorrect={onCorrect} navigate={navigate} />
       </div>
     </div>
   )

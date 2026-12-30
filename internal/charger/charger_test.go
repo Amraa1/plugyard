@@ -371,3 +371,16 @@ func (l *logBook) dump(t *testing.T) {
 		t.Logf("%s %d %s", e.Time.Format("15:04:05.000"), e.Kind, e.Text)
 	}
 }
+
+func TestARefusedChargerTellsWhenItAsksAgain(t *testing.T) {
+	csms := csmstest.Start(t)
+	csms.Handle(v16.ActionBootNotification, func(string, json.RawMessage) (any, *ocppj.CallError) {
+		return v16.BootNotificationResponse{Status: v16.RegistrationRejected, CurrentTime: v16.Time{Time: time.Now()}, Interval: 14400}, nil
+	})
+	r := powerOn(t, charger.Config{ID: "CP-1", Model: twoConnectorModel(), CSMS: charger.CSMS{URL: csms.URL()}})
+	r.log.waitFor(t, charger.Event, "asking again in 4h0m0s")
+	at, err := time.Parse(time.RFC3339, r.Snapshot().OCPP.BootRetryAt)
+	if wait := time.Until(at); err != nil || wait < 3*time.Hour+59*time.Minute || wait > 4*time.Hour+time.Second {
+		t.Errorf("asks again at %v (%v)", at, err)
+	}
+}

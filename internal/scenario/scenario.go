@@ -21,13 +21,11 @@ import (
 	"github.com/Amraa1/plugyard/internal/model"
 )
 
-const stopTransaction = "stop-transaction"
-
 // Actions lists what a step can do, in the order help shows them: the
 // actions of "plugyard exec", then the commands that power a charger on and
 // off.
 var Actions = []string{
-	control.ActionPlug, control.ActionUnplug, control.ActionTap, stopTransaction, control.ActionUnlock,
+	control.ActionPlug, control.ActionUnplug, control.ActionTap, control.StepStopTransaction, control.ActionUnlock,
 	control.ActionFault, control.ActionClear, control.ActionOffline, control.ActionOnline, control.ActionReboot,
 	control.ActionFail,
 	control.OpStop, control.OpStart, control.OpRestart, control.OpKill,
@@ -41,72 +39,7 @@ type Scenario struct {
 }
 
 // Step is one timed action.
-type Step struct {
-	// Number is the step's position in the scenario, counting from 1.
-	Number int
-	// At is when the step runs, counted from the start of the run.
-	At time.Duration
-	// Charger is a charge point ID, a name, or a pattern.
-	Charger string
-	// Do is the action, one of Actions.
-	Do string
-	// Request holds the action with its options, for the actions of
-	// "plugyard exec". Its list of chargers is filled in when the step runs.
-	Request control.ExecRequest
-}
-
-// Power reports whether the step powers chargers on or off, as "plugyard
-// start", "stop", "restart" and "kill" do.
-func (s Step) Power() bool {
-	switch s.Do {
-	case control.OpStop, control.OpStart, control.OpRestart, control.OpKill:
-		return true
-	}
-	return false
-}
-
-// Describe returns the action with its options as it would be typed after
-// "plugyard exec <charger>".
-func (s Step) Describe() string {
-	parts := []string{s.Do}
-	if s.Do == stopTransaction {
-		parts[0] = control.ActionStop
-	}
-	req := s.Request
-	switch s.Do {
-	case control.ActionTap:
-		parts = append(parts, req.Tag)
-		if req.TagType != "" && req.TagType != "ISO14443" {
-			parts = append(parts, "--type", req.TagType)
-		}
-	case control.ActionFault:
-		parts = append(parts, req.Fault.Kind)
-		if req.Fault.StopsCharging != nil {
-			if *req.Fault.StopsCharging {
-				parts = append(parts, "--stops-charging")
-			} else {
-				parts = append(parts, "--keeps-charging")
-			}
-		}
-	case control.ActionFail:
-		parts = append(parts, req.Fail)
-	case control.ActionPlug:
-		if req.EVPreset != "" {
-			parts = append(parts, "--ev", req.EVPreset)
-		}
-	case control.ActionOffline:
-		if req.For > 0 {
-			parts = append(parts, "--for", req.For.String())
-		}
-	}
-	if req.EVSE > 0 {
-		parts = append(parts, "--evse", fmt.Sprint(req.EVSE))
-	}
-	if req.Connector > 0 {
-		parts = append(parts, "-n", fmt.Sprint(req.Connector))
-	}
-	return strings.Join(parts, " ")
-}
+type Step = control.Step
 
 // Duration returns the time of the last step.
 func (s *Scenario) Duration() time.Duration {
@@ -114,6 +47,15 @@ func (s *Scenario) Duration() time.Duration {
 		return 0
 	}
 	return s.Steps[len(s.Steps)-1].At
+}
+
+// Part returns the steps from one number to another, and the time at which a
+// run of them starts: that of its first step, without the wait before it.
+func (s *Scenario) Part(from, to int) ([]Step, time.Duration, error) {
+	if from < 1 || to > len(s.Steps) || from > to {
+		return nil, 0, fmt.Errorf("the scenario has steps 1 to %d; steps %d to %d cannot be run", len(s.Steps), from, to)
+	}
+	return s.Steps[from-1 : to], s.Steps[from-1].At, nil
 }
 
 type file struct {
@@ -198,9 +140,11 @@ func Parse(data []byte) (*Scenario, error) {
 		step.Number = number
 		// One numbering serves the file, the plan and --step: steps are
 		// written in the order they run.
-		if step.At < last {
+		switch {
+		case step.At < 0: // Its time is a problem of its own.
+		case step.At < last:
 			problem("step %d: at %s is earlier than the step before it (%s); write the steps in time order", number, step.At, last)
-		} else {
+		default:
 			last = step.At
 		}
 		s.Steps = append(s.Steps, step)
@@ -216,9 +160,9 @@ func parseStep(fs fileStep) (Step, []error) {
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
-	step := Step{Charger: strings.TrimSpace(fs.Charger), Do: strings.TrimSpace(fs.Do)}
+	step := Step{At: -1, Charger: strings.TrimSpace(fs.Charger), Do: strings.TrimSpace(fs.Do)}
 	step.Request.Action = step.Do
-	if step.Do == stopTransaction {
+	if step.Do == control.StepStopTransaction {
 		step.Request.Action = control.ActionStop
 	}
 
@@ -232,8 +176,9 @@ func parseStep(fs fileStep) (Step, []error) {
 			fail("at %q is not a time such as 0s, 30s or 10m", *fs.At)
 		case at < 0:
 			fail("at cannot be negative")
+		default:
+			step.At = at
 		}
-		step.At = at
 	}
 
 	switch {
@@ -265,15 +210,15 @@ func parseStep(fs fileStep) (Step, []error) {
 		"for": fs.For != "", "connector": fs.Connector != nil, "evse": fs.EVSE != nil, "step": fs.Step != "",
 	}
 	allowed := map[string][]string{
-		control.ActionPlug:    {"evse", "connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
-		control.ActionUnplug:  {"evse", "connector"},
-		control.ActionTap:     {"evse", "connector", "tag", "type"},
-		control.ActionFault:   {"evse", "connector", "kind", "code", "info", "vendorCode", "stopsCharging"},
-		control.ActionClear:   {"evse", "connector"},
-		stopTransaction:       {"evse", "connector"},
-		control.ActionUnlock:  {"evse", "connector"},
-		control.ActionOffline: {"for"},
-		control.ActionFail:    {"step"},
+		control.ActionPlug:          {"evse", "connector", "ev", "battery", "soc", "maxPower", "targetSoc", "curve"},
+		control.ActionUnplug:        {"evse", "connector"},
+		control.ActionTap:           {"evse", "connector", "tag", "type"},
+		control.ActionFault:         {"evse", "connector", "kind", "code", "info", "vendorCode", "stopsCharging"},
+		control.ActionClear:         {"evse", "connector"},
+		control.StepStopTransaction: {"evse", "connector"},
+		control.ActionUnlock:        {"evse", "connector"},
+		control.ActionOffline:       {"for"},
+		control.ActionFail:          {"step"},
 	}[step.Do]
 	for _, option := range []string{"evse", "connector", "tag", "type", "kind", "stopsCharging", "ev", "battery", "soc", "maxPower", "targetSoc", "curve", "code", "info", "vendorCode", "for", "step"} {
 		if given[option] && !slices.Contains(allowed, option) {

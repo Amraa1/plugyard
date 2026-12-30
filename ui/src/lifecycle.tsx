@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Play, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from "react"
+import { Play, PowerOff, RotateCw, Square, Trash2, X, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Commands, powerCommands, siteCommand } from "./command"
 import type { Charger, Site } from "./inventory"
 import { format, messages } from "./messages"
 import { Modal } from "./modal"
@@ -14,7 +15,7 @@ import { terms } from "./terms"
 
 const text = messages.lifecycle
 
-export type Op = "start" | "stop" | "restart" | "remove"
+export type Op = "start" | "stop" | "restart" | "remove" | "kill"
 // An action on a whole site, or on chargers of one or more sites.
 export type Action = { op: Op; site: string } | { op: Op; chargers: ChargerRef[] }
 type Target = { site: Site; charger: Charger }
@@ -23,7 +24,7 @@ export type Report = { ok: boolean; summary: string; details: string[] }
 type Result = { site: string; id: string; outcome: keyof typeof text.outcomes; message: string }
 type Failure = { kind: string; message: string }
 
-function count(chargers: number) {
+export function count(chargers: number) {
   return format(chargers === 1 ? messages.inventory.charger : messages.inventory.chargers, { count: chargers })
 }
 
@@ -49,7 +50,7 @@ function resolve(action: Action, sites: Site[]): Target[] {
 }
 
 // A site by name, or how many there are.
-function place(sites: string[]) {
+export function place(sites: string[]) {
   return sites.length === 1 ? sites[0] : format(text.sites, { count: sites.length })
 }
 
@@ -111,7 +112,7 @@ function Consequences({ op, whole, sites }: { op: Op; whole: boolean; sites: Sit
     <>
       {unsaved.length < sites.length && (
         <p>
-          {op === "stop" ? text.stopKeeps : op === "restart" ? text.restartBoots
+          {op === "stop" ? text.stopKeeps : op === "kill" ? text.killDrops : op === "restart" ? text.restartBoots
             : <Rich text={text.removeDeletes} values={{ command: <code>{terms.siteUp}</code> }} />}
         </p>
       )}
@@ -207,6 +208,9 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
                 : format(transactions === 1 ? text.transaction : text.transactions, { count: transactions })}
             </p>
             {consequences}
+            <Commands lines={whole && op !== "restart" && op !== "kill" ? [siteCommand(op, action.site, choice && saved === "delete")]
+              : powerCommands(op, affected.map((t) => ({ site: t.site.name, id: t.charger.id })),
+                op === "remove" && affected.some((t) => t.charger.power))} />
           </>
         )}
         <div className="flex flex-wrap justify-end gap-2">
@@ -221,9 +225,10 @@ function Confirm({ action, sites: live, busy, onCancel, onConfirm }: {
   )
 }
 
-const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2 }
+export const icons = { start: Play, stop: Square, restart: RotateCw, remove: Trash2, kill: PowerOff }
 
 // The actions that would change at least one of the chargers.
+// Cutting the power is a simulated interruption, offered where asked for.
 export function Actions({ label, names, chargers, only = ["start", "stop", "restart", "remove"], busy, onAct }: {
   label: string; names: Record<Op, string>; chargers: Charger[]; only?: Op[]; busy: boolean; onAct: (op: Op) => void
 }) {
@@ -274,15 +279,24 @@ export function useLifecycle({ sites, refresh, expire, setReport }: {
   }
 }
 
+// A report takes the focus once. The next page renders it for a moment before
+// the previous one has cleared it, and must keep the focus on its heading.
+const announced = new WeakSet<Report>()
+
 // The result of the last action. The button that led here may be gone, so the
 // result takes the focus. It is news only once, so it does not wait for the
 // next visit.
-export function ReportNotice({ report, setReport }: { report?: Report; setReport: (report?: Report) => void }) {
+export function ReportNotice({ report, setReport }: { report?: Report; setReport: Dispatch<SetStateAction<Report | undefined>> }) {
   const outcome = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (report) outcome.current?.focus()
+    if (!report || announced.has(report)) return
+    announced.add(report)
+    outcome.current?.focus()
   }, [report])
-  useEffect(() => () => setReport(undefined), [setReport])
+  // The action that closes this page may have a result of its own to show next.
+  const shown = useRef(report)
+  useEffect(() => void (shown.current = report), [report])
+  useEffect(() => () => setReport((current) => (current === shown.current ? undefined : current)), [setReport])
   if (!report) return null
   return (
     <div ref={outcome} tabIndex={-1} className="mb-5 overflow-hidden rounded-lg border outline-none">

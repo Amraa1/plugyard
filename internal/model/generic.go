@@ -11,6 +11,8 @@ import (
 type Generic struct {
 	ID    string
 	Model *Model
+	// Chargerfile is the text of a Chargerfile that declares the model.
+	Chargerfile string
 }
 
 var generics = buildGenerics()
@@ -29,12 +31,13 @@ func buildGenerics() []Generic {
 			{"dc-150", "DC 150 kW", "CCS2", "150kW", "phases: 1\nvoltage: 400"},
 			{"dc-350", "DC 350 kW", "CCS2", "350kW", "phases: 1\nvoltage: 800"},
 		} {
-			m, err := Parse(fmt.Appendf(nil, "vendor: Generic\nmodel: %s\nfirmware: 1.0.0\nocpp: %s\n%s\nconnectors: [{ id: 1, type: %s, maxPower: %s }]\n",
-				kind.name, version, kind.supply, kind.connector, kind.power))
+			text := fmt.Sprintf("vendor: Generic\nmodel: %s\nfirmware: 1.0.0\nocpp: %s\n%s\nevses:\n  - id: 1\n    maxPower: %s\n    connectors: [{ type: %s }]\n",
+				kind.name, version, kind.supply, kind.power, kind.connector)
+			m, err := Parse([]byte(text))
 			if err != nil {
 				panic(err)
 			}
-			all = append(all, Generic{ID: kind.id + "-" + version, Model: m})
+			all = append(all, Generic{ID: kind.id + "-" + version, Model: m, Chargerfile: text})
 		}
 	}
 	return all

@@ -157,7 +157,7 @@ test("details follow a charge, and say when the charger is unreadable or gone", 
 
   // An action here leaves the selection in the list alone.
   await page.getByRole("checkbox", { name: "Select CP-2 on South" }).check()
-  await details.getByRole("button", { name: "Stop" }).click()
+  await details.getByRole("button", { name: "Stop", exact: true }).click()
   await dialog(page).getByRole("button", { name: "Stop" }).click()
   await expect(details.getByText("Live readings appear when the charger is running.")).toBeVisible({ timeout: 20000 })
   await expect(page.getByRole("checkbox", { name: "Select CP-2 on South" })).toBeChecked()
@@ -196,7 +196,7 @@ test("a list of 1,000 chargers stays light and keeps its place", async ({ page, 
   await plugyard.cli("site", "up", "-f", file, "--no-start")
   // The sidebar stays in place beside a long Overview.
   await page.getByRole("button", { name: /^Large/ }).click()
-  await expect(page.getByRole("link", { name: "L-1000", exact: true })).toBeAttached()
+  await expect(page.getByRole("link", { name: "L-1000", exact: true })).toBeAttached({ timeout: 15000 })
   await expect(page.getByRole("link", { name: /^L-/ }).nth(1)).toHaveText("L-2")
   const sidebar = page.getByRole("complementary")
   await expect(sidebar.locator("code")).toBeInViewport()

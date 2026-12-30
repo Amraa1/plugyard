@@ -85,3 +85,42 @@ evses:
 	mustRun(t, "wait", "CP-1", "faulted", "--connector", "2")
 	mustRun(t, "wait", "CP-1", "idle", "--evse", "2")
 }
+
+func TestPsNamesTheEVSEOfAnOCPP201Connector(t *testing.T) {
+	useTempDataDir(t)
+	path := writeSite(t, "ws://localhost:1/ocpp", `
+name: places
+chargers:
+  a: { model: ./Chargerfile, id: CP-1, name: duo }
+`)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "Chargerfile"), []byte(`
+vendor: Acme
+model: Duo
+firmware: "1.0"
+ocpp: "2.0.1"
+evses:
+  - id: 1
+    maxPower: 150kW
+    connectors: [{ type: CCS2 }]
+  - id: 2
+    maxPower: 150kW
+    connectors: [{ type: CCS2 }, { type: CHAdeMO }]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "site", "up", "-f", path, "--no-start")
+
+	want := "CHARGE POINT ID  NAME  SITE    STATE    CONNECTORS\n" +
+		"CP-1             duo   places  stopped  1/1:idle 2/1:idle 2/2:idle\n"
+	if got := mustRun(t, "ps", "-a"); got != want {
+		t.Errorf("ps -a printed:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestHelpShowsTheEVSEFlag(t *testing.T) {
+	for _, command := range []string{"exec", "wait"} {
+		if help := mustRun(t, command, "--help"); !strings.Contains(help, "--evse int") {
+			t.Errorf("%s --help does not list --evse:\n%s", command, help)
+		}
+	}
+}

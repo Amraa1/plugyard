@@ -162,6 +162,10 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": map[string]string{"name": "taken"}})
 		return
 	}
+	if path, ok := fileExists(err); ok {
+		writeJSON(w, http.StatusConflict, map[string]string{"kind": "fileExists", "message": err.Error(), "path": path})
+		return
+	}
 	kind, status := failure(err)
 	writeJSON(w, status, map[string]string{"kind": string(kind), "message": hideURLs(err.Error())})
 }
@@ -200,4 +204,9 @@ var socketURL = regexp.MustCompile(`(wss?://)(?:[^\s"'/?#]*@)?([^\s"'/?#]*)[^\s"
 
 // hideURLs leaves only the scheme, host and port of the CSMS addresses in a
 // message, as everywhere else in the browser.
-func hideURLs(message string) string { return socketURL.ReplaceAllString(message, "$1$2") }
+func hideURLs(message string) string {
+	return dialURL.ReplaceAllString(socketURL.ReplaceAllString(message, "$1$2"), "$1$2")
+}
+
+// A failed connection names the CSMS address as an HTTP one.
+var dialURL = regexp.MustCompile(`(handshake request: Get "https?://)(?:[^"/?#]*@)?([^"/?#]*)[^"]*`)

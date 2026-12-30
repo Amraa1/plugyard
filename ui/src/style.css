@@ -61,6 +61,19 @@
   }
   .page > h1 { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.04em; }
   h1:focus { outline: none; }
+  .fold {
+    align-items: center;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    display: flex;
+    font-size: 0.8125rem;
+    gap: 0.375rem;
+    width: fit-content;
+  }
+  .fold:hover { color: var(--foreground); }
+  .fold[data-strong] { color: var(--foreground); font-size: 0.875rem; font-weight: 500; }
+  .fold svg { flex: none; transition: transform 0.15s; }
+  details[open] > .fold svg { transform: rotate(90deg); }
   .skip {
     background: var(--primary);
     border-radius: 0.375rem;
@@ -94,6 +107,7 @@
     overflow-wrap: anywhere;
     width: min(calc(100% - 2rem), 30rem);
   }
+  .confirm.wide { width: min(calc(100% - 2rem), 60rem); }
   .confirm::backdrop { background: rgb(0 0 0 / 45%); }
   :root:has(:is(.sheet, .confirm)[open]) { overflow: hidden; }
 }

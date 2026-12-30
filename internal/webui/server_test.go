@@ -17,7 +17,7 @@ import (
 
 func readLaunch(t *testing.T, s *Server) (path, token string) {
 	t.Helper()
-	link, err := s.LaunchFile()
+	link, err := s.LaunchFile("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestSingleUseAndShutdown(t *testing.T) {
 	if s.exchange(unused) != "" || len(s.sessions) != 0 {
 		t.Error("session survived shutdown")
 	}
-	if _, err := s.LaunchFile(); err == nil {
+	if _, err := s.LaunchFile(""); err == nil {
 		t.Error("issued launch after shutdown")
 	}
 }

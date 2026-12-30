@@ -1,0 +1,167 @@
+import { expect, type Page } from "@playwright/test"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { connector, fact, open, press } from "./drive"
+import { test } from "./environment"
+
+const main = (page: Page) => page.locator("main")
+const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true })
+const row = (page: Page, name: string) => main(page).getByRole("listitem", { name, exact: true })
+const visit = (page: Page, name: string) => page.getByRole("link", { name, exact: true }).click()
+
+test("a changed file is applied to a running site only after a review", async ({ page, plugyard, bay }) => {
+  test.setTimeout(90000)
+  const file = join(plugyard.dir, "Bay.yaml")
+  await open(page, "V16")
+  await press(page, 1, "Plug in EV")
+  await connector(page, 1).getByRole("textbox", { name: "Tag" }).fill("GOODTAG")
+  await press(page, 1, "Present tag")
+  await expect(fact(page, 1, "State")).toHaveText("Charging")
+
+  await visit(page, "Files")
+  await row(page, "Bay").getByRole("button", { name: "Open" }).click()
+  await button(page, "Edit Bay").click()
+  await page.getByLabel("Speed").fill("20")
+  await page.getByRole("group", { name: "bay-201" }).getByLabel("ID template").fill("NEW")
+  await button(page, "Review changes").click()
+  await page.getByRole("button", { name: "Save file" }).click()
+  await expect(page.getByText("The file of Bay is saved.")).toBeVisible()
+  await expect(row(page, "Bay")).toContainText("Changes not applied")
+  expect(bay.of("V16", "StopTransaction")).toHaveLength(0)
+  expect(await plugyard.ps()).toMatchObject({ "Bay/V16": "online", "Bay/V201": "online" })
+
+  await button(page, "Apply the file of Bay").click()
+  const review = page.getByRole("dialog", { name: "Apply the file of Bay?" })
+  await expect(review).toContainText("Site: speed")
+  await expect(review.getByRole("group", { name: "What changes" })).toContainText(/New chargersNEW.*deletedV201/)
+  await expect(review.getByRole("group", { name: "Transactions" })).toContainText("1 active transaction will end.")
+  await expect(review.getByRole("group", { name: "Transactions" })).toContainText("V16")
+  await page.screenshot({ path: "test-results/apply.png" })
+  await review.getByRole("button", { name: "Cancel" }).click()
+  await expect(review).toHaveCount(0)
+  expect(await plugyard.ps()).toMatchObject({ "Bay/V16": "online", "Bay/V201": "online" })
+  expect(bay.of("V16", "StopTransaction")).toHaveLength(0)
+
+  // Starting the site brings the saved settings back, not those of the file.
+  await plugyard.cli("site", "stop", "-s", "Bay")
+  await plugyard.cli("site", "start", "-s", "Bay")
+  expect(Object.keys(await plugyard.ps())).toEqual(expect.arrayContaining(["Bay/V16", "Bay/V201"]))
+  await expect(row(page, "Bay")).toContainText("Changes not applied")
+
+  // Another change after the review asks for another look.
+  await button(page, "Apply the file of Bay").click()
+  await expect(review).toContainText("Site: speed")
+  await writeFile(file, (await readFile(file, "utf8")).replace("id: NEW", "id: NEWER"))
+  await review.getByRole("button", { name: "Stop and apply" }).click()
+  await expect(review.getByRole("status").first()).toContainText("Look at the changes again")
+  await expect(review).toContainText("NEWER")
+  expect(Object.keys(await plugyard.ps())).toContain("Bay/V201")
+  await review.getByRole("button", { name: "Stop and apply" }).click()
+  await expect(page.getByText("The file of Bay is applied, and the site is running.")).toBeVisible({ timeout: 30000 })
+  const chargers = Object.keys(await plugyard.ps())
+  expect(chargers).toContain("Bay/NEWER")
+  expect(chargers).not.toContain("Bay/V201")
+  await expect(row(page, "Bay")).not.toContainText("Changes not applied")
+  await expect.poll(() => bay.of("NEWER", "BootNotification").length).toBe(1)
+
+  // The same file can be applied again on purpose.
+  await button(page, "Apply the file of Bay").click()
+  await expect(review).toContainText("The file has the same settings as the site.")
+  await review.getByRole("button", { name: "Stop and apply" }).click()
+  await expect.poll(() => bay.of("NEWER", "BootNotification").length, { timeout: 30000 }).toBe(2)
+})
+
+test("a shared model is updated for its sites, or kept and saved as a new one", async ({ page, plugyard }) => {
+  const models = join(plugyard.dir, "home", "Plugyard", "models")
+  await visit(page, "Models")
+  await button(page, "New model").click()
+  await page.getByLabel("Vendor").fill("Acme")
+  await page.getByLabel("Model name").fill("Duo")
+  await button(page, "Save model").click()
+  await expect(row(page, "Duo")).toBeVisible()
+  for (const name of ["West", "East"]) {
+    await visit(page, "Create")
+    await visit(page, "Create site")
+    await page.getByLabel("Site name").fill(name)
+    await page.getByLabel("CSMS URL").fill("ws://localhost:9001")
+    await page.getByLabel("Model", { exact: true }).selectOption({ label: "Acme Duo · CCS2" })
+    await button(page, "Create").click()
+    await expect(page.getByText(name + " is created and stopped.")).toBeVisible()
+  }
+  const edit = async (from: string, to: string) => {
+    await visit(page, "Models")
+    await button(page, "Edit Duo").click()
+    const code = main(page).getByRole("textbox", { name: "Chargerfile" })
+    const before = await readFile(join(models, "acme-duo.yaml"), "utf8")
+    await expect(code).toContainText(from)
+    await code.click()
+    await page.keyboard.press("ControlOrMeta+a")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.insertText(before.replace(from, to))
+    await expect(button(page, "Review changes")).toHaveAttribute("aria-disabled", "false")
+    await button(page, "Review changes").click()
+    return before
+  }
+  const dialog = page.getByRole("dialog", { name: "Save these changes?" })
+
+  const before = await edit("50kW", "60kW")
+  await expect(dialog).toContainText("Sites that use this model: East, West")
+  await page.screenshot({ path: "test-results/model-review.png" })
+  await dialog.getByLabel("Name of the new model").fill("Duo")
+  await dialog.getByRole("button", { name: "Save as a new model" }).click()
+  await expect(dialog.getByLabel("Name of the new model")).toHaveAccessibleDescription(/name/i)
+  await dialog.getByLabel("Name of the new model").fill("Duo 60")
+  await dialog.getByRole("button", { name: "Save as a new model" }).click()
+  await expect(page.getByText("Duo 60 is in your library.")).toBeVisible()
+  await expect(row(page, "Duo 60")).toContainText("60 kW")
+  expect(await readFile(join(models, "acme-duo.yaml"), "utf8")).toBe(before)
+  await visit(page, "Files")
+  await expect(row(page, "West")).not.toContainText("Changes not applied")
+
+  await edit("50kW", "70kW")
+  await dialog.getByRole("button", { name: "Update the model" }).click()
+  await expect(page.getByText("Duo is updated.")).toBeVisible()
+  await expect(main(page)).toContainText("Files page to use it: East, West")
+  await visit(page, "Files")
+  for (const name of ["West", "East"]) await expect(row(page, name)).toContainText("Changes not applied")
+  await button(page, "Apply the file of West").click()
+  const review = page.getByRole("dialog", { name: "Apply the file of West?" })
+  await expect(review).toContainText("Changed: model")
+  await expect(review.getByRole("button", { name: "Apply and start" })).toBeVisible()
+})
+
+test("a name that another site has is explained, and nothing is applied", async ({ page, plugyard }) => {
+  const file = join(plugyard.dir, "Lobby.yaml")
+  const text = ["name: Lobby", "csms: { url: ws://localhost:9001 }", "chargers:", "  a: { model: ./Chargerfile, id: L-1, name: lobby, state: { connection: offline } }"].join("\n")
+  await writeFile(file, text)
+  await plugyard.cli("site", "up", "-f", file, "--no-start")
+  await writeFile(file, text.replace("name: Lobby", "name: Foyer"))
+  await visit(page, "Files")
+  await row(page, "Lobby").getByRole("button", { name: "Open" }).click()
+  await button(page, "Apply the file of Foyer").click()
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Another charger has a name that this file gives.")
+})
+
+test("a broken shared model still names the sites that use it", async ({ page, plugyard }) => {
+  const space = join(plugyard.dir, "home", "Plugyard")
+  const good = await readFile(join(plugyard.dir, "Chargerfile"), "utf8")
+  await mkdir(join(space, "models"), { recursive: true })
+  await writeFile(join(space, "models", "duo.yaml"), good)
+  for (const name of ["East", "West"]) {
+    await mkdir(join(space, "sites", name), { recursive: true })
+    await writeFile(join(space, "sites", name, "site.yaml"), [
+      "name: " + name, "csms: { url: ws://localhost:9001 }", "chargers:", `  a: { model: ../../models/duo.yaml, id: ${name} }`].join("\n"))
+  }
+  await writeFile(join(space, "models", "duo.yaml"), good + "\nunknownSetting: 1\n")
+  await visit(page, "Models")
+  await main(page).getByRole("button", { name: /^Edit duo/ }).click()
+  const code = main(page).getByRole("textbox", { name: "Chargerfile" })
+  await expect(code).toContainText("unknownSetting")
+  await code.click()
+  await page.keyboard.press("ControlOrMeta+a")
+  await page.keyboard.press("Backspace")
+  await page.keyboard.insertText(good)
+  await expect(button(page, "Review changes")).toHaveAttribute("aria-disabled", "false")
+  await button(page, "Review changes").click()
+  await expect(page.getByRole("dialog", { name: "Save these changes?" })).toContainText("Sites that use this model: East, West")
+})

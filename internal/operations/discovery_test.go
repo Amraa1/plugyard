@@ -130,3 +130,93 @@ func TestReadInventoryIsolatesProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A site can end between being found and being asked for its chargers. The
+// other sites must still be listed.
+func TestDiscoveryLeavesOutASiteThatEndsMeanwhile(t *testing.T) {
+	dir := socketDir(t)
+	info := func(w http.ResponseWriter, site string) {
+		json.NewEncoder(w).Encode(control.Info{Site: site, Protocol: control.ProtocolVersion})
+	}
+	l, err := net.Listen("unix", control.SocketPath(dir, "ending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ending := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			info(w, "ending")
+			return
+		}
+		l.Close()
+		panic(http.ErrAbortHandler)
+	})}
+	defer ending.Close()
+	go ending.Serve(l)
+	serve(t, dir, "staying", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			info(w, "staying")
+			return
+		}
+		w.Write([]byte("[]"))
+	})
+
+	w, err := operations.Open(t.Context(), "")
+	if err != nil {
+		t.Fatalf("discovery: %v", err)
+	}
+	defer w.Close()
+	if sites := w.RunningSites(); len(sites) != 1 || sites[0].Site != "staying" {
+		t.Errorf("running sites = %+v, want staying alone", sites)
+	}
+}
+
+func TestRunsLeaveOutASiteThatEndsMeanwhile(t *testing.T) {
+	dir := socketDir(t)
+	l, err := net.Listen("unix", control.SocketPath(dir, "ending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ending := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/info":
+			json.NewEncoder(w).Encode(control.Info{Site: "ending", Protocol: control.ProtocolVersion})
+		case "/v1/chargers":
+			w.Write([]byte("[]"))
+		default:
+			l.Close()
+			panic(http.ErrAbortHandler)
+		}
+	})}
+	defer ending.Close()
+	go ending.Serve(l)
+
+	w, err := operations.Open(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if runs, err := w.Runs(t.Context()); err != nil || len(runs) != 0 {
+		t.Errorf("runs = %+v, %v; want none", runs, err)
+	}
+}
+
+func TestDiscoveryReportsARunningSiteThatDoesNotAnswer(t *testing.T) {
+	dir := socketDir(t)
+	serve(t, dir, "depot", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			json.NewEncoder(w).Encode(control.Info{Site: "depot", Protocol: control.ProtocolVersion})
+			return
+		}
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	})
+	w, err := operations.Open(t.Context(), "")
+	var failure *operations.Error
+	if !errors.As(err, &failure) || failure.Kind != operations.Unavailable {
+		t.Errorf("discovery = %v, want that the site did not answer", err)
+	}
+	if w != nil {
+		w.Close()
+	}
+}

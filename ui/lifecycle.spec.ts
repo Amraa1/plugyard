@@ -150,3 +150,45 @@ test("a failure is explained and never retried", async ({ page, plugyard }) => {
   await chargerAction(page, "Stop").click()
   await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeInViewport()
 })
+
+test("a site takes its place when its name becomes known", async ({ page, plugyard }) => {
+  const sites = page.locator(".site-index button")
+  await expect(sites).toHaveText([/^North/, /^South/])
+  // A site has no name while its database cannot be read, and comes last.
+  const event = (name: string, data: unknown) => "event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n"
+  const site = (name: string) => ({ ref: "s-" + name, name, status: "stopped", chargers: [] })
+  await page.route("**/_ui/inventory", (route) => route.abort())
+  await page.route("**/_ui/events", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: event("snapshot", { revision: 1, sites: [site("South"), { ...site("North"), name: "", status: "unknown" }] })
+      + event("inventory", { revision: 2, upserted: [site("North")] }),
+  }))
+  await page.reload()
+  await expect(sites).toHaveText([/^North/, /^South/])
+  await expect(page.getByRole("region", { name: "North" })).toBeVisible()
+})
+
+test("a late first reading does not hide a newer change", async ({ page, plugyard }) => {
+  // The page asks for a reading and follows the changes at the same time, and
+  // the answers can arrive in any order.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route("**/_ui/inventory", async (route) => {
+    if (!first) return route.continue()
+    first = false
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  await page.getByRole("link", { name: "Overview" }).click()
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect.poll(() => first).toBe(false)
+  await plugyard.cli("site", "start", "-s", "South")
+  await expect(page.getByRole("button", { name: /South Running/ })).toBeVisible({ timeout: 20000 })
+  const answered = page.waitForResponse("**/_ui/inventory")
+  release()
+  await answered
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled()
+  await expect(page.getByRole("button", { name: /South Running/ })).toBeVisible()
+})

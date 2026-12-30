@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Amraa1/plugyard/internal/desktop"
 	"github.com/Amraa1/plugyard/internal/operations"
 )
 
@@ -35,12 +37,32 @@ func (e *UsageError) Unwrap() error { return e.Err }
 // A command returns it after it has already reported what went wrong.
 var errFailed = errors.New("failed")
 
+// errTerminalClosed is why a command is asked to shut down when the window it
+// runs in was closed, and not the command itself interrupted.
+var errTerminalClosed = errors.New("the terminal was closed")
+
 // Run executes plugyard with the given arguments (without the program name)
 // and returns the process exit code. Ctrl+C or a termination signal asks the
 // running command to shut down in an orderly way.
 func Run(args []string, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		select {
+		case s := <-signals:
+			// Windows has no SIGTERM: Go gives it when the console window is
+			// closed. Elsewhere that is SIGHUP, which ends the process at once.
+			if s == syscall.SIGTERM && runtime.GOOS == "windows" {
+				cancel(errTerminalClosed)
+				return
+			}
+			cancel(nil)
+		case <-ctx.Done():
+		}
+	}()
 	return RunContext(ctx, args, stdout, stderr)
 }
 
@@ -118,7 +140,9 @@ func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "plugyard",
 		Short: "Simulate EV chargers for testing a CSMS",
-		Long:  "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.",
+		Long: "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.\n\n" +
+			"Use it in your browser with the Web UI, or in your terminal with the commands\n" +
+			"below. Both control the same chargers. Without a command it opens the Web UI.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommand(cmd, args[0])
@@ -128,12 +152,28 @@ func newRoot() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
+			switch {
+			case desktop.Clicked():
+				return openFromDesktop(cmd)
+			case stdoutIsTerminal() && desktop.Available() && !inContainer():
+				fmt.Fprintf(cmd.OutOrStdout(), "Run '%s --help' for the other commands.\n", cmd.Root().Name())
+				ui, _, err := cmd.Root().Find([]string{"ui"})
+				if err != nil {
+					return err
+				}
+				ui.SetContext(cmd.Context())
+				return ui.RunE(ui, nil)
+			default:
+				// A script or an agent asks what Plugyard can do.
+				return cmd.Help()
+			}
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
+	// Opening Plugyard from Explorer opens the Web UI instead of a warning.
+	cobra.MousetrapHelpText = ""
 
-	root.AddCommand(newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
+	root.AddCommand(newDesktop(), newExec(), newInfo(), newInit(), newInspect(), newLogs(), newPs(), newRun(), newScenario(), newSchema(), newSite(), newStats(), newUI(), newUninstall(), newUpdate(), newVersion(), newWait())
 	root.AddCommand(newPowerCommands()...)
 	root.AddCommand(newAgents(), newAPI(), newCharger(), newSiteLs("sites"))
 

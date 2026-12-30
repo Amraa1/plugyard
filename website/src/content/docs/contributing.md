@@ -1,5 +1,5 @@
 ---
-title: Contributing
+title: Contribute to Plugyard
 description: Build and test Plugyard locally, preview website documentation, and open a pull request.
 ---
 

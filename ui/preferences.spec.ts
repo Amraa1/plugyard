@@ -152,7 +152,7 @@ test("pages work by address, keyboard and at 360 px", async ({ page, plugyard })
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()))
   page.on("pageerror", (error) => problems.push(error.message))
   await page.goto(await plugyard.start())
-  await expect(page.getByText("Your local Web UI is ready.")).toBeVisible()
+  await expect(page.getByText(/^Simulate EV chargers and test them against your CSMS/)).toBeVisible()
 
   await page.keyboard.press("Tab")
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
@@ -240,7 +240,8 @@ test("a failed read or an expired session keeps the page usable", async ({ page,
   await url.fill("ws://unsaved")
   await page.route("**/_ui/preferences", (route) => route.fulfill({ status: 401 }))
   await page.getByRole("button", { name: "Save" }).click()
-  await expect(page.getByText(/Browser session expired/)).toBeVisible()
+  await expect(page.getByText(/Your browser session has expired\. Open Plugyard from your Start menu/)).toBeVisible()
+  await expect(page.getByRole("navigation")).toHaveCount(0)
   await expect(url).toHaveValue("ws://unsaved")
 
   await page.unroute("**/_ui/preferences")

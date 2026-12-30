@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
+import { Monitor, siteSummary, type ActivityState } from "./activity"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Actions, ReportNotice, useLifecycle, type Op, type Report } from "./lifecycle"
@@ -8,6 +9,7 @@ import { Notice } from "./notice"
 import { bootStatus, EvseReadings, Reading } from "./readings"
 import { PageLink, type Address } from "./router"
 import { managementRequest } from "./session"
+import { Summary } from "./summary"
 import { protocolName, terms } from "./terms"
 import "./inventory.css"
 
@@ -76,7 +78,11 @@ function applyDelta(previous: Snapshot | undefined, delta: InventoryDelta): Snap
   for (const site of upserted.values()) {
     if (!rows.some((row) => row.ref === site.ref)) rows.push(site)
   }
-  return reconcile(rows, previous)
+  const next = reconcile(rows, previous)
+  // The order of a full reading: by name, with unidentified sites last.
+  next.sites.sort((a, b) => Number(!a.name) - Number(!b.name)
+    || (a.name === b.name ? Number(a.ref > b.ref) - Number(a.ref < b.ref) : a.name < b.name ? -1 : 1))
+  return next
 }
 
 // Natural order, so that CP-2 comes before CP-10.
@@ -89,6 +95,11 @@ export function unreadable(site: Site) {
 // Only a site with a verified current reading can be acted on.
 export function verified(site: Observation) {
   return !site.stale && site.name !== "" && (site.status === "running" || site.status === "stopped")
+}
+
+// A charger that is off has no fault right now.
+export function isFaulted(charger: Charger) {
+  return !!charger.power && !!(charger.fault || charger.connectors?.some((k) => k.fault || k.state === "faulted"))
 }
 
 export function displayName(site: Site) {
@@ -109,7 +120,7 @@ function totals(site: Observation) {
         count: rows.filter((c) => c.connectors?.some((k) => k.state === "charging")).length,
       }),
       format(text.faulted, {
-        count: rows.filter((c) => c.fault || c.connectors?.some((k) => k.fault || k.state === "faulted")).length,
+        count: rows.filter(isFaulted).length,
       }),
     )
   }
@@ -159,6 +170,8 @@ function SitePanel({ site, controls, navigate }: {
 }) {
   // Only a verified current reading can say what an action would affect.
   const controllable = verified(site)
+  const refused = controllable && site.status === "running"
+    ? site.chargers.filter((c) => c.power && c.connection !== "offline" && (c.boot === "Rejected" || c.boot === "Pending")) : []
   return (
     <section className="site" aria-label={displayName(site)}>
       <div className="site-title">
@@ -174,11 +187,18 @@ function SitePanel({ site, controls, navigate }: {
             busy={controls.busy} onAct={(op) => controls.act(op)} />
         )}
       </div>
+      {refused.length > 0 && (
+        <Notice>
+          <strong>{format(refused.length === 1 ? text.refusedOne : text.refused, { csms: terms.csms, count: refused.length })}</strong>{" "}
+          {format(text.refusedHint, { csms: terms.csms })}{" "}
+          <Button variant="outline" size="sm" onClick={() => controls.pick(refused.map((c) => c.id))}>{text.pickRefused}</Button>
+        </Notice>
+      )}
       {site.savedIssue && <Notice>{text.issues[site.savedIssue]}</Notice>}
       {site.status === "incompatible" && (
         <Notice>
           <details>
-            <summary>{text.incompatible}</summary>
+            <Summary>{text.incompatible}</Summary>
             <p className="mt-1.5 max-w-[70ch] text-foreground">{text.incompatibleHelp}</p>
           </details>
         </Notice>
@@ -248,6 +268,9 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   const [busy, setBusy] = useState(connected)
   const [failed, setFailed] = useState(false)
   const [report, setReport] = useState<Report>()
+  // The revision that the snapshot shows. Events and answers can overtake
+  // each other.
+  const shown = useRef(0)
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -259,7 +282,11 @@ export function useInventory(connected: boolean, onExpired: () => void) {
       }
       if (!response.ok) throw Error()
       const rows: Site[] = await response.json()
-      setSnapshot((previous) => reconcile(rows, previous))
+      const revision = Number(response.headers.get("Inventory-Revision") ?? shown.current)
+      if (revision >= shown.current) {
+        shown.current = revision
+        setSnapshot((previous) => reconcile(rows, previous))
+      }
       setFailed(false)
     } catch {
       setFailed(true)
@@ -272,6 +299,7 @@ export function useInventory(connected: boolean, onExpired: () => void) {
   }, [connected, refresh])
 
   function receive(event: string, data: unknown) {
+    if (event === "snapshot" || event === "inventory") shown.current = (data as InventorySnapshot).revision
     if (event === "snapshot") {
       setSnapshot((previous) => reconcile((data as InventorySnapshot).sites, previous))
       setFailed(false)
@@ -286,8 +314,9 @@ export function useInventory(connected: boolean, onExpired: () => void) {
 
 export type InventoryState = ReturnType<typeof useInventory>
 
-export function Inventory({ state, navigate, children }: {
-  state: InventoryState; navigate: (to: Address) => void; children: ReactNode
+export function Inventory({ state, activity, navigate, onFaulted, children }: {
+  state: InventoryState; activity: ActivityState; navigate: (to: Address) => void
+  onFaulted: () => void; children: ReactNode
 }) {
   const { snapshot, selected, select, busy, failed, refresh, report, setReport } = state
   const sites = snapshot?.sites.filter((s) => s.status !== "down") ?? []
@@ -319,27 +348,32 @@ export function Inventory({ state, navigate, children }: {
       <ReportNotice report={report} setReport={setReport} />
       {lifecycle.dialog}
       {!failed && snapshot?.sites.length === 0 && children}
+      {current && <Monitor {...activity} sites={failed ? [] : sites} navigate={navigate} onFaulted={onFaulted} />}
       {current && (
         <div className="split">
           <div className="site-index">
-            {sites.map((site) => (
-              <button key={site.ref} aria-pressed={site.ref === current.ref} onClick={() => select(site.ref)}>
+            {sites.map((site) => {
+              const faulted = verified(site) ? site.chargers.filter(isFaulted).length : 0
+              return <button key={site.ref} aria-pressed={site.ref === current.ref} onClick={() => select(site.ref)}>
                 {displayName(site)}
                 <small>
                   {site.savedIssue && site.status === "unknown"
                     ? text.issueTitles[site.savedIssue]
                     : text.statuses[site.status]}
                   {site.stale ? " · " + text.stale : ""}
+                  {faulted > 0 && <> · <span className="text-destructive">{format(text.faulted, { count: faulted })}</span></>}
+                </small>
+                <small>{siteSummary(site, activity.activity)}
                 </small>
               </button>
-            ))}
+            })}
           </div>
           <SitePanel key={current.ref} site={failed ? { ...current, stale: true } : current} controls={controls} navigate={navigate} />
         </div>
       )}
       {down.length > 0 && (
         <details className="down">
-          <summary>{format(text.downSites, { count: down.length })}</summary>
+          <Summary>{format(text.downSites, { count: down.length })}</Summary>
           {down.map((s) => (
             <div key={s.ref}>{displayName(s)} · {text.statuses.down}</div>
           ))}

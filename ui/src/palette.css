@@ -1,0 +1,33 @@
+.palette {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  color: inherit;
+  margin: 12vh auto auto;
+  overflow: hidden;
+  width: min(calc(100% - 2rem), 38rem);
+}
+.palette::backdrop { background: rgb(0 0 0 / 45%); }
+:root:has(.palette[open]) { overflow: hidden; }
+.palette-search { align-items: center; border-bottom: 1px solid var(--border); display: flex; gap: 8px; padding: 0 14px; }
+.palette-search button {
+  align-items: center; background: var(--tint); border-radius: 6px; color: var(--primary); display: flex; flex-shrink: 0;
+  font-size: 13px; gap: 6px; max-width: 50%; overflow: hidden; padding: 4px 8px; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette-search button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.palette-search input { background: none; flex: 1; font-size: 16px; min-width: 0; outline: none; padding: 14px 0; }
+.palette-search input::placeholder { color: var(--muted-foreground); }
+.palette-list { max-height: min(24rem, 55vh); overflow: auto; padding: 6px; }
+.palette-list h2 { color: var(--muted-foreground); font-size: 12px; font-weight: 500; padding: 8px 10px 4px; }
+.palette-list p { color: var(--muted-foreground); font-size: 13px; padding: 6px 10px; }
+.palette-item { align-items: center; border-radius: 8px; cursor: pointer; display: flex; font-size: 14px; gap: 10px; padding: 8px 10px; }
+.palette-item svg { color: var(--muted-foreground); flex-shrink: 0; }
+.palette-item[aria-selected="true"] { background: var(--accent); }
+.palette-item[aria-disabled="true"] { color: var(--muted-foreground); cursor: default; }
+.palette-name { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item small {
+  color: var(--muted-foreground); flex: 1; font-size: 12px; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette-none { color: var(--muted-foreground); font-size: 14px; padding: 6px 16px 18px; }
+.palette-keys { border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; padding: 8px 16px; }
+@media (forced-colors: active) { .palette-item[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
