@@ -18,7 +18,11 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     // Nothing listens there, so the address needs a correction.
     await page.getByLabel("CSMS URL").fill("ws://127.0.0.1:9/ocpp")
     const model = page.getByLabel("Model", { exact: true })
-    await model.selectOption(await model.locator(`optgroup[label*="${version}"] option`).first().getAttribute("value") as string)
+    // Someone who does not know models can keep the suggested one.
+    await expect(model).toHaveValue("dc-50-1.6")
+    await expect(page.locator("#model-hint")).toHaveText(
+      "This model speaks OCPP 1.6J. Any model works for a first charge. Not your exact charger? Choose the closest one.")
+    if (version !== "1.6") await model.selectOption("dc-50-" + version)
     await button(page, "Create").click()
 
     await expect(step(page)).toHaveText("Boot and register")
@@ -39,7 +43,13 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     await button(page, "Create & start").click()
 
     // The CSMS does not know the charger yet.
-    await expect(page.locator("main")).toContainText("answered Rejected", { timeout: 15000 })
+    await expect(page.locator("main")).toContainText("Your CSMS, the server that manages chargers, refused " + id, { timeout: 15000 })
+    await expect(page.locator("main")).toContainText("accept it if it is listed there already")
+    // Allowing the charger and trying again come first, not its settings.
+    await expect(page.locator(".guide-now ol li").last()).toHaveText("Then choose Try again now here.")
+    await expect(button(page, "Edit settings")).toHaveCount(0)
+    await expect(button(page, "Wrong ID or address?")).toBeVisible()
+    await expect(page.locator("main")).toContainText(/asks again by itself at .*\d/)
     await expect(step(page)).toHaveText("Boot and register")
     if (version === "1.6") await page.screenshot({ path: "test-results/guide-rejected.png" })
     csms.boots[id] = "Accepted"
@@ -77,6 +87,29 @@ for (const [version, started, stopped] of [["1.6", "StartTransaction", "StopTran
     await expect(page.getByText("New to Plugyard?")).toHaveCount(0)
   })
 }
+
+test("a refused charger gets another ID on its own page, until it is accepted", async ({ page, plugyard, csms }) => {
+  void plugyard
+  csms.boots["WRONG-1"] = "Rejected"
+  await page.getByRole("link", { name: "Create", exact: true }).click()
+  await page.getByLabel("Charge point ID").fill("WRONG-1")
+  await page.getByLabel("CSMS URL").fill(csms.url)
+  await page.getByLabel("Model", { exact: true }).selectOption("dc-50-1.6")
+  await button(page, "Create & start").click()
+  await expect(page.getByText("WRONG-1 is created and running.")).toBeVisible()
+  await page.getByRole("link", { name: "Chargers" }).click()
+  await page.getByRole("link", { name: "WRONG-1 on WRONG-1" }).click()
+  await page.getByRole("link", { name: "Open full page" }).click()
+  await expect(page.locator("main")).toContainText("refused WRONG-1", { timeout: 15000 })
+  await page.screenshot({ path: "test-results/charger-refused.png" })
+  await button(page, "Edit settings").click()
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("dc-50-1.6")
+  await page.getByLabel("Charge point ID").fill("RIGHT-1")
+  await button(page, "Create & start").click()
+  await expect(page.getByRole("heading", { level: 1, name: "RIGHT-1" })).toBeVisible()
+  await expect(page.locator("main")).toContainText("your CSMS knows the charger as RIGHT-1", { timeout: 15000 })
+  await expect(button(page, "Edit settings")).toHaveCount(0)
+})
 
 test("the guide can be dismissed for good, reopened, and used with an existing charger", async ({ page, bay }) => {
   void bay

@@ -34,6 +34,8 @@ type Snapshot struct {
 type ChargerOCPP struct {
 	Version    string `json:"version"`
 	BootStatus string `json:"bootStatus,omitempty"`
+	// BootRetryAt is when a charger that the CSMS did not accept asks again.
+	BootRetryAt string `json:"bootRetryAt,omitempty"`
 }
 
 // ConnectorSnapshot is the state of a connector at one moment.

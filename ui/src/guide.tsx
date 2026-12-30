@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { chargerRows, findRow } from "./charger-rows"
 import type { Values } from "./create"
-import { useDetails, type Details } from "./details"
+import { isRefused, Refused, useDetails, useSettings, type Details } from "./details"
 import { lastTag, TagInput, useAct } from "./drive"
 import { logView, type LogLine } from "./exchanges"
 import type { InventoryState } from "./inventory"
@@ -23,9 +23,7 @@ type Step = (typeof steps)[number]
 // tab, so that looking at another page loses nothing.
 export type GuideState = {
   charger?: ChargerRef
-  // The settings of a charger that the guide created.
-  values?: Values
-  creating?: "new" | "correct"
+  creating?: boolean
   transaction?: "seen" | "ended"
   complete?: boolean
 }
@@ -33,7 +31,7 @@ export const noGuide: GuideState = {}
 
 type Props = {
   state: InventoryState; guide: GuideState; setGuide: (update: (previous: GuideState) => GuideState) => void
-  failures: LogLine[]; navigate: (to: Address) => void; onDismiss: () => void
+  failures: LogLine[]; onCorrect: (values: Values) => void; navigate: (to: Address) => void; onDismiss: () => void
 }
 
 const registered = (d: Details) => d.power && d.connection === "online" && d.boot === "Accepted"
@@ -81,7 +79,7 @@ function Setup({ state, setGuide, navigate, gone }: Props & { gone?: string }) {
       <p>{format(text.setup, { csms: terms.csms })}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => {
-          setGuide(() => ({ creating: "new" }))
+          setGuide(() => ({ creating: true }))
           navigate("create")
         }}><Plus data-icon="inline-start" />{text.create}</Button>
       </div>
@@ -101,10 +99,11 @@ function Setup({ state, setGuide, navigate, gone }: Props & { gone?: string }) {
   )
 }
 
-function Progress({ charger, state, guide, setGuide, failures, navigate, onDismiss, ...props }: Props & { charger: ChargerRef }) {
+function Progress({ charger, state, guide, setGuide, failures, onCorrect, navigate, onDismiss, ...props }: Props & { charger: ChargerRef }) {
   const row = findRow(chargerRows(state.snapshot?.sites, state.failed), charger)
   const { details: d, problem } = useDetails(charger, row?.charger, state.expire)
   const lifecycle = useLifecycle({ sites: state.snapshot?.sites ?? [], refresh: state.refresh, expire: state.expire, setReport: state.setReport })
+  const settings = useSettings(charger, !!d && !registered(d))
   const k = connectorOf(d)
   const { busy, run, setReport, result } = useAct(charger, { evse: k?.evse, connector: k?.connector }, state.expire)
   const whole = useAct(charger, {}, state.expire)
@@ -124,7 +123,7 @@ function Progress({ charger, state, guide, setGuide, failures, navigate, onDismi
   })
 
   if (problem === "gone") {
-    return <Setup {...props} state={state} guide={guide} setGuide={setGuide} failures={failures} navigate={navigate}
+    return <Setup {...props} state={state} guide={guide} setGuide={setGuide} failures={failures} onCorrect={onCorrect} navigate={navigate}
       onDismiss={onDismiss} gone={charger.id} />
   }
   const id = <strong className="font-mono">{charger.id}</strong>
@@ -150,15 +149,13 @@ function Progress({ charger, state, guide, setGuide, failures, navigate, onDismi
     body = <p>{problem ? text.unread : text.reading}</p>
   } else if (!registered(d)) {
     step = "boot"
-    const refused = d.boot === "Rejected" || d.boot === "Pending"
     const why = !d.power ? format(text.stopped, { id: charger.id, csms: terms.csms })
       : d.connection === "offline" ? format(text.offline, { id: charger.id, endpoint: d.endpoint || terms.csms, csms: terms.csms })
-        : refused ? format(text.refused, { csms: terms.csms, status: d.boot!, id: charger.id })
-          : d.connection === "online" ? format(text.waiting, { id: charger.id, message: "BootNotification" })
-            : format(text.connecting, { id: charger.id, endpoint: d.endpoint || terms.csms })
+        : d.connection === "online" ? format(text.waiting, { id: charger.id, message: "BootNotification" })
+          : format(text.connecting, { id: charger.id, endpoint: d.endpoint || terms.csms })
     body = (
       <>
-        <p>{why}</p>
+        {isRefused(d) ? <Refused details={d} action={text.retry} /> : <p>{why}</p>}
         <div className="flex flex-wrap gap-2">
           {!d.power ? (
             <Button size="sm" disabled={lifecycle.busy} onClick={() => lifecycle.act({ op: "start", chargers: [charger] })}>
@@ -167,7 +164,7 @@ function Progress({ charger, state, guide, setGuide, failures, navigate, onDismi
           ) : (
             // An OCPP 1.6 charger ignores a reboot until it is accepted, so
             // only a restart asks again at once.
-            <Button size="sm" variant="outline" disabled={lifecycle.busy}
+            <Button size="sm" variant={isRefused(d) ? "default" : "outline"} disabled={lifecycle.busy}
               onClick={() => lifecycle.act({ op: "restart", chargers: [charger] })}>
               <RotateCw data-icon="inline-start" />{text.retry}
             </Button>
@@ -177,11 +174,10 @@ function Progress({ charger, state, guide, setGuide, failures, navigate, onDismi
               <Wifi data-icon="inline-start" />{text.online}
             </Button>
           )}
-          {guide.values && (
-            <Button size="sm" variant="outline" onClick={() => {
-              setGuide((previous) => ({ ...previous, creating: "correct" }))
-              navigate("create")
-            }}><Pencil data-icon="inline-start" />{text.edit}</Button>
+          {settings && (
+            // Someone whose charger is refused should not start with its settings.
+            <Button size="sm" variant={isRefused(d) ? "ghost" : "outline"} className={isRefused(d) ? "order-last" : undefined}
+              onClick={() => onCorrect(settings)}><Pencil data-icon="inline-start" />{isRefused(d) ? text.wrong : text.edit}</Button>
           )}
           {log}
         </div>

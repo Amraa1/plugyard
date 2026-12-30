@@ -89,13 +89,18 @@ export function ModelSelect({ models, preferred = "1.6", ...props }: ComponentPr
 }
 
 // With values, the form corrects the charger that they made.
-export function CreatePage({ defaults, corrected, other, onCreated, onCancel, onExpired }: {
-  defaults?: Preferences; corrected?: Values; other?: ReactNode; onCreated: (ref: string, report: Report, site: string, values: Values) => void; onCancel: () => void; onExpired: () => void
+export function CreatePage({ defaults, corrected, guided, other, onCreated, onCancel, onExpired }: {
+  defaults?: Preferences; corrected?: Values; guided?: boolean; other?: ReactNode; onCreated: (ref: string, report: Report, site: string) => void; onCancel: () => void; onExpired: () => void
 }) {
   const [values, setValues] = useState<Values>(corrected ?? {
     id: "", csmsUrl: defaults?.csmsUrl ?? "", model: "", name: "", speed: "1", insecureSkipVerify: false,
   })
   const { models, problem: modelsProblem } = useModels(onExpired)
+  // A first charge does not depend on the model, so one is chosen already.
+  const suggested = guided ? models.find((m) => m.id === "dc-50-" + (defaults?.protocol ?? "1.6")) : undefined
+  useEffect(() => {
+    if (suggested) setValues((previous) => (previous.model ? previous : { ...previous, model: suggested.id }))
+  }, [suggested])
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({})
   const [problem, setProblem] = useState<{ summary: string; detail?: string }>()
   const [address, setAddress] = useState("")
@@ -155,7 +160,7 @@ export function CreatePage({ defaults, corrected, other, onCreated, onCancel, on
       const { result, site, ref, startError } = body as Created
       onCreated(ref, startError
         ? { ok: false, summary: format(text.notStarted, { site }), details: [startError] }
-        : { ok: true, summary: format(text[result], { site }), details: [] }, site, values)
+        : { ok: true, summary: format(text[result], { site }), details: [] }, site)
     } catch {
       setProblem({ summary: text.unconfirmed })
     } finally {
@@ -208,7 +213,7 @@ export function CreatePage({ defaults, corrected, other, onCreated, onCancel, on
               {row("csmsUrl", format(messages.preferences.url, { csms: terms.csms }),
                 <Rich text={messages.preferences.urlHint} values={{ example: <code>{terms.exampleURL}</code> }} />,
                 input("csmsUrl", "url"))}
-              {row("model", text.model, chosen ? format(text.modelProtocol, { protocol: protocolName(chosen.protocol) }) : text.modelHint, (
+              {row("model", text.model, [chosen ? format(text.modelProtocol, { protocol: protocolName(chosen.protocol) }) : text.modelHint, guided && text.modelGuided, text.modelClosest].filter(Boolean).join(" "), (
                 <ModelSelect id="model" name="model" models={models} preferred={defaults?.protocol} value={values.model} {...described("model")}
                   onChange={(event) => edit("model", event.target.value)} />
               ))}

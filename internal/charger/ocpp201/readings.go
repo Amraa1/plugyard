@@ -100,7 +100,7 @@ func (c *Charger) Snapshot() core.Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	snap := snapshot(c.ID(), &c.sim)
-	snap.OCPP.BootStatus = c.bootStatus
+	snap.OCPP.BootStatus, snap.OCPP.BootRetryAt = c.bootStatus, c.bootRetryAt
 	snap.MessagesSent, snap.MessagesReceived = c.sent.Load(), c.received.Load()
 	for i, k := range c.sim.Connectors {
 		if tx := c.outlets[k].tx; tx != nil {

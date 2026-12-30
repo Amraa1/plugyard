@@ -18,6 +18,7 @@ type chargerDetails struct {
 	Power       bool               `json:"power"`
 	Connection  string             `json:"connection,omitempty"`
 	Boot        string             `json:"boot,omitempty"`
+	BootRetryAt string             `json:"bootRetryAt,omitempty"`
 	Protocol    string             `json:"protocol"`
 	Endpoint    string             `json:"endpoint,omitempty"`
 	Vendor      string             `json:"vendor"`
@@ -79,6 +80,7 @@ func details(c operations.Inspection) chargerDetails {
 		Connectors: []connectorDetails{},
 	}
 	if c.Powered {
+		d.BootRetryAt = c.OCPP.BootRetryAt
 		d.Connection, d.Boot, d.Unavailable, d.Fault = c.Connection, c.OCPP.BootStatus, c.Unavailable, c.Fault
 	}
 	for _, k := range c.Connectors {

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { useActivity } from "./activity"
 import { ChargerArt } from "./charger-art"
 import { ChargersPage, useChargerList } from "./chargers"
-import { CreatePage } from "./create"
+import { CreatePage, type Values } from "./create"
 import { CreateSitePage } from "./create-site"
 import { ChargerPage } from "./details"
 import { FilesPage } from "./files"
@@ -148,9 +148,17 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   })
 
   const [guide, setGuide] = useState<GuideState>(noGuide)
+  // The settings that the form corrects, and the page that they came from.
+  const [correcting, setCorrecting] = useState<{ values: Values; back: Address }>()
+  const correct = (values: Values) => {
+    setCorrecting({ values, back: page })
+    navigate("create")
+  }
   // Creating belongs to the guide only while that page is open.
   useEffect(() => {
-    if (page !== "create") setGuide((previous) => (previous.creating ? { ...previous, creating: undefined } : previous))
+    if (page === "create") return
+    setGuide((previous) => (previous.creating ? { ...previous, creating: undefined } : previous))
+    setCorrecting(undefined)
   }, [page])
 
   const title = typeof page === "string" ? messages.pages[page] : format(messages.details.title, page)
@@ -178,23 +186,24 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
       : <div className="page"><h1>{title}</h1></div>
   } else if (page === "create") {
     content = (
-      <CreatePage defaults={snapshot?.values} corrected={guide.creating === "correct" ? guide.values : undefined}
-        onExpired={expire} onCancel={() => navigate(guide.creating ? "guide" : "overview")}
-        other={!guide.creating && (
+      <CreatePage defaults={snapshot?.values} corrected={correcting?.values} guided={guide.creating}
+        onExpired={expire} onCancel={() => navigate(correcting?.back ?? (guide.creating ? "guide" : "overview"))}
+        other={!guide.creating && !correcting && (
           <>{messages.site.several} <PageLink page="site" navigate={navigate} className="underline underline-offset-2">{messages.pages.site}</PageLink></>
         )}
-        onCreated={(ref, report, site, values) => {
+        onCreated={(ref, report, site) => {
           inventory.select(ref)
           inventory.setReport(report)
           void inventory.refresh()
           // A standalone charger has a site of its own name.
-          if (guide.creating) setGuide({ charger: { site, id: site }, values })
-          navigate(guide.creating ? "guide" : "overview")
+          const made = { site, id: site }
+          if (guide.creating || (correcting && guide.charger?.site === correcting.values.id)) setGuide({ charger: made })
+          navigate(guide.creating || correcting?.back === "guide" ? "guide" : typeof correcting?.back === "object" ? made : correcting?.back ?? "overview")
         }} />
     )
   } else if (expired) content = null
   else if (typeof page === "object") {
-    content = <ChargerPage key={title} charger={page} state={inventory} navigate={navigate} />
+    content = <ChargerPage key={title} charger={page} state={inventory} onCorrect={correct} navigate={navigate} />
   } else if (page === "site") {
     content = (
       <CreateSitePage defaults={snapshot?.values} files={<PageLink page="files" navigate={navigate} className="underline underline-offset-2">{messages.pages.files}</PageLink>} onExpired={expire} onCancel={() => navigate("overview")}
@@ -208,7 +217,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     )
   } else if (page === "guide") {
     content = (
-      <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} navigate={navigate}
+      <Guide state={inventory} guide={guide} setGuide={setGuide} failures={activity.activity?.failures ?? []} onCorrect={correct} navigate={navigate}
         onDismiss={() => {
           if (preferences.guide !== "dismissed") void preferences.choose({ guide: "dismissed" })
         }} />
@@ -224,7 +233,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
   } else if (page === "logs") content = <LogsPage state={inventory} />
   else if (page === "chargers") {
     content = (
-      <ChargersPage state={inventory} list={list} navigate={navigate} view={preferences.chargerView}
+      <ChargersPage state={inventory} list={list} onCorrect={correct} navigate={navigate} view={preferences.chargerView}
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
