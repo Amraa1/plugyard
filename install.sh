@@ -65,14 +65,18 @@ mv -f "$tmp/plugyard" "$dir/plugyard"
 # "plugyard version" prints only the version; before v0.1.1 it printed
 # "Version:  v0.1.0" as the first of several lines.
 echo "Installed plugyard $("$dir/plugyard" version | head -n 1 | awk '{ print $NF }') in $dir"
+next="Try it: plugyard init my-site"
 # Releases before v1.3.0 have no launcher, and the program works without one.
 if [ -z "${PLUGYARD_NO_DESKTOP:-}" ] && { [ "$os" = darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-  "$dir/plugyard" desktop add 2>/dev/null || true
+  if "$dir/plugyard" desktop add >/dev/null 2>&1; then
+    next="Open Plugyard from your applications, or run: plugyard"
+  fi
 fi
 case ":$PATH:" in
-  *":$dir:"*) echo "Try it: plugyard init my-site" ;;
+  *":$dir:"*) ;;
   *)
     echo "$dir is not on your PATH. Add this line to your shell's startup file:"
     echo "  export PATH=\"$dir:\$PATH\""
     ;;
 esac
+echo "$next"

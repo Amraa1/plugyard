@@ -74,12 +74,16 @@ try {
     if (-not $onPath) {
         Write-Host "$dir was added to your PATH. Terminals you open from now on will find plugyard."
     }
+    $next = 'Try it: plugyard init my-site'
     # Releases before v1.3.0 have no launcher, and the program works without one.
     if (-not $env:PLUGYARD_NO_DESKTOP) {
-        try { & $exe desktop add 2>$null } catch { }
+        try {
+            & $exe desktop add 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $next = 'Open Plugyard from your Start menu, or run: plugyard' }
+        } catch { }
         $global:LASTEXITCODE = 0
     }
-    Write-Host 'Try it: plugyard init my-site'
+    Write-Host $next
 }
 finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

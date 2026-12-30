@@ -7,7 +7,7 @@ A charger keeps charging when its network fails. It saves what happened and send
 
 ## Before you start
 
-- A charger that is online, and a tag that your CSMS accepts. [Get started](../../quickstart/) creates `CP-1`.
+- A charger that is online, and a tag that your CSMS accepts. [First charge on the command line](../../quickstart/) creates `CP-1`.
 - A short meter interval, so that a sample falls into the outage. Add this to the Chargerfile before you start the charger:
 
 ```yaml

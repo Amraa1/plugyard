@@ -59,6 +59,7 @@
 
 .picker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-block: 1.5rem;
   padding: 1.25rem;

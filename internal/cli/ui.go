@@ -20,7 +20,7 @@ func newUIWithOpener(open func(*exec.Cmd) error) *cobra.Command {
 	var noOpen, background bool
 	cmd := &cobra.Command{
 		Use:   "ui",
-		Short: "Open the local Web UI in your browser",
+		Short: "Open the Web UI in your browser",
 		Long: "Start a foreground Web UI for this data directory, or reopen the running UI.\n" +
 			"Closing the tab leaves the server running. Press Ctrl+C or run 'plugyard ui stop'\n" +
 			"to stop just the UI. Sites and the API run independently.\n\n" +

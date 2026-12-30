@@ -7,7 +7,7 @@ This guide checks that your CSMS accepts the right tag, refuses the wrong one, a
 
 ## Before you start
 
-- A charger that is online. [Get started](../../quickstart/) creates `CP-1` for OCPP 1.6J, and the [OCPP 2.0.1 setup](../../sites-and-chargers/ocpp-201/) creates `FAST-201`.
+- A charger that is online. [First charge on the command line](../../quickstart/) creates `CP-1` for OCPP 1.6J, and the [OCPP 2.0.1 setup](../../sites-and-chargers/ocpp-201/) creates `FAST-201`.
 - One tag your CSMS accepts and one it refuses. The examples use `04A1B2C3` and `BADTAG`.
 
 Replace `CP-1` with your charger's ID. If the charger has several EVSEs, add `--evse 1`.

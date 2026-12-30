@@ -32,7 +32,7 @@ func (t Tray) show(ctx context.Context) {
 	counts.Disable()
 	systray.AddSeparator()
 	preferences := systray.AddMenuItem("Preferences", "")
-	quit := systray.AddMenuItem("Quit (chargers keep running)", "")
+	quit := systray.AddMenuItem("Quit the Web UI (chargers keep running)", "")
 	go func() {
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()

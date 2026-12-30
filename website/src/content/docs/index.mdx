@@ -12,7 +12,7 @@ hero:
       link: ./download/
       icon: download
       variant: primary
-    - text: Get started
+    - text: First charge in the Web UI
       link: ./web-ui/
       variant: secondary
     - text: GitHub
@@ -32,19 +32,19 @@ import overviewDark from '../../assets/overview-dark.png';
   <figcaption>Two simulated sites with 32 chargers. Everything runs on your computer.</figcaption>
 </figure>
 
-## One charge, four ways to run it
+## One program, two ways to use it
 
-Every way controls the same chargers, so you can start a charge in the browser and check it from a script.
+Use Plugyard in your browser with the **Web UI**, or in your terminal with the **command line**. Both control the same chargers, so you can start a charge in one and follow it in the other.
 
 <Tabs>
-  <TabItem label="Browser" icon="laptop">
+  <TabItem label="Web UI" icon="laptop">
 
-1. Open Plugyard and choose **Create**.
+1. Open Plugyard. The Web UI opens in your browser. Choose **Create**.
 2. Enter the address of your CSMS and create a charger.
 3. On the charger's page, plug in an EV and present a tag.
 4. Follow the messages as they are exchanged.
 
-[Get started in the browser](./web-ui/)
+[First charge in the Web UI](./web-ui/)
 
   </TabItem>
   <TabItem label="Command line" icon="seti:shell">
@@ -56,9 +56,31 @@ plugyard wait CP-1 charging
 plugyard logs CP-1 --tail 20
 ```
 
-[Get started on the command line](./quickstart/)
+[First charge on the command line](./quickstart/)
 
   </TabItem>
+</Tabs>
+
+## What you can test
+
+<dl class="uses">
+  <dt>While you develop</dt>
+  <dd>Run <a href="./guides/charging-transaction/">a whole transaction</a> against the CSMS on your machine and read both sides of it. Speed up time, so that a long charge ends in seconds.</dd>
+  <dt>Repeatable tests</dt>
+  <dd>Write a <a href="./scenarios/">scenario</a> of plug-ins, taps, faults and power cuts. Run the same steps after every change, or in <a href="./cli/#use-plugyard-in-scripts-and-ci">CI</a>.</dd>
+  <dt>When things go wrong</dt>
+  <dd>Take a charger offline during a charge, cut its power, or report a ground fault. Check that <a href="./guides/offline-recovery/">no transaction is lost</a>.</dd>
+  <dt>Load and limits</dt>
+  <dd>Send charging profiles from your CSMS and watch the <a href="./guides/smart-charging/">power follow the limit</a>.</dd>
+  <dt>More than one charger</dt>
+  <dd>Describe a <a href="./guides/multiple-stations/">whole site in one file</a>, with OCPP 1.6J and 2.0.1 chargers side by side. Add it to your <a href="./docker/">Docker Compose stack</a>.</dd>
+</dl>
+
+## Automate it
+
+Scripts, dashboards and AI agents can control the same chargers.
+
+<Tabs>
   <TabItem label="HTTP API" icon="external">
 
 ```sh
@@ -78,21 +100,6 @@ curl 'http://127.0.0.1:7070/v1/chargers/CP-1/wait?state=charging&timeout=20s'
 
   </TabItem>
 </Tabs>
-
-## What you can test
-
-<dl class="uses">
-  <dt>While you develop</dt>
-  <dd>Run <a href="./guides/charging-transaction/">a whole transaction</a> against the CSMS on your machine and read both sides of it. Speed up time, so that a long charge ends in seconds.</dd>
-  <dt>Repeatable tests</dt>
-  <dd>Write a <a href="./scenarios/">scenario</a> of plug-ins, taps, faults and power cuts. Run the same steps after every change, or in <a href="./cli/#use-plugyard-in-scripts-and-ci">CI</a>.</dd>
-  <dt>When things go wrong</dt>
-  <dd>Take a charger offline during a charge, cut its power, or report a ground fault. Check that <a href="./guides/offline-recovery/">no transaction is lost</a>.</dd>
-  <dt>Load and limits</dt>
-  <dd>Send charging profiles from your CSMS and watch the <a href="./guides/smart-charging/">power follow the limit</a>.</dd>
-  <dt>More than one charger</dt>
-  <dd>Describe a <a href="./guides/multiple-stations/">whole site in one file</a>, with OCPP 1.6J and 2.0.1 chargers side by side. Add it to your <a href="./docker/">Docker Compose stack</a>.</dd>
-</dl>
 
 ## OCPP support
 

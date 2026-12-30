@@ -7,7 +7,9 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 import DownloadPicker from '../../components/DownloadPicker.astro';
 import DownloadTable from '../../components/DownloadTable.astro';
 
-Plugyard is free and open source. It installs for your user only and needs no administrator rights.
+Plugyard is one program. Use it in your browser with the Web UI, or in your terminal with the CLI. Both control the same chargers.
+
+It is free and open source. It installs for your user only and needs no administrator rights.
 
 <DownloadPicker />
 
@@ -33,7 +35,7 @@ Run this in Terminal. It puts `plugyard` in `~/.local/bin` and Plugyard in the A
 curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh
 ```
 
-The program is not signed by Apple yet. If you download the archive by hand, run `xattr -d com.apple.quarantine ./plugyard` before you open it.
+The program is not signed by Apple yet. If you use an archive from the list below instead, unpack it and run `xattr -d com.apple.quarantine ./plugyard` first. Then `./plugyard desktop add` puts Plugyard in your applications.
 
   </TabItem>
   <TabItem label="Linux">
@@ -47,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | s
   </TabItem>
   <TabItem label="Docker">
 
-The image has the command line and the API, without the browser interface. Give it the address of your CSMS.
+The image has the command line and the API, without the Web UI. Give it the address of your CSMS.
 
 ```sh
 docker run --rm -e CSMS_URL=ws://host.docker.internal:9000/ocpp amraa1/plugyard:latest
@@ -62,7 +64,10 @@ The install scripts check the download against the checksums of the release.
 
 ## Open it
 
-Open **Plugyard** from your applications, or run `plugyard` in a terminal. The interface opens in your browser and runs on your computer. To work from the terminal instead, follow [Get started](../quickstart/).
+Open **Plugyard** from your Start menu or applications, or run `plugyard` in a terminal. The Web UI opens in your browser. Plugyard has no window of its own.
+
+- [First charge in the Web UI](../web-ui/)
+- [First charge on the command line](../quickstart/)
 
 ## All files
 

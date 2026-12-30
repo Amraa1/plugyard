@@ -2,14 +2,16 @@
 
 # plugyard
 
-Plugyard is an open-source OCPP charger simulator. It connects virtual OCPP 1.6J and 2.0.1 chargers to your charging station management system (CSMS), so you can develop and test it without hardware. Control them in the browser, on the command line, over HTTP, or with an AI agent.
+Plugyard is an open-source OCPP charger simulator. It connects virtual OCPP 1.6J and 2.0.1 chargers to your charging station management system (CSMS), so you can develop and test it without hardware.
+
+**It is one program.** Use it in your browser with the Web UI, or in your terminal with the CLI. Both control the same chargers. Scripts and AI agents can use its HTTP API.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/overview-dark.png">
   <img src="website/src/assets/overview-light.png" alt="The Plugyard Web UI with 32 chargers on two sites, charts of power and OCPP messages, and the chargers of the site Depot.">
 </picture>
 
-[Documentation](https://amraa1.github.io/plugyard/) · [First charge in the browser](https://amraa1.github.io/plugyard/web-ui/) · [First charge on the command line](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
+[Documentation](https://amraa1.github.io/plugyard/) · [First charge in the Web UI](https://amraa1.github.io/plugyard/web-ui/) · [First charge on the command line](https://amraa1.github.io/plugyard/quickstart/) · [Docker](https://amraa1.github.io/plugyard/docker/) · [AI agents and MCP](https://amraa1.github.io/plugyard/ai-agents/)
 
 Plugyard has been tested against the CSMS on our [Nexus Net Zero platform](https://www.net-zero.mn/). See the [protocol reference](docs/SPEC.md#ocpp-201) for the supported OCPP 2.0.1 behavior.
 
@@ -27,7 +29,7 @@ irm https://raw.githubusercontent.com/Amraa1/plugyard/main/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/Amraa1/plugyard/main/install.sh | sh
 ```
 
-Either one downloads the latest release for your system, checks it against the release's checksums, and puts `plugyard` in your user folder: `%LOCALAPPDATA%\Programs\plugyard` on Windows (added to your PATH), `~/.local/bin` elsewhere. No administrator rights are needed. Open a new terminal afterwards and run `plugyard version`, which prints the version you have.
+Either one downloads the latest release for your system, checks it against the release's checksums, and puts `plugyard` in your user folder: `%LOCALAPPDATA%\Programs\plugyard` on Windows (added to your PATH), `~/.local/bin` elsewhere. No administrator rights are needed. Open a new terminal afterwards and run `plugyard version`, which prints the version you have. To start, see the [quick start](#quick-start).
 
 From v1.3.0, Plugyard is also in your applications: in the Start menu on Windows, in `~/Applications` on macOS and in the menu of a Linux desktop. It opens the Web UI without a terminal. `plugyard desktop remove` takes it away, and `plugyard desktop add` brings it back.
 
@@ -61,9 +63,9 @@ The programs and installers are not code-signed. If you download one by hand, Wi
 
 ### Web UI
 
-From v1.3.0, `plugyard ui` opens the Web UI in your browser. It runs on your computer, works offline, and controls the same chargers as the command line. **Start a first charge** takes you from a new charger to a finished transaction.
+The Web UI runs on your computer and works offline. It comes with v1.3.0 and later. Open **Plugyard** from your applications, or run `plugyard ui`. Plugyard has no window of its own.
 
-[Test a CSMS in the browser](https://amraa1.github.io/plugyard/web-ui/) shows the whole way, with sites, scenarios, faults and logs.
+[First charge in the Web UI](https://amraa1.github.io/plugyard/web-ui/) shows the whole way, with sites, scenarios, faults and logs.
 
 Closing the tab leaves the server running. Press Ctrl+C in its terminal or run `plugyard ui stop` to stop it. Your chargers keep running. If the browser does not open, run `plugyard ui --no-open` and follow the printed link on the same computer. `plugyard ui status` shows the address.
 
@@ -98,6 +100,14 @@ It shows what it is about to remove, with the full paths, and asks first:
 Sites, the API and the Web UI that are running are stopped first, and the question names them. `--yes` skips the question, for scripts. Files that `plugyard init` wrote in your own folders are yours and stay.
 
 ## Quick start
+
+### In the Web UI
+
+1. Open **Plugyard** from your Start menu or applications, or run `plugyard`. The Web UI opens in your browser.
+2. Choose **Start a first charge** and enter the address of your CSMS.
+3. Follow the steps from a new charger to a finished transaction.
+
+### On the command line
 
 The examples use OCPP 1.6J and assume a CSMS listening at `ws://localhost:9000/ocpp`. For a 2.0.1 charger, set `ocpp: 2.0.1` in its Chargerfile. A site can run models of both versions, and scenarios can use the same `evse:` address for either. [OCPP 2.0.1 reference](docs/SPEC.md#ocpp-201)
 

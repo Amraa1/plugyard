@@ -23,9 +23,9 @@ ShowInstDetails show
 !define MUI_ICON "..\internal\desktop\icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install Plugyard ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Plugyard simulates EV chargers, so that you can test a CSMS without hardware.$\r$\n$\r$\nThis adds Plugyard to your Start menu and to your PATH. It needs no administrator rights.$\r$\n$\r$\nIf Plugyard is already installed, it is updated. Your chargers and files are kept."
+!define MUI_WELCOMEPAGE_TEXT "Plugyard simulates EV chargers, so that you can test a CSMS without hardware. Use it in your browser or in a terminal.$\r$\n$\r$\nThis adds Plugyard to your Start menu and to your PATH. It needs no administrator rights.$\r$\n$\r$\nIf Plugyard is already installed, it is updated. Your chargers and files are kept."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Open Plugyard"
+!define MUI_FINISHPAGE_RUN_TEXT "Open Plugyard in your browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenPlugyard
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
