@@ -33,7 +33,7 @@ test("the standalone executable renders the Web UI offline", async ({ page }) =>
     })
     await page.emulateMedia({ colorScheme: "dark" })
     await page.goto(origin)
-    await expect(page.getByRole("heading", { name: "Welcome to Plugyard" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "This tab is not connected" })).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     expect(await page.evaluate(() => Array.from(document.fonts)
       .filter(font => font.status === "loaded").map(font => font.family))).toEqual(
@@ -43,8 +43,6 @@ test("the standalone executable renders the Web UI offline", async ({ page }) =>
     await page.getByRole("button", { name: "Use light theme" }).click()
     await page.reload()
     await expect(page.locator("html")).toHaveCSS("color-scheme", "light")
-    await page.getByRole("button", { name: "Collapse sidebar" }).click()
-    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible()
     await page.setViewportSize({ width: 360, height: 720 })
     await expect(page.getByRole("heading")).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)

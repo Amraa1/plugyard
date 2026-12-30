@@ -18,7 +18,7 @@ export default defineConfig({
           label: 'Get started',
           items: [
             { label: 'Download', slug: 'download' },
-            { label: 'First charge in the browser', slug: 'web-ui' },
+            { label: 'First charge in the Web UI', slug: 'web-ui' },
             { label: 'First charge on the command line', slug: 'quickstart' },
             { label: 'Docker', slug: 'docker' },
           ],

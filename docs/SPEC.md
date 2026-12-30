@@ -1177,7 +1177,7 @@ These requirements extend the command reference and distribution rules above. Se
 | `plugyard ui --port 8080` | Select the listening port. Without `--port`, start from the saved port preference or localhost port 7455. If it is unavailable, use the next available port and report the actual address. |
 | `plugyard ui --no-open` | Start without opening a browser. Support headless use. |
 | `plugyard ui status` | Report whether the UI is running and its address without starting it. |
-| `plugyard ui stop` | Quit the UI server, equivalent to Quit in the browser or tray. |
+| `plugyard ui stop` | Quit the UI server, equivalent to **Quit the Web UI** in Preferences or the tray. |
 | `plugyard run <Chargerfile> --csms <url> --id <ID> --no-start` | Create a stopped charger in its implicit site without connecting. List it in `ps -a` and allow either interface to start it. |
 
 The first native `plugyard ui` stays in the foreground. Later launches for the same user and data directory reuse it and exit. If an explicit port is unavailable or differs from the running server's port, explain the conflict and leave the running server alone.

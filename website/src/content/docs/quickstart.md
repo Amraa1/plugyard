@@ -3,7 +3,7 @@ title: Test a CSMS without charging hardware
 description: Connect three simulated OCPP chargers to your CSMS from the command line, run a first charge, and read the messages. No charger or car needed.
 ---
 
-Plugyard plays the chargers and the cars. You bring the server that they talk to. This guide uses the command line.
+Plugyard plays the chargers and the cars. You bring the server that they talk to. This guide uses the command line. To click instead, follow [First charge in the Web UI](../web-ui/).
 
 ## What you need
 

@@ -141,7 +141,8 @@ func newRoot() *cobra.Command {
 		Use:   "plugyard",
 		Short: "Simulate EV chargers for testing a CSMS",
 		Long: "Plugyard simulates EV chargers so you can develop and test a CSMS without hardware.\n\n" +
-			"Without a command it opens the Web UI in your browser.",
+			"Use it in your browser with the Web UI, or in your terminal with the commands\n" +
+			"below. Both control the same chargers. Without a command it opens the Web UI.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return unknownCommand(cmd, args[0])

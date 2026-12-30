@@ -23,12 +23,14 @@ export const messages = {
     saveFailed: "Could not save your preferences. Check the UI server and its data folder, then try again.",
     quit: "The Web UI has stopped",
     quitNext: "Your chargers, sites and the API keep running. Open {product} again, or run {command}, to come back. You can close this tab.",
-    expired: "Browser session expired. Run {command} to reconnect.",
+    expired: "Your browser session has expired. {how}",
   },
   welcome: {
     heading: "Welcome to {product}",
-    ready: "Your local Web UI is ready.",
-    disconnected: "Run {command} to open a connected tab.",
+    ready: "The Web UI is ready.",
+    disconnected: "This tab is not connected",
+    expired: "Your browser session has expired",
+    reconnect: "Open {product} from your Start menu or applications, or run {command} in a terminal. It opens a connected tab.",
   },
   preferences: {
     intro: "These choices apply to the Web UI in this Plugyard environment. Other commands keep their own defaults.",

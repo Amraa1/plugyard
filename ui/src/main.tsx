@@ -101,7 +101,23 @@ function Navigation({ page: address, navigate, collapsed }: {
   )
 }
 
-function Welcome({ connected, navigate }: { connected: boolean; navigate?: (to: Address) => void }) {
+function Reconnect() {
+  return (
+    <Rich text={format(messages.welcome.reconnect, { product: terms.product, command: "{command}" })} values={{ command: <code className="whitespace-nowrap">{terms.ui}</code> }} />
+  )
+}
+
+function Disconnected({ expired }: { expired: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
+      <ChargerArt />
+      <h1 className="mt-4 text-3xl font-semibold tracking-tight">{expired ? messages.welcome.expired : messages.welcome.disconnected}</h1>
+      <p className="mt-3 max-w-lg text-sm text-muted-foreground sm:text-base"><Reconnect /></p>
+    </div>
+  )
+}
+
+function Welcome({ navigate }: { navigate: (to: Address) => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 pb-20 text-center">
       <ChargerArt />
@@ -109,11 +125,9 @@ function Welcome({ connected, navigate }: { connected: boolean; navigate?: (to: 
         {format(messages.welcome.heading, { product: terms.product })}
       </h1>
       <p className="mt-3 text-sm text-muted-foreground sm:text-base">
-        {connected ? messages.welcome.ready : format(messages.welcome.disconnected, { command: terms.ui })}
+        {messages.welcome.ready}
       </p>
-      {navigate && (
-        <Button asChild className="mt-6"><PageLink page="guide" navigate={navigate}><Route />{messages.guide.open}</PageLink></Button>
-      )}
+      <Button asChild className="mt-6"><PageLink page="guide" navigate={navigate}><Route />{messages.guide.open}</PageLink></Button>
       <div className="mt-6 flex items-center gap-2.5 rounded-full border bg-muted px-3.5 py-1.5">
         <span className="size-1.5 rounded-full bg-primary ring-4 ring-tint" />
         <code className="text-xs">{location.host}</code>
@@ -191,9 +205,11 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
     }}><X /></Button>
   )
 
+  // Without a session no page has anything to show, so there is no menu either.
+  const usable = connected && !expired
   let content: ReactNode
-  if (page === "help") content = <Help version={version} navigate={connected && !expired ? navigate : undefined} />
-  else if (!connected) content = <Welcome connected={false} />
+  if (page === "help") content = <Help version={version} navigate={usable ? navigate : undefined} />
+  else if (!connected) content = <Disconnected expired={false} />
   else if (page === "preferences") {
     // Stays after the session expires, so unsaved edits can still be copied.
     content = snapshot
@@ -216,7 +232,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
           navigate(guide.creating || correcting?.back === "guide" ? "guide" : typeof correcting?.back === "object" ? made : correcting?.back ?? "overview")
         }} />
     )
-  } else if (expired) content = null
+  } else if (expired) content = <Disconnected expired />
   else if (typeof page === "object") {
     content = <ChargerPage key={title} charger={page} state={inventory} onCorrect={correct} navigate={navigate} />
   } else if (page === "site") {
@@ -252,7 +268,7 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         onView={(chargerView) => void preferences.choose({ chargerView })} />
     )
   } else {
-    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome connected navigate={navigate} /></Inventory>
+    content = <Inventory state={inventory} activity={activity} navigate={navigate}><Welcome navigate={navigate} /></Inventory>
   }
 
   if (quit) return <Quit />
@@ -262,11 +278,13 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         event.preventDefault()
         document.getElementById("content")!.focus()
       }}>{text.skip}</a>
-      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r bg-muted md:flex" data-collapsed={collapsed}>
-        <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
-        <Navigation page={page} navigate={navigate} collapsed={collapsed} />
-      </aside>
-      {menu && (
+      {usable && (
+        <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r bg-muted md:flex" data-collapsed={collapsed}>
+          <div className="flex h-15 items-center gap-2.5 px-4"><Brand collapsed={collapsed} /></div>
+          <Navigation page={page} navigate={navigate} collapsed={collapsed} />
+        </aside>
+      )}
+      {usable && menu && (
         <Sheet label={text.navigation} onClose={() => setMenu(false)}>
           <div className="flex h-15 items-center gap-2.5 px-4">
             <Brand />
@@ -282,24 +300,28 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-15 items-center gap-2 border-b px-4 sm:gap-3 md:px-5">
-          <Button variant="ghost" size="icon-sm" className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
-            onClick={() => void preferences.choose({ sidebar: collapsed ? "expanded" : "collapsed" })}>
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </Button>
-          <Button variant="ghost" size="icon-sm" className="md:hidden" title={text.openNavigation} aria-label={text.openNavigation}
-            aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>
-            <Menu />
-          </Button>
-          <img src={logo} alt={terms.product} className="size-7 shrink-0 rounded-md max-sm:hidden md:hidden" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium md:border-l md:pl-4">{title}</span>
-          {connected && !expired && (
+          {usable ? (
+            <>
+              <Button variant="ghost" size="icon-sm" className="hidden md:flex" title={toggle} aria-label={toggle} aria-expanded={!collapsed}
+                onClick={() => void preferences.choose({ sidebar: collapsed ? "expanded" : "collapsed" })}>
+                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              </Button>
+              <Button variant="ghost" size="icon-sm" className="md:hidden" title={text.openNavigation} aria-label={text.openNavigation}
+                aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu(true)}>
+                <Menu />
+              </Button>
+              <img src={logo} alt={terms.product} className="size-7 shrink-0 rounded-md max-sm:hidden md:hidden" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium md:border-l md:pl-4">{title}</span>
+            </>
+          ) : <div className="flex flex-1 items-center gap-2.5"><Brand /></div>}
+          {usable && (
             <Button variant="outline" size="sm" className="font-normal text-muted-foreground" aria-haspopup="dialog"
               aria-label={messages.palette.open} aria-keyshortcuts="Control+K Meta+K" title={messages.palette.open + " (" + shortcut + ")"}
               onClick={() => palette.setOpen(true)}>
               <Search data-icon="inline-start" /><kbd className="font-sans text-xs max-sm:hidden">{shortcut}</kbd>
             </Button>
           )}
-          {connected && !expired && page !== "create" && page !== "site" && (
+          {usable && page !== "create" && page !== "site" && (
             <Button asChild size="sm">
               <PageLink page="create" navigate={navigate}>
                 <Plus data-icon="inline-start" /><span className="max-sm:sr-only">{messages.create.action}</span>
@@ -316,14 +338,14 @@ function App({ connected, initial }: { connected: boolean; initial?: Snapshot })
         {damageNotice && snapshot?.damaged && (
           <Notice role="status" action={dismiss(() => setDamageNotice(false))}>{text.damaged}</Notice>
         )}
-        {connected && !expired && page === "overview" && preferences.guide === "offered" && !!inventory.snapshot?.sites.length && (
+        {usable && page === "overview" && preferences.guide === "offered" && !!inventory.snapshot?.sites.length && (
           <Notice role="status" action={dismiss(() => void preferences.choose({ guide: "dismissed" }))}>
             {format(messages.guide.offer, terms)} <PageLink page="guide" navigate={navigate} className="underline underline-offset-2">{messages.guide.open}</PageLink>
           </Notice>
         )}
-        {expired && (
+        {expired && (page === "preferences" || page === "create") && (
           <Notice role="alert">
-            <Rich text={text.expired} values={{ command: <code>{terms.ui}</code> }} />
+            <Rich text={text.expired} values={{ how: <Reconnect /> }} />
           </Notice>
         )}
         {problem && !expired && (

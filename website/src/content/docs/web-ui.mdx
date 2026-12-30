@@ -1,5 +1,5 @@
 ---
-title: Test a CSMS in the browser
+title: First charge in the Web UI
 description: Follow a first charge in the Plugyard Web UI, from the download to a finished OCPP transaction. Then run whole sites, scenarios, faults and outages.
 ---
 
@@ -14,7 +14,7 @@ import models from '../../assets/web-ui/models.png';
 import run from '../../assets/web-ui/run.png';
 import overview from '../../assets/overview-light.png';
 
-The Web UI runs on your computer and needs no account. It controls the same chargers as the command line, so you can switch between them at any time. It comes with Plugyard v1.3.0 and later.
+The Web UI is Plugyard in your browser. It runs on your computer and needs no account. It controls the same chargers as the command line, so you can switch between them at any time. It comes with Plugyard v1.3.0 and later.
 
 ## Before you start
 
@@ -119,7 +119,7 @@ Closing the tab stops nothing. There are two separate things to stop:
 | **Cannot reach** the CSMS | Check that the CSMS is running, and its address and port. Use `wss://` if it needs TLS. |
 | The charger stays in **Boot and register** | Read the reason on the page. **Show log** has the details. |
 | The tag is rejected | Use a tag that your CSMS accepts. |
-| **Browser session expired** | Open Plugyard again, or run `plugyard ui`. |
+| **Your browser session has expired** or **This tab is not connected** | Open Plugyard again, or run `plugyard ui`. |
 | **Port 7455 was unavailable** | Nothing. Plugyard uses the next free port. To choose another, change it in Preferences. |
 | The browser does not open | Run `plugyard ui --no-open` and open the file that it prints within two minutes. |
 
