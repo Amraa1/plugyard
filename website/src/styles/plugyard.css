@@ -121,3 +121,49 @@
 .picker .note:empty {
   display: none;
 }
+
+.consent {
+  position: fixed;
+  z-index: 20;
+  right: 1rem;
+  bottom: 1rem;
+  left: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  max-width: 34rem;
+  margin-inline: auto 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  background: var(--sl-color-bg);
+  box-shadow: var(--sl-shadow-md);
+  font-size: var(--sl-text-sm);
+}
+
+.consent[hidden] {
+  display: none;
+}
+
+.consent p {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.consent div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.consent button,
+.consent-button {
+  min-height: 2.5rem;
+  padding: 0.4rem 1.25rem;
+  border: 1px solid var(--sl-color-gray-3);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--sl-color-white);
+  font: inherit;
+  cursor: pointer;
+}

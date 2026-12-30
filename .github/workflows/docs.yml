@@ -38,11 +38,17 @@ jobs:
 
       - run: npm ci
       - run: npm run check
+      # Analytics exists only in the build that is published, and only once the
+      # repository has the variable. Everything else is built without it.
       - run: npm run build
+        env:
+          PUBLIC_GA_ID: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.GA_MEASUREMENT_ID || '' }}
       - name: Check that the site check finds broken pages
         run: npm test
       - name: Check links, sitemap, images, structured data and verification
         run: npm run check-site
+        env:
+          PUBLIC_GA_ID: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.GA_MEASUREMENT_ID || '' }}
 
       - name: Check that the latest release has every file the download page offers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
